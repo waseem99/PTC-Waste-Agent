@@ -20,3 +20,5 @@ Require role and equipment scope, pagination, structured errors and audit. All w
 Forecasting: chronological split, simple regression or rolling baseline, suppress stale/sparse data. With-action scenarios require explicit assumptions or observed evidence, not causal guarantees. Observed versus projected data distinctly labeled.
 
 G1: [synthetic ingestion, source pointers and diagnostics](ingestion.md). Current facts must join source_heads; historical revisions remain for evidence.
+
+G1: [waste KPI, effective targets and case commands](intelligence.md). All rules remain synthetic until business approval.
