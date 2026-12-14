@@ -54,6 +54,10 @@ def preflight():
     finally:
         db.dispose()
 
+READ_ONLY_PATHS={"/api/v1/"+p for p in ("auth/config","health")}|{"/api/v1/verified/"+p for p in (
+    "me","workspace","equipment","kpis","trends","pareto","data-status","quality","analytics","analytics/action-outcomes",
+    "cases","evaluations","cases/{case_id}","copilot/cases","admin/configuration","library/imports")}
+
 def smoke(client,token,allowed,denied):
     if not isinstance(token,str) or not 1<=len(token)<=16000 or any(c.isspace() for c in token) or not allowed or not denied or allowed==denied:
         raise ValueError("invalid_smoke_inputs")
@@ -69,14 +73,13 @@ def smoke(client,token,allowed,denied):
     schema=get("/openapi.json")
     # Verify the operation inventory; never send a mutation even as a test.
     paths=schema.json().get("paths",{}) if schema.status_code==200 else {}
-    checked_paths={p:v for p,v in paths.items() if p.startswith("/api/v1/verified/")}
     ws=workspace.json() if workspace.status_code==200 else {}
     ident=me.json() if me.status_code==200 else {}
     checks={"private_health":health.status_code==200 and health.json().get("mode")=="private-dev",
             "verified_read_only":ws.get("mode")=="private-dev" and ws.get("write_enabled") is False and ws.get("authenticated") is True,
             "equipment_scope":allow.status_code==200 and deny.status_code==403 and allowed in ident.get("equipment_ids",[]) and denied not in ident.get("equipment_ids",[]),
             "anonymous_denied":anon.status_code==401,"demo_denied":demo.status_code==404,
-            "read_only_contract":bool(checked_paths) and all(set(v)=={"get"} and not p.endswith(("/agent","/guidance")) for p,v in checked_paths.items())}
+            "read_only_contract":set(paths)==READ_ONLY_PATHS and all(set(v)=={"get"} for v in paths.values())}
     return {"status":"passed" if all(checks.values()) else "blocked","checks":checks,"production_authorized":False}
 
 def private_token(path):

@@ -74,7 +74,7 @@ def silence_transport_logs():
 def private_poll():
     from backend.microsoft.activation import load,engine
     data,_,_,_,_=load("ingest")
-    if os.getenv("CONNECTOR_MODE")!="private-dev":
+    if os.getenv("CONNECTOR_MODE")!="private-dev" or os.getenv("PRIVATE_DEV_BACKFILL_ENABLED")=="1":
         raise RuntimeError("Private development polling disabled")
     manifests=private_manifests()
     # Graph URLs may carry opaque cursor/preauthenticated download values.

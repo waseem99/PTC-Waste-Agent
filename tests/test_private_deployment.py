@@ -13,7 +13,7 @@ from backend.microsoft.backfill import run,validate_plan
 from backend.microsoft.orchestrator import readers
 from backend.microsoft.graph import GraphError
 from backend.microsoft.master_plan import render
-from backend.microsoft.deployment_check import permissions,smoke,INGEST_READ,INGEST_WRITE,INGEST_UPDATE
+from backend.microsoft.deployment_check import permissions,smoke,INGEST_READ,INGEST_WRITE,INGEST_UPDATE,READ_ONLY_PATHS
 from backend.ingestion.synthetic import waste_workbook
 from release.private_bundle import build,verify,REQUIRED
 
@@ -145,7 +145,7 @@ def test_smoke_checks_private_read_only_contract():
         if path=="/api/v1/demo-summary":
             return httpx.Response(404)
         if path=="/openapi.json":
-            return httpx.Response(200,json={"paths":{"/api/v1/verified/me":{"get":{}}}})
+            return httpx.Response(200,json={"paths":{p:{"get":{}} for p in READ_ONLY_PATHS}})
         if not auth:
             return httpx.Response(401)
         assert auth=="Bearer fixture"
@@ -167,3 +167,13 @@ def test_private_bundle_integrity(tmp_path):
     (tmp_path/"api-image.tar.gz").write_text("changed")
     with pytest.raises(ValueError,match="checksum"):
         verify(tmp_path)
+
+
+def test_poll_is_blocked_during_backfill(monkeypatch):
+    from backend.microsoft import activation
+    from backend.microsoft.orchestrator import private_poll
+    monkeypatch.setattr(activation,"load",lambda role:({},None,None,None,role))
+    monkeypatch.setenv("CONNECTOR_MODE","private-dev")
+    monkeypatch.setenv("PRIVATE_DEV_BACKFILL_ENABLED","1")
+    with pytest.raises(RuntimeError,match="polling disabled"):
+        private_poll()
