@@ -20,3 +20,6 @@ __pycache__/
 .ruff_cache/
 dist/
 local.settings.json
+
+frontend/test-results/
+frontend/playwright-report/
