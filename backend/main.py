@@ -5,6 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from backend.db import build_engine
+from backend.ingestion.runtime import active_count
 
 def create_app(db_url: str | None = None, static_dir: str | None = None) -> FastAPI:
     if os.getenv("APP_MODE", "synthetic") != "synthetic":
@@ -25,8 +26,10 @@ def create_app(db_url: str | None = None, static_dir: str | None = None) -> Fast
     def demo_summary():
         try:
             with engine.connect() as conn:
-                counts = {table: conn.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar_one()
-                          for table in ("equipment", "quality_observations", "waste_reports", "machine_intervals")}
+                counts = {"equipment": conn.execute(text("SELECT COUNT(*) FROM equipment")).scalar_one(),
+                          "quality_observations": active_count(conn, "quality"),
+                          "waste_reports": active_count(conn, "waste"),
+                          "machine_intervals": active_count(conn, "states")}
         except SQLAlchemyError:
             raise HTTPException(status_code=503, detail="Database not ready") from None
         return {"mode": "synthetic", "counts": counts}
