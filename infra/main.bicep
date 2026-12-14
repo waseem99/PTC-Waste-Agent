@@ -8,7 +8,7 @@ targetScope = 'resourceGroup'
 ])
 param environment string
 @minLength(3)
-@maxLength(8)
+@maxLength(7)
 param prefix string
 param location string = resourceGroup().location
 param sqlAdminObjectId string

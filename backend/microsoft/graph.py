@@ -6,7 +6,7 @@ from time import sleep
 from urllib.parse import urlsplit,quote
 import httpx
 
-MAX_BYTES=5*1024*1024
+MAX_BYTES=5_000_000
 ROOT="https://graph.microsoft.com/v1.0"
 
 class GraphError(RuntimeError):
@@ -56,7 +56,7 @@ class GraphReader:
             if u.scheme!="https" or u.username or u.password or u.port not in {None,443} or u.fragment:
                 raise GraphError("untrusted_url")
             if graph:
-                if u.hostname!="graph.microsoft.com" or not u.path.startswith(self.prefix):
+                if u.hostname!="graph.microsoft.com" or not u.path.startswith(self.prefix) or any(part in {".",".."} for part in u.path.split("/")):
                     raise GraphError("untrusted_graph_scope")
             elif u.hostname not in self.hosts:
                 raise GraphError("untrusted_download_host")
@@ -124,6 +124,9 @@ class GraphReader:
 
     def delta(self,checkpoint=None):
         url=checkpoint or self.root
+        self.check(url)
+        if urlsplit(url).path not in {self.prefix+"root/delta",self.prefix+"delta"}:
+            raise GraphError("invalid_delta_path")
         seen=set()
         selected={}
         for _ in range(self.max_pages):
@@ -148,9 +151,13 @@ class GraphReader:
                 raise GraphError("invalid_pagination")
             if next_url:
                 self.check(next_url)
+                if urlsplit(next_url).path not in {self.prefix+"root/delta",self.prefix+"delta"}:
+                    raise GraphError("invalid_delta_path")
                 url=next_url
             elif delta_url:
                 self.check(delta_url)
+                if urlsplit(delta_url).path not in {self.prefix+"root/delta",self.prefix+"delta"}:
+                    raise GraphError("invalid_delta_path")
                 return list(selected.values()),delta_url
             else:
                 raise GraphError("missing_delta_checkpoint")
