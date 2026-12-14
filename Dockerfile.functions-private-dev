@@ -1,0 +1,23 @@
+# Official Azure Functions Python v4 runtime. Review and pin digest in release/private-build.sh.
+ARG FUNCTIONS_BASE=mcr.microsoft.com/azure-functions/python:4-python3.12
+FROM ${FUNCTIONS_BASE}
+USER root
+RUN set -eux; . /etc/os-release; test "$ID" = debian; case "$VERSION_ID" in 11|12|13) ;; *) exit 1;; esac; \
+    apt-get update; apt-get install -y --no-install-recommends ca-certificates curl; \
+    curl --fail --silent --show-error -o /tmp/ms.deb "https://packages.microsoft.com/config/debian/$VERSION_ID/packages-microsoft-prod.deb"; \
+    dpkg -i /tmp/ms.deb; rm /tmp/ms.deb; apt-get update; \
+    ACCEPT_EULA=Y apt-get install -y --no-install-recommends msodbcsql18 unixodbc; rm -rf /var/lib/apt/lists/*
+WORKDIR /home/site/wwwroot
+COPY requirements-sql.lock /tmp/requirements-sql.lock
+RUN python -m pip install --no-cache-dir --target /home/site/wwwroot/.python_packages/lib/site-packages -r /tmp/requirements-sql.lock
+ENV PYTHONPATH=/home/site/wwwroot/.python_packages/lib/site-packages:/home/site/wwwroot \
+    AzureWebJobsScriptRoot=/home/site/wwwroot \
+    AzureFunctionsJobHost__Logging__Console__IsEnabled=true \
+    FUNCTIONS_WORKER_RUNTIME=python \
+    APP_MODE=disabled CONNECTOR_MODE=disabled \
+    AzureWebJobs.poll.Disabled=true \
+    INGEST_SCHEDULE="0 */30 * * * *"
+COPY backend backend
+COPY functions/function_app.py functions/host.json ./
+COPY alembic.ini ./
+# Keep vendor host entrypoint and host user requirements; no auto-seeding or migration.
