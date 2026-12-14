@@ -34,7 +34,10 @@ def quality_metrics(engine,equipment_id,start,end):
         qbad=any(source_is_rejected(conn,x) for x in qids)
         compliance=rounded(pct(observed,len(due))) if complete_schedule and qids and not qbad and observed==len(due) else None
         cursor=a
-        operating=Decimal(0);planned=Decimal(0);failure_time=Decimal(0);failures=0
+        operating=Decimal(0)
+        planned=Decimal(0)
+        failure_time=Decimal(0)
+        failures=0
         previous=None
         covered=bool(states)
         for row in states:
