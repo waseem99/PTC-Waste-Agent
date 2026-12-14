@@ -218,4 +218,24 @@ jobs:
     needs: [python, frontend, container, secret-scan, browser, infrastructure, sql-compat, dependency-audit, performance, release-candidate, private-image]
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-release-candidate
+          path: reviewed-synthetic
+      - uses: actions/download-artifact@v4
+        with:
+          name: private-dev-deployment-review
+          path: reviewed-private
+      - run: python -m release.validate_candidate reviewed-synthetic reviewed-private "$(git rev-parse HEAD)" > candidate-validation.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paired-candidate-validation
+          path: candidate-validation.json
+          if-no-files-found: error
       - run: echo "Synthetic engineering candidate checks passed. No production authorization."
