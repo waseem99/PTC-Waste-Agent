@@ -55,6 +55,12 @@ def poll(engine,graph,drive):
             if result.status=="rejected":
                 counts["rejected"]+=1
                 raise GraphError("ingestion_rejected")
+            with engine.connect() as conn:
+                t=reflected(conn,"source_heads","source_versions")
+                h,v=t["source_heads"],t["source_versions"]
+                current=conn.execute(select(v.c.revision).join(h,h.c.source_id==v.c.id).where(h.c.source_kind==drive.kind,h.c.external_key==key)).scalar()
+            if current!=revision:
+                raise GraphError("previous_revision_reappeared_requires_review")
             counts["accepted" if result.status=="accepted" else "duplicates"]+=1
             with write_tx(engine) as conn:
                 t=reflected(conn,"connector_items")
