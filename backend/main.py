@@ -8,11 +8,18 @@ from backend.db import build_engine
 from backend.dashboard import router as dashboard_router
 from backend.ingestion.runtime import active_count
 
-def create_app(db_url: str | None = None, static_dir: str | None = None, *, verifier=None) -> FastAPI:
+def create_app(db_url: str | None = None, static_dir: str | None = None, *, verifier=None, auth_config=None) -> FastAPI:
     if os.getenv("APP_MODE", "synthetic") != "synthetic":
         raise RuntimeError("Only synthetic mode is implemented; live mode is disabled")
+    if verifier is None:
+        from backend.microsoft.config import settings
+        verifier,auth_config=settings()
     engine = build_engine(db_url)
     app = FastAPI(title="Waste analytics foundation", version="0.1.0")
+
+    @app.get("/api/v1/auth/config")
+    def authentication_config():
+        return auth_config if verifier is not None and auth_config else {"mode":"verified"} if verifier is not None else {"mode":"demo"}
 
     @app.get("/api/v1/health")
     def health():
@@ -41,9 +48,10 @@ def create_app(db_url: str | None = None, static_dir: str | None = None, *, veri
         from backend.microsoft.sandbox import router as verified_router
         # Integration sandbox explicitly excludes all unauthenticated demo routes.
         app.include_router(verified_router(engine,verifier))
-        return app
-
-    app.include_router(dashboard_router(engine))
+        if auth_config is None:
+            return app
+    else:
+        app.include_router(dashboard_router(engine))
 
     folder = Path(static_dir or os.getenv("STATIC_DIR") or "frontend/dist")
     if folder.is_dir():

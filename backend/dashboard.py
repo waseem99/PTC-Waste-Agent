@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func
-from backend.intelligence.common import reflected, window, RuleError, guard
+from backend.intelligence.common import reflected, window, RuleError, guard, begin_read
 from backend.intelligence.kpis import summarize
 from backend.intelligence.cases import Principal, command, manual_case
 from backend.intelligence.targets import publish_target, scan_report_windows
@@ -256,7 +256,7 @@ def router(engine):
             if b-a>timedelta(days=366):
                 raise RuleError("window_too_large")
             with engine.connect() as conn:
-                conn.exec_driver_sql("BEGIN")
+                begin_read(conn)
                 known(conn,equipment_id)
                 d=summarize(conn,equipment_id,a,b)
                 d.pop("raw_reports")
@@ -323,7 +323,7 @@ def router(engine):
     @api.get("/cases/{case_id}",response_model=Detail)
     def detail(case_id:str):
         with engine.connect() as conn:
-            conn.exec_driver_sql("BEGIN")
+            begin_read(conn)
             q,c=case_query(conn)
             row=conn.execute(q.where(c.c.id==case_id)).mappings().first()
             if row is None:

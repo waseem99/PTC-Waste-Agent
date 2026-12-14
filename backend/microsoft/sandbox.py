@@ -1,13 +1,20 @@
-"""Authenticated integration sandbox. Not the live application or an exposed demo API."""
+"""Explicit authenticated workspace and Copilot tool boundary, synthetic mode only."""
 from typing import Literal
 from datetime import datetime
-from fastapi import APIRouter,Header,HTTPException
+from fastapi import APIRouter,Header,HTTPException,Depends,Query
 from pydantic import BaseModel,Field
 from backend.microsoft.identity import IdentityError
-from backend.intelligence.cases import read_case,command
+from backend.intelligence.cases import read_case,command,manual_case,authorize
 from backend.intelligence.common import RuleError
+from backend.agents.service import read as read_agent,advance as advance_agent
+from backend.agents import imports
+from backend.dashboard import router as dashboard_router, AgentView, Detail, KPI, CasesPage, EvaluationsPage, serialize
+from backend.intelligence import admin
 
-class VerifiedCommand(BaseModel):
+class Strict(BaseModel):
+    model_config={"extra":"forbid"}
+
+class VerifiedCommand(Strict):
     expected_version:int=Field(ge=1,strict=True)
     command_key:str=Field(min_length=1,max_length=128)
     operation:Literal["assign","start","record_action","submit_review","approve","reject","escalate","resume"]
@@ -15,40 +22,169 @@ class VerifiedCommand(BaseModel):
     note:str|None=Field(default=None,max_length=2000)
     evidence_ref:str|None=Field(default=None,max_length=256)
     effective_at:datetime|None=None
-    model_config={"extra":"forbid"}
+
+class AgentTool(Strict):
+    expected_version:int=Field(ge=0,strict=True)
+    expected_case_version:int=Field(ge=1,strict=True)
+    command_key:str=Field(min_length=1,max_length=128)
+    operation:Literal["start","choose_defect","answer","ask","escalate","resume"]
+    choice:str|None=Field(default=None,max_length=128)
+    observation:str|None=Field(default=None,max_length=1000)
+
+class ManualTool(Strict):
+    equipment_id:str
+    summary:str=Field(min_length=1,max_length=2000)
+    command_key:str=Field(min_length=1,max_length=128)
+
+class DraftTool(Strict):
+    equipment_id:str
+    kind:Literal["target","defect","mapping","schedule"]
+    payload:dict
+
+class PublishTool(Strict):
+    equipment_id:str
+
+class LibraryTool(Strict):
+    equipment_id:str
+    manifest:dict
+
+class LibraryTransition(Strict):
+    equipment_id:str
+    operation:Literal["approve","reject","publish","withdraw"]
+    expected_hash:str=Field(min_length=64,max_length=64)
+    note:str|None=Field(default=None,max_length=512)
 
 def router(engine,verifier):
     api=APIRouter(prefix="/api/v1/verified")
-    def identity(header):
+    # Reuse deterministic read handlers only. Never mount demo router here.
+    reads={r.name:r.endpoint for r in dashboard_router(engine).routes if "GET" in r.methods}
+    def identity(authorization:str|None=Header(default=None)):
         try:
-            return verifier.authenticate(header)
+            return verifier.authenticate(authorization)
         except IdentityError as exc:
             raise HTTPException(403 if str(exc)=="forbidden" else 401,detail={"code":str(exc)}) from None
     def fail(exc):
         code=str(exc)
-        raise HTTPException(403 if code=="forbidden" else 404 if code=="unknown_case" else 409 if code in {"version_conflict","idempotency_conflict","invalid_transition"} else 422,detail={"code":code}) from None
-    @api.get("/me")
-    def me(authorization:str|None=Header(default=None)):
-        p=identity(authorization)
-        return {"actor":p.actor,"role":p.role,"equipment_ids":sorted(p.equipment_ids),"mode":"synthetic-auth-sandbox"}
-
-    @api.get("/cases/{case_id}")
-    def case(case_id:str,authorization:str|None=Header(default=None)):
+        raise HTTPException(403 if code=="forbidden" else 404 if code in {"unknown_case","unknown_equipment","unknown_import"} else 409 if code in {"version_conflict","idempotency_conflict","invalid_transition"} else 422,detail={"code":code}) from None
+    def scoped(p,equipment):
+        authorize(p,equipment,{"manager","operator","reviewer"})
+    def call(p,equipment,name,*args):
         try:
-            return read_case(engine,identity(authorization),case_id)
+            scoped(p,equipment)
+            return reads[name](equipment,*args)
         except RuleError as exc:
             fail(exc)
-
-    @api.post("/cases/{case_id}/commands")
-    def mutate(case_id:str,body:VerifiedCommand,authorization:str|None=Header(default=None)):
-        p=identity(authorization)
+    @api.get("/me",operation_id="GetIdentity")
+    def me(p=Depends(identity)):
+        return {"actor":p.actor,"role":p.role,"equipment_ids":sorted(p.equipment_ids),"mode":"synthetic-auth-sandbox"}
+    @api.get("/workspace")
+    def workspace(p=Depends(identity)):
+        owners=[{"oid":oid,"actor":verifier.tenant+":"+oid,"equipment_ids":sorted(grant.equipment_ids & p.equipment_ids)}
+            for oid,grant in verifier.grants.items() if p.role=="manager" and grant.role in {"manager","operator"} and grant.equipment_ids & p.equipment_ids]
+        return {"mode":"synthetic","authenticated":True,"role":p.role,"actors":{p.role:p.actor},"owners":owners,"write_enabled":True}
+    @api.get("/equipment")
+    def equipment(p=Depends(identity)):
+        return [row for row in reads["equipment"]() if row["id"] in p.equipment_ids]
+    @api.get("/kpis",response_model=KPI,operation_id="ReadWasteEvidence")
+    def kpis(equipment_id:str,start:datetime,end:datetime,p=Depends(identity)):
+        return call(p,equipment_id,"kpis",start,end)
+    @api.get("/trends")
+    def trends(equipment_id:str,start:datetime,end:datetime,p=Depends(identity)):
+        return call(p,equipment_id,"trends",start,end)
+    @api.get("/pareto")
+    def pareto(equipment_id:str,start:datetime,end:datetime,p=Depends(identity)):
+        return call(p,equipment_id,"pareto",start,end)
+    @api.get("/data-status")
+    def data_status(equipment_id:str,p=Depends(identity)):
+        return call(p,equipment_id,"data_status")
+    @api.get("/quality")
+    def quality(equipment_id:str,start:datetime,end:datetime,p=Depends(identity)):
+        return call(p,equipment_id,"quality",start,end)
+    @api.get("/analytics")
+    def analytics(equipment_id:str,start:datetime,end:datetime,defect_id:str|None=None,horizon:int=Query(14,ge=1,le=30),reduction:float=Query(20,ge=0,le=100),p=Depends(identity)):
+        return call(p,equipment_id,"advanced",start,end,defect_id,horizon,reduction)
+    @api.get("/analytics/action-outcomes")
+    def outcomes(equipment_id:str,p=Depends(identity)):
+        return call(p,equipment_id,"outcomes")
+    @api.get("/cases",response_model=CasesPage,operation_id="ListInvestigations")
+    def cases(equipment_id:str,status:str|None=None,offset:int=Query(0,ge=0),limit:int=Query(25,ge=1,le=100),p=Depends(identity)):
+        return call(p,equipment_id,"cases",status,offset,limit)
+    @api.get("/evaluations",response_model=EvaluationsPage)
+    def evaluations(equipment_id:str,start:datetime,end:datetime,offset:int=Query(0,ge=0),limit:int=Query(25,ge=1,le=100),p=Depends(identity)):
+        return call(p,equipment_id,"evaluations",start,end,offset,limit)
+    @api.get("/cases/{case_id}",response_model=Detail,operation_id="ReadInvestigation")
+    def case(case_id:str,p=Depends(identity)):
         try:
-            case=read_case(engine,p,case_id)
-            owner=verifier.owner(body.owner_oid,case["equipment_id"]) if body.owner_oid else None
-            args=body.model_dump(exclude={"owner_oid"})
-            return command(engine,p,case_id,owner=owner,**args)
+            read_case(engine,p,case_id)
+            return reads["detail"](case_id)
+        except RuleError as exc:
+            fail(exc)
+    @api.post("/cases",operation_id="CreateInvestigation")
+    def create(body:ManualTool,p=Depends(identity)):
+        try:
+            return {"case_id":manual_case(engine,p,body.equipment_id,body.command_key,body.summary)}
+        except RuleError as exc:
+            fail(exc)
+    @api.post("/cases/{case_id}/commands",operation_id="ApplyHumanCaseCommand")
+    def mutate(case_id:str,body:VerifiedCommand,p=Depends(identity)):
+        try:
+            row=read_case(engine,p,case_id)
+            owner=verifier.owner(body.owner_oid,row["equipment_id"]) if body.owner_oid else None
+            return command(engine,p,case_id,owner=owner,**body.model_dump(exclude={"owner_oid"}))
         except IdentityError:
             raise HTTPException(403,detail={"code":"forbidden"}) from None
+        except RuleError as exc:
+            fail(exc)
+    @api.get("/cases/{case_id}/agent",response_model=AgentView,operation_id="ReadAgentContext")
+    def agent(case_id:str,p=Depends(identity)):
+        try:
+            return read_agent(engine,p,case_id)
+        except RuleError as exc:
+            fail(exc)
+    @api.post("/cases/{case_id}/agent/commands",response_model=AgentView,operation_id="AdvanceApprovedGuidance")
+    def agent_command(case_id:str,body:AgentTool,p=Depends(identity)):
+        try:
+            return advance_agent(engine,p,case_id,**body.model_dump())
+        except RuleError as exc:
+            fail(exc)
+    @api.get("/admin/configuration")
+    def configuration(equipment_id:str,p=Depends(identity)):
+        try:
+            return {k:[serialize(x) for x in rows] for k,rows in admin.listing(engine,p,equipment_id).items()}
+        except RuleError as exc:
+            fail(exc)
+    @api.post("/admin/drafts")
+    def draft(body:DraftTool,p=Depends(identity)):
+        try:
+            return {"id":admin.draft(engine,p,body.equipment_id,body.kind,body.payload)}
+        except RuleError as exc:
+            fail(exc)
+    @api.post("/admin/drafts/{config_id}/publish")
+    def publish(config_id:str,body:PublishTool,p=Depends(identity)):
+        try:
+            # A legacy synthetic procedure draft must not bypass independent review.
+            rows=admin.listing(engine,p,body.equipment_id)["versions"]
+            if any(x["id"]==config_id and x["kind"]=="procedure" for x in rows):
+                raise RuleError("independent_review_required")
+            return {"id":admin.publish(engine,p,body.equipment_id,config_id)}
+        except RuleError as exc:
+            fail(exc)
+    @api.get("/library/imports")
+    def library(equipment_id:str,p=Depends(identity)):
+        try:
+            return [serialize(x) for x in imports.listing(engine,p,equipment_id)]
+        except RuleError as exc:
+            fail(exc)
+    @api.post("/library/imports")
+    def submit(body:LibraryTool,p=Depends(identity)):
+        try:
+            return serialize(imports.submit(engine,p,body.equipment_id,body.manifest))
+        except RuleError as exc:
+            fail(exc)
+    @api.post("/library/imports/{import_id}/commands")
+    def review(import_id:str,body:LibraryTransition,p=Depends(identity)):
+        try:
+            return serialize(imports.transition(engine,p,body.equipment_id,import_id,body.operation,body.expected_hash,body.note))
         except RuleError as exc:
             fail(exc)
     return api

@@ -247,3 +247,72 @@ def test_timer_disabled_mock_and_local_restore(db,tmp_path,monkeypatch):
         assert sync(e,FixtureReader(folder))["accepted"]==0
     finally:
         e.dispose()
+
+
+def test_verified_dashboard_all_read_scopes_and_agent_commands(db,identity):
+    verifier,token=identity
+    manager={"Authorization":token()}
+    operator={"Authorization":token(OP,"Waste.Operator")}
+    reviewer={"Authorization":token(REVIEW,"Waste.Reviewer")}
+    outsider={"Authorization":token(OUT,"Waste.Operator")}
+    with TestClient(create_app(db[1],"no-ui",verifier=verifier)) as c:
+        root="/api/v1/verified"
+        assert c.get(root+"/workspace").status_code==401
+        assert c.get(root+"/workspace",headers=operator).json()["role"]=="operator"
+        assert [x["id"] for x in c.get(root+"/equipment",headers=manager).json()]==[EQ]
+        dates={"start":"2020-01-01T00:00:00Z","end":"2020-01-01T16:00:00Z","equipment_id":EQ}
+        for path in ("kpis","trends","pareto","quality","analytics","evaluations","data-status","analytics/action-outcomes","cases","admin/configuration","library/imports"):
+            assert c.get(root+"/"+path,params=dates,headers=outsider).status_code==403,path
+            assert c.get(root+"/"+path,params=dates,headers=manager).status_code==200,path
+        cid=c.post(root+"/cases",headers=operator,json={"equipment_id":EQ,"summary":"Synthetic investigation","command_key":"create"}).json()["case_id"]
+        base=root+"/cases/"+cid
+        assert c.get(base,headers=outsider).status_code==403
+        assert c.get(base,headers=manager).json()["case"]["id"]==cid
+        assert c.post(base+"/commands",headers=manager,json={"expected_version":1,"command_key":"assign","operation":"assign","owner_oid":OP}).status_code==200
+        assert c.post(base+"/commands",headers=operator,json={"expected_version":2,"command_key":"start","operation":"start"}).status_code==200
+        body={"expected_version":0,"expected_case_version":3,"command_key":"guide","operation":"start"}
+        assert c.post(base+"/agent/commands",json=body,headers=reviewer).status_code==403
+        assert c.post(base+"/agent/commands",json=dict(body,role="manager"),headers=operator).status_code==422
+        assert c.post(base+"/agent/commands",json=body,headers=outsider).status_code==403
+        assert c.post(base+"/agent/commands",json=body,headers=operator).json()["state"]=="choose_defect"
+        assert c.post(base+"/agent/commands",json=body,headers=operator).json()["version"]==1
+        assert c.get(base+"/agent",headers=reviewer).json()["version"]==1
+        assert c.get("/api/v1/cases",headers=manager).status_code==404
+        assert c.post("/api/v1/demo/cases",headers=manager,json={}).status_code==404
+
+def test_library_import_independent_review_publish_withdraw(db,identity):
+    verifier,token=identity
+    manager={"Authorization":token()}
+    reviewer={"Authorization":token(REVIEW,"Waste.Reviewer")}
+    operator={"Authorization":token(OP,"Waste.Operator")}
+    manifest={"schema_version":1,"source_ref":"DEMO-IMPORT","defect_id":"D-A","title":"Synthetic revised procedure","edges":{}}
+    with TestClient(create_app(db[1],"no-ui",verifier=verifier)) as c:
+        root="/api/v1/verified/library/imports"
+        body={"equipment_id":EQ,"manifest":manifest}
+        assert c.post(root,headers=operator,json=body).status_code==403
+        assert c.post(root,headers=manager,json=dict(body,manifest=dict(manifest,instruction="untrusted"))).status_code==422
+        assert c.post(root,headers=manager,json=dict(body,manifest=dict(manifest,edges={"review_evidence":{"yes":"review_evidence"}}))).status_code==422
+        row=c.post(root,headers=manager,json=body).json()
+        assert row["status"]=="pending_review"
+        assert c.post(root,headers=manager,json=body).json()["id"]==row["id"]
+        url=root+"/"+row["id"]+"/commands"
+        def step(operation,headers,**extra):
+            return c.post(url,headers=headers,json=dict({"equipment_id":EQ,"expected_hash":row["sha256"],"operation":operation,"note":"Synthetic review"},**extra))
+        assert step("publish",manager).status_code==422
+        assert step("approve",manager).status_code==403
+        assert step("approve",reviewer,expected_hash="0"*64).status_code==409
+        assert step("approve",reviewer).json()["status"]=="approved"
+        published=step("publish",manager).json()
+        assert published["status"]=="published" and published["procedure_id"]
+        assert step("publish",manager).json()["procedure_id"]==published["procedure_id"]
+        assert step("withdraw",manager).json()["status"]=="withdrawn"
+        assert c.post("/api/v1/verified/admin/drafts",headers=manager,json={"equipment_id":EQ,"kind":"procedure","payload":manifest}).status_code==422
+        assert scalar(db,"SELECT COUNT(*) FROM library_imports")==1
+        assert scalar(db,"SELECT COUNT(*) FROM procedure_versions WHERE status='withdrawn'")==1
+
+def test_auth_configuration_fails_closed(monkeypatch):
+    from backend.microsoft.config import settings
+    monkeypatch.setenv("AUTH_MODE","verified")
+    monkeypatch.delenv("ENTRA_TENANT_ID",raising=False)
+    with pytest.raises(RuntimeError,match="configuration invalid"):
+        settings()

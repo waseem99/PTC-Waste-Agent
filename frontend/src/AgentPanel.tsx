@@ -6,11 +6,7 @@ type View={case_id:string;case_version:number;case_status:string;session_id:stri
 type Props={caseId:string;caseVersion:number;caseStatus:string;role:Role;owner:string|null;actor:string|undefined;writeEnabled:boolean;onCaseChange:()=>void;onRecommendation:(value:string)=>void};
 const speaker={waste:"Waste Agent",technical:"Technical Agent",human:"Human operator"};
 const words=(s:string)=>s.replaceAll("_"," ");
-async function request<T>(path:string,body?:unknown):Promise<T>{
-  const response=await fetch("/api/v1"+path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-Demo-Command":"synthetic-only"},body:JSON.stringify(body)});
-  if(!response.ok){const error=await response.json().catch(()=>null);throw new Error(error?.detail?.code?words(error.detail.code):"Agent request failed ("+response.status+")");}
-  return response.json() as Promise<T>;
-}
+import {request} from "./auth";
 export default function AgentPanel({caseId,caseVersion,caseStatus,role,owner,actor,writeEnabled,onCaseChange,onRecommendation}:Props){
   const [view,setView]=useState<View|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[observation,setObservation]=useState(""),[reload,setReload]=useState(0);
   const [pending,setPending]=useState<{signature:string;key:string}|null>(null);

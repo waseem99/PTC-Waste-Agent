@@ -2,7 +2,7 @@
 from collections import defaultdict
 from decimal import Decimal
 from sqlalchemy import select
-from backend.intelligence.common import reflected,guard,window,pct,rounded,RuleError
+from backend.intelligence.common import reflected,guard,window,pct,rounded,RuleError, begin_read
 from backend.ingestion.runtime import active_facts
 from backend.intelligence.targets import source_is_rejected
 
@@ -13,7 +13,7 @@ def quality_metrics(engine,equipment_id,start,end):
     guard(engine)
     a,b=window(start,end)
     with engine.connect() as conn:
-        conn.exec_driver_sql("BEGIN")
+        begin_read(conn)
         return quality_metrics_in_tx(conn,equipment_id,a,b)
 
 def quality_metrics_in_tx(conn,equipment_id,a,b):

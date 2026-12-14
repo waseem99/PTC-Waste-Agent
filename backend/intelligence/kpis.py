@@ -3,7 +3,7 @@ from collections import defaultdict
 from decimal import Decimal
 from sqlalchemy import select
 from backend.ingestion.runtime import active_facts
-from backend.intelligence.common import reflected, guard, window, pct, rounded, DEFINITION, RuleError
+from backend.intelligence.common import reflected, guard, window, pct, rounded, DEFINITION, RuleError, begin_read
 
 def load_reports(conn, equipment_id, start, end):
     t = reflected(conn, "waste_reports", "source_heads", "source_versions", "waste_tags")
@@ -86,7 +86,7 @@ def waste_kpis(engine, equipment_id, start, end):
     a,b = window(start,end)
     with engine.connect() as conn:
         # Read a consistent snapshot of active revisions, including their tags.
-        conn.exec_driver_sql("BEGIN")
+        begin_read(conn)
         try:
             result = summarize(conn,equipment_id,a,b)
             result.pop("raw_reports")

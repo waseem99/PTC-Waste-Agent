@@ -6,6 +6,7 @@ import json
 import os
 from uuid import uuid4
 from sqlalchemy import MetaData, Table
+from sqlalchemy.dialects.mssql import DATETIMEOFFSET
 
 DEFINITION = "synthetic-waste-v1"
 
@@ -31,17 +32,44 @@ def digest(value):
 
 def reflected(conn, *names):
     md = MetaData()
-    return {name: Table(name, md, autoload_with=conn) for name in names}
+    tables={name:Table(name,md,autoload_with=conn) for name in names}
+    if conn.dialect.name=="mssql":
+        from backend.microsoft.sql import UTCOffset
+        for table in md.tables.values():
+            for col in table.columns:
+                if isinstance(col.type,DATETIMEOFFSET):
+                    col.type=UTCOffset()
+    return tables
 
 def guard(engine):
-    if os.getenv("APP_MODE", "synthetic") != "synthetic" or engine.dialect.name != "sqlite":
-        raise RuntimeError("Intelligence service is synthetic SQLite only")
+    if os.getenv("APP_MODE","synthetic")!="synthetic":
+        raise RuntimeError("Intelligence service is synthetic only")
+    if engine.dialect.name=="sqlite":
+        return
+    if engine.dialect.name=="mssql" and os.getenv("SQL_COMPAT_TEST")=="1" and engine.url.host in {"localhost","127.0.0.1"} and engine.url.database=="waste_compat":
+        return
+    raise RuntimeError("Only SQLite or disposable SQL Server compatibility test permitted")
+
+def begin_read(conn):
+    if conn.dialect.name=="sqlite":
+        conn.exec_driver_sql("BEGIN")
+
+def begin_write(conn):
+    if conn.dialect.name=="sqlite":
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+    else:
+        # Start the implicit transaction before requesting the application lock.
+        conn.exec_driver_sql("SELECT TOP (1) id FROM equipment").all()
+        result=conn.exec_driver_sql("SET NOCOUNT ON; DECLARE @r int; EXEC @r=sp_getapplock @Resource='synthetic-waste-writer', @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000; SELECT @r").scalar_one()
+        conn.exec_driver_sql("SET NOCOUNT OFF")
+        if result<0:
+            raise RuleError("database_lock_failed")
 
 @contextmanager
 def write_tx(engine):
     guard(engine)
     with engine.connect() as conn:
-        conn.exec_driver_sql("BEGIN IMMEDIATE")
+        begin_write(conn)
         try:
             yield conn
             conn.commit()

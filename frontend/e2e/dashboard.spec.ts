@@ -105,3 +105,13 @@ test("five-month historical analytics and interactive forecast",async({page})=>{
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
   await page.screenshot({path:"test-results/screenshots/predictive-mobile.png",fullPage:true});
 });
+
+test("verified mode never falls back to unauthenticated demo",async({page})=>{
+  const requests:string[]=[];
+  page.on("request",r=>{if(r.url().includes("/api/v1/"))requests.push(r.url());});
+  await page.route("**/api/v1/auth/config",route=>route.fulfill({json:{mode:"verified",tenant:"00000000-0000-0000-0000-000000000001",client_id:"00000000-0000-0000-0000-000000000002",scope:"api://00000000-0000-0000-0000-000000000003/Waste.Access"}}));
+  await page.goto("/");
+  await expect(page.getByRole("button",{name:"Sign in with Microsoft"})).toBeVisible();
+  await expect(page.getByLabel("Demo persona")).toHaveCount(0);
+  expect(requests.filter(url=>!url.endsWith("/auth/config"))).toEqual([]);
+});

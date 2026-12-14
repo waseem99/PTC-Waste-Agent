@@ -1,1 +1,12 @@
-Agent contracts and mock adapter are WA-024. Real Copilot Studio environment and authenticated connector are WA-025. No agent currently deployed.
+# Copilot Studio integration blueprint (WA-025)
+No deployed agent or importable managed solution is claimed. connector.swagger.json is a review-only Swagger 2.0 custom connector definition and topics.json is a structured maker specification, not executable Copilot topic YAML. Use only synthetic sandbox with authorized tenant testing.
+
+## Maker steps after IT authorization
+1. In a private development Power Platform environment create an unmanaged solution; include two agents/topics, custom connector, connection references and environment variables for approved API host/tenant/application IDs. Configure authenticated channel using Microsoft Entra ID; do not share maker credentials or connections.
+2. Replace example.invalid and REPLACE-TENANT/API placeholders in a private copy of the connector; register delegated API permission Waste.Access and approved connector client application. Configure OAuth 2.0 authorization code flow, connector redirect URL and per-user connections. Store secret in approved platform configuration, never in source. Validate connector tokens against backend expected issuer, aud, azp, scope, roles and server equipment grants. No service-account impersonation fallback.
+3. Wire Waste Agent evidence/queue actions and Technical Agent context/advance actions as specified in topics.json. Use case_id, versions and stable command keys; ask explicit confirmation for each mutation. Only structured backend responses are guidance. Unknown or withdrawn procedure => human review. No case approval/closure tool exposed to Copilot. Dashboard reviewer remains independent.
+4. Test with distinct authorized and unauthorized users, expired token, wrong audience/role and cross-equipment requests, replay/conflict, missing procedure and escalation. Confirm end-user identity, not maker, reaches API. Do not publish until all tenant tests pass.
+5. Export solution using approved Power Platform CLI/maker portal with connection references and environment variable definitions (without live values/secrets). Store private artifact, import into authorized test environment and repeat smoke tests. Managed solution promotion and production release require human sign-off.
+
+## Local contract
+Authenticated sandbox routes /api/v1/verified/*; bearer access token required. Synthetic SQLite remains default; SQL Server compatibility opt-in local only. MSAL browser uses per-user delegated access token in memory. No production credentials, agent solution, or actual tenant call in CI.
