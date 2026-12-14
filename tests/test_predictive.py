@@ -173,3 +173,29 @@ def test_review_cannot_close_on_corrected_baseline(db):
         assert client.get("/api/v1/cases/"+cid).json()["verification_candidates"]==[]
         with pytest.raises(RuleError,match="valid_post_action_report"):
             command(db[0],R,cid,5,"review","approve",note="Old evidence",evidence_ref=report)
+
+
+def test_analytics_reflects_once_without_caching_data(db, monkeypatch):
+    from backend.intelligence import advanced, quality, targets, kpis
+    seed_history(db[1])
+    original = advanced.reflected
+    calls = []
+
+    def reflect(conn, *names):
+        calls.append(names)
+        return original(conn, *names)
+
+    def redundant(*args, **kwargs):
+        pytest.fail("Analytics should reuse the transaction-local table definitions")
+
+    monkeypatch.setattr(advanced, "reflected", reflect)
+    monkeypatch.setattr(quality, "reflected", redundant)
+    monkeypatch.setattr(targets, "reflected", redundant)
+    monkeypatch.setattr(kpis, "reflected", redundant)
+    first = analytics(db[0], EQUIPMENT, START, END, 14, 20)
+    assert len(calls) == 1
+    assert len(first["points"]) == 152 and len(first["monthly"]) == 5
+    second = analytics(db[0], EQUIPMENT, START, END, 14, 0)
+    assert len(calls) == 2
+    assert second["points"] == first["points"]
+    assert second["forecast"]["projection"][0]["with_action"] == second["forecast"]["projection"][0]["no_action"]
