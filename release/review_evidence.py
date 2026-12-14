@@ -13,6 +13,7 @@ ARTIFACTS = frozenset({
     "synthetic-release-candidate", "private-dev-deployment-review",
     "dependency-audit-evidence", "synthetic-browser-evidence",
     "synthetic-performance-evidence", "microsoft-integration-build",
+    "paired-candidate-validation",
 })
 
 

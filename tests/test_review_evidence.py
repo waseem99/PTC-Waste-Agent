@@ -60,3 +60,12 @@ def test_missing_required_evidence_rejected(collection):
     group["total_count"] -= 1
     with pytest.raises(ValueError, match="Required"):
         evaluate(SHA, run, jobs, artifacts)
+
+
+def test_paired_validation_artifact_required():
+    run, jobs, artifacts = receipt()
+    artifacts["artifacts"] = [a for a in artifacts["artifacts"]
+                              if a["name"] != "paired-candidate-validation"]
+    artifacts["total_count"] -= 1
+    with pytest.raises(ValueError, match="Required artifact missing"):
+        evaluate(SHA, run, jobs, artifacts)
