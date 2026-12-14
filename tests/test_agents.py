@@ -162,3 +162,42 @@ def test_api_gate_and_contract(db,monkeypatch):
         assert client.post(url,json=body,headers=HEAD).json()["state"]=="choose_defect"
         assert client.get(base+"?role=reviewer").json()["version"]==1
         assert url.replace(cid,"{case_id}") in client.get("/openapi.json").json()["paths"]
+
+
+def test_superseded_source_stops_guidance_even_on_replay(db):
+    from pathlib import Path
+    import json
+    from backend.ingestion.runtime import ingest
+    from backend.ingestion.synthetic import waste_workbook
+    cid=make_case(db,"D-A")
+    step(db,cid,0,"start")
+    rows=json.loads(Path("fixtures/synthetic/sources.json").read_text())["waste"]
+    rows[0]["waste"]=1
+    rows[0]["tags"]={"D-A":1}
+    assert ingest(db[0],kind="waste",external_key="synthetic-waste",revision="2",expected_previous="1",payload=waste_workbook(rows),fmt="xlsx").status=="accepted"
+    stale=read(db[0],OPERATOR,cid)
+    assert stale["state"]=="needs_human" and stale["blocked_reason"]=="evidence_changed_or_unavailable"
+    assert not stale["choices"] and stale["recommendation"] is None
+    assert step(db,cid,0,"start")["state"]=="needs_human"
+    stopped=step(db,cid,1,"answer",choice="yes")
+    assert stopped["state"]=="needs_human"
+    assert scalar(db,"SELECT COUNT(*) FROM case_responses")==0
+    assert step(db,cid,2,"escalate",observation="Evidence changed")["case_status"]=="escalated"
+
+def test_operator_cannot_escalate_another_owners_case(db):
+    cid=make_case(db,manual=True)
+    other=Principal("different-operator","operator",frozenset({EQ}))
+    with pytest.raises(RuleError,match="assigned_owner_required"):
+        command(db[0],other,cid,3,"unauthorized","escalate",note="Synthetic")
+    assert read_case(db[0],OPERATOR,cid)["status"]=="investigating"
+
+def test_withdrawn_recommendation_not_replayed(db):
+    cid=make_case(db,"D-A")
+    step(db,cid,0,"start")
+    assert step(db,cid,1,"answer",choice="no")["recommendation"]
+    with db[0].begin() as conn:
+        conn.execute(text("UPDATE procedure_versions SET status='withdrawn' WHERE id='demo-procedure-D-A-v1'"))
+    result=step(db,cid,1,"answer",choice="no")
+    assert result["recommendation"] is None and result["state"]=="needs_human"
+    assert result["blocked_reason"]=="procedure_withdrawn_or_invalid"
+    assert step(db,cid,2,"escalate",observation="Procedure withdrawn")["state"]=="escalated"

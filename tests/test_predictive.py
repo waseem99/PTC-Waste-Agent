@@ -156,3 +156,20 @@ def test_historical_source_supersession_is_visible(db):
     row=action_outcomes(db[0],EQ)["outcomes"][0]
     assert row["post_source_current"] is False
     assert row["change_pp"]==Decimal(2)
+
+
+def test_review_cannot_close_on_corrected_baseline(db):
+    from pathlib import Path
+    import json
+    cid=start_case(db)
+    command(db[0],OP,cid,3,"act","record_action",note="Invented",effective_at=B)
+    command(db[0],OP,cid,4,"submit","submit_review")
+    with TestClient(create_app(db[1],"no-ui")) as client:
+        report=client.get("/api/v1/cases/"+cid).json()["verification_candidates"][0]["report_id"]
+        rows=json.loads(Path("fixtures/synthetic/sources.json").read_text())["waste"]
+        rows[0]["waste"]=1
+        rows[0]["tags"]={"D-A":1}
+        assert ingest(db[0],kind="waste",external_key="synthetic-waste",revision="2",expected_previous="1",payload=waste_workbook(rows),fmt="xlsx").status=="accepted"
+        assert client.get("/api/v1/cases/"+cid).json()["verification_candidates"]==[]
+        with pytest.raises(RuleError,match="valid_post_action_report"):
+            command(db[0],R,cid,5,"review","approve",note="Old evidence",evidence_ref=report)
