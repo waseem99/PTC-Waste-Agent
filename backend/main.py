@@ -31,7 +31,7 @@ def create_app(db_url: str | None = None, static_dir: str | None = None) -> Fast
             raise HTTPException(status_code=503, detail="Database not ready") from None
         return {"mode": "synthetic", "counts": counts}
 
-    folder = Path(static_dir or os.getenv("STATIC_DIR", "frontend/dist"))
+    folder = Path(static_dir or os.getenv("STATIC_DIR") or "frontend/dist")
     if folder.is_dir():
         app.mount("/", StaticFiles(directory=folder, html=True), name="ui")
     return app
