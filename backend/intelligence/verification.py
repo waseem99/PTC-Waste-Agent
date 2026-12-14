@@ -1,4 +1,5 @@
 """Post-action evidence is resolved from active facts, never an arbitrary reference."""
+import json
 from sqlalchemy import select
 from backend.intelligence.common import reflected,RuleError,pct,rounded
 from backend.ingestion.runtime import active_facts
@@ -17,7 +18,12 @@ def evidence_candidates(conn,case,action):
     if not scope or scope["starts_at"] is None or scope["ends_at"] is None or action["effective_at"]<scope["ends_at"]:
         return []
     ev=t["target_evaluations"]
-    if not conn.execute(select(ev.c.id).where(ev.c.case_id==case["id"],ev.c.target_id==target["id"],ev.c.status=="breach",ev.c.starts_at==scope["starts_at"],ev.c.ends_at==scope["ends_at"],ev.c.denominator>0)).first():
+    baseline=conn.execute(select(ev).where(ev.c.case_id==case["id"],ev.c.target_id==target["id"],ev.c.starts_at==scope["starts_at"],ev.c.ends_at==scope["ends_at"]).order_by(ev.c.evaluated_at.desc(),ev.c.id.desc()).limit(1)).mappings().first()
+    if not baseline or baseline["status"]!="breach" or not baseline["denominator"]:
+        return []
+    ids=json.loads(baseline["source_ids"])
+    h=t["source_heads"]
+    if not ids or set(conn.execute(select(h.c.source_id).where(h.c.source_id.in_(ids))).scalars())!=set(ids) or any(source_is_rejected(conn,x) for x in ids):
         return []
     output=[]
     # First full report after action; never cherry-pick a later favorable outcome.

@@ -141,6 +141,8 @@ def command(engine, principal, case_id, expected_version, command_key, operation
                 created_at=timestamp(),**{k:measured[k] for k in ("report_id","source_id","target_id","numerator","denominator","value","threshold","passed")}))
             new = "closed" if decision == "approve" else "investigating"
         elif operation == "escalate" and old not in {"closed","escalated"}:
+            if principal.role=="operator" and actor!=row["owner"]:
+                raise RuleError("assigned_owner_required")
             if principal.role=="reviewer" and old!="awaiting_verification":
                 raise RuleError("forbidden")
             if not note:

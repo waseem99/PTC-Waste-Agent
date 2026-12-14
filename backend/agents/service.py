@@ -7,6 +7,7 @@ import json
 from backend.intelligence.common import reflected, guard, write_tx, uid, timestamp, encoded, digest, RuleError, identifier, begin_read
 from backend.intelligence.cases import authorize, audit
 from backend.agents.library import available, graph
+from backend.intelligence.targets import source_is_rejected
 
 def tables(conn):
     return reflected(conn,"cases","case_context","target_evaluations","target_versions",
@@ -61,13 +62,48 @@ def show_step(conn,t,s,steps,key):
     update(conn,t,s,state=state,step_key=key)
     emit(conn,t,s,"technical",step["text"],{"step_key":key,"procedure_id":s["procedure_id"],"kind":step["kind"]})
 
+def latest_evaluation(conn,t,case):
+    ev,tar=t["target_evaluations"],t["target_versions"]
+    return conn.execute(select(ev,tar.c.threshold,tar.c.metric,tar.c.defect_id,tar.c.version.label("target_version"))
+        .join(tar,tar.c.id==ev.c.target_id).where(ev.c.case_id==case["id"])
+        .order_by(ev.c.evaluated_at.desc(),ev.c.id.desc()).limit(1)).mappings().first()
+
+def evidence_current(conn,row):
+    if not row or row["status"]!="breach" or row["value"] is None:
+        return False
+    ids=json.loads(row["source_ids"])
+    if not ids:
+        return False
+    h=reflected(conn,"source_heads")["source_heads"]
+    current=set(conn.execute(select(h.c.source_id).where(h.c.source_id.in_(ids))).scalars())
+    return current==set(ids) and not any(source_is_rejected(conn,sid) for sid in ids)
+
+def blocked(conn,t,case,s):
+    if not s or s["state"] not in {"choose_defect","question","recommendation"}:
+        return None
+    if case["origin"]=="automatic":
+        latest=latest_evaluation(conn,t,case)
+        if not evidence_current(conn,latest):
+            return "evidence_changed_or_unavailable"
+        m=t["agent_messages"]
+        last=conn.execute(select(m.c.metadata_json).where(m.c.session_id==s["id"],m.c.speaker=="waste").order_by(m.c.sequence.desc()).limit(1)).scalar()
+        if not last or json.loads(last).get("evaluation_id")!=latest["id"]:
+            return "evidence_changed_or_unavailable"
+    if s["procedure_id"]:
+        try:
+            graph(conn,s["procedure_id"],case["equipment_id"],s["defect_id"])
+        except RuleError:
+            return "procedure_withdrawn_or_invalid"
+    return None
+
 def view(conn,t,case,s):
     choices=[]
     recommendation=None
+    reason=blocked(conn,t,case,s)
     if s:
-        if s["state"]=="choose_defect":
+        if not reason and s["state"]=="choose_defect":
             choices=[{"id":p["defect_id"],"label":p["defect_id"]} for p in available(conn,case["equipment_id"])]
-        elif s["state"] in {"question","recommendation"}:
+        elif not reason and s["state"] in {"question","recommendation"}:
             try:
                 _,steps=graph(conn,s["procedure_id"],case["equipment_id"],s["defect_id"])
                 step=steps[s["step_key"]]
@@ -85,7 +121,7 @@ def view(conn,t,case,s):
         messages=[]
     return dict(mode="synthetic",case_id=case["id"],case_version=case["row_version"],case_status=case["status"],
         session_id=s["id"] if s else None,version=s["version"] if s else 0,
-        state=s["state"] if s else "not_started",procedure_id=s["procedure_id"] if s else None,
+        state="needs_human" if reason else s["state"] if s else "not_started",blocked_reason=reason,procedure_id=s["procedure_id"] if s else None,
         defect_id=s["defect_id"] if s else None,step_key=s["step_key"] if s else None,
         choices=choices,recommendation=recommendation,messages=messages)
 
@@ -98,11 +134,8 @@ def read(engine,principal,case_id):
         return view(conn,t,case,session(conn,t,case_id))
 
 def explain(conn,t,s,case):
-    ev,tar=t["target_evaluations"],t["target_versions"]
-    row=conn.execute(select(ev,tar.c.threshold,tar.c.metric,tar.c.defect_id,tar.c.version.label("target_version"))
-        .join(tar,tar.c.id==ev.c.target_id).where(ev.c.case_id==case["id"])
-        .order_by(ev.c.evaluated_at.desc(),ev.c.id.desc()).limit(1)).mappings().first()
-    if row and row["status"]=="breach" and row["value"] is not None:
+    row=latest_evaluation(conn,t,case)
+    if evidence_current(conn,row):
         emit(conn,t,s,"waste","Recorded synthetic "+row["metric"].replace("_"," ")+" breach: "+str(row["value"])+"% against "+str(row["threshold"])+"%.",
             {"evaluation_id":row["id"],"target_id":row["target_id"],"target_version":row["target_version"],
              "source_ids":json.loads(row["source_ids"]),"report_ids":json.loads(row["report_ids"]),
@@ -137,6 +170,8 @@ def advance(engine,principal,case_id,*,expected_version,expected_case_version,co
             if replay:
                 if replay["fingerprint"]!=fp:
                     raise RuleError("idempotency_conflict")
+                if blocked(conn,t,case,s):
+                    return view(conn,t,case,s)
                 return json.loads(replay["result_json"])
         if case["row_version"]!=expected_case_version or (s["version"] if s else 0)!=expected_version:
             raise RuleError("version_conflict")
@@ -155,7 +190,14 @@ def advance(engine,principal,case_id,*,expected_version,expected_case_version,co
                     update(conn,t,s,state="needs_human")
                     emit(conn,t,s,"technical","No approved synthetic procedure for this equipment. Human assistance required.")
         elif s:
-            if operation=="resume" and s["state"]=="escalated" and principal.role=="manager":
+            reason=blocked(conn,t,case,s)
+            if reason:
+                update(conn,t,s,state="needs_human",step_key=None)
+                emit(conn,t,s,"technical","Evidence or procedure changed. Stop guidance and request human assistance.",{"reason":reason})
+            if reason and operation!="escalate":
+                # Persist the stop, never accept a stale answer or advance the tree.
+                pass
+            elif operation=="resume" and s["state"]=="escalated" and principal.role=="manager":
                 update(conn,t,s,state="choose_defect",step_key=None,procedure_id=None,defect_id=None)
                 emit(conn,t,s,"human","Manager resumed the synthetic guidance after case escalation.",{"actor":actor})
                 if explain(conn,t,s,case):
