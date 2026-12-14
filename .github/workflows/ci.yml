@@ -71,3 +71,11 @@ jobs:
           path: frontend/test-results/
       - if: always()
         run: docker logs demo-browser; docker rm -f demo-browser
+  infrastructure:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: az bicep build --file infra/main.bicep --outfile /tmp/azure-scaffold.json
+      - run: bash -n infra/what-if.sh scripts/package-functions.sh
+      - run: bash scripts/package-functions.sh /tmp/function-review-package
+      - run: test -f /tmp/function-review-package/backend/integrations/mock.py && test -f /tmp/function-review-package/requirements.txt
