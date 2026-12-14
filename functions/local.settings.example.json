@@ -1,1 +1,11 @@
-{"IsEncrypted":false,"Values":{"AzureWebJobsStorage":"UseDevelopmentStorage=true","FUNCTIONS_WORKER_RUNTIME":"python","INGEST_SCHEDULE":"0 */15 * * * *","AzureWebJobs.ingestion_placeholder.Disabled":"true"}}
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "python",
+    "INGEST_SCHEDULE": "0 */15 * * * *",
+    "AzureWebJobs.ingestion_poll.Disabled": "true",
+    "MOCK_POLL_ENABLED": "0",
+    "APP_MODE": "synthetic"
+  }
+}
