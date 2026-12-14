@@ -8,7 +8,7 @@ test("interactive synthetic dashboard and complete investigation workflow",async
   await expect(page.getByRole("heading",{name:"Waste overview"})).toBeVisible();
   await expect(page.getByText("4.67%",{exact:true})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Defect tag Pareto"})).toBeVisible();
-  await expect(page.getByText("71.43%",{exact:false})).toBeVisible();
+  await expect(page.locator(".barrow").filter({hasText:"D-A"})).toContainText("71.43%");
   await expect(page.getByText("No live connection.",{exact:false})).toBeVisible();
   mkdirSync("test-results/screenshots",{recursive:true});
   await page.screenshot({path:"test-results/screenshots/dashboard-desktop.png",fullPage:true});
@@ -16,6 +16,7 @@ test("interactive synthetic dashboard and complete investigation workflow",async
   await expect(page.getByText("Historical demo scan:",{exact:false})).toBeVisible();
   await expect(page.getByRole("button",{name:"Open case"})).toHaveCount(2);
   await page.getByRole("button",{name:"Run demo breach scan"}).click();
+  await expect(page.getByText("Historical demo scan:",{exact:false})).toBeVisible();
   await expect(page.getByRole("button",{name:"Open case"})).toHaveCount(2);
   await page.getByRole("button",{name:"Open case"}).first().click();
   await expect(page.getByRole("heading",{name:"Investigation detail"})).toBeVisible();
