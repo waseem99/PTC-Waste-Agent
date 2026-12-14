@@ -36,19 +36,19 @@ def procedure_tables(conn):
 
 def available(conn,equipment,defect=None):
     p=procedure_tables(conn)["procedure_versions"]
-    q=select(p).where(p.c.equipment_id==equipment,p.c.status=="synthetic_approved")
+    q=select(p).where(p.c.equipment_id==equipment,p.c.status.in_(["synthetic_approved","withdrawn"]))
     if defect is not None:
         q=q.where(p.c.defect_id==defect)
     result={}
     for row in conn.execute(q.order_by(p.c.version.desc(),p.c.id)).mappings():
         result.setdefault(row["defect_id"],dict(row))
-    return list(result.values())
+    return [v for v in result.values() if v["status"]=="synthetic_approved"]
 
-def graph(conn,procedure_id,equipment,defect):
+def graph(conn,procedure_id,equipment,defect,*,status="synthetic_approved"):
     t=procedure_tables(conn)
     p,s=t["procedure_versions"],t["procedure_steps"]
     procedure=conn.execute(select(p).where(p.c.id==procedure_id,p.c.equipment_id==equipment,
-        p.c.defect_id==defect,p.c.status=="synthetic_approved")).mappings().first()
+        p.c.defect_id==defect,p.c.status==status)).mappings().first()
     if not procedure:
         raise RuleError("procedure_unavailable")
     rows=conn.execute(select(s).where(s.c.procedure_id==procedure_id)).mappings().all()

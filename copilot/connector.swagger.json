@@ -1,0 +1,341 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "Synthetic Waste Agent connector",
+    "description": "Sandbox template only; configure private approved host and tenant before import. No operational actions.",
+    "version": "1.0.0"
+  },
+  "host": "connector.invalid",
+  "basePath": "/api/v1/secure/copilot",
+  "schemes": [
+    "https"
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "securityDefinitions": {
+    "delegatedOAuth": {
+      "type": "oauth2",
+      "flow": "accessCode",
+      "authorizationUrl": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/oauth2/v2.0/authorize",
+      "tokenUrl": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/oauth2/v2.0/token",
+      "scopes": {
+        "api://00000000-0000-4000-8000-000000000002/Waste.Access": "Delegated access to scoped waste investigations"
+      }
+    }
+  },
+  "security": [
+    {
+      "delegatedOAuth": [
+        "api://00000000-0000-4000-8000-000000000002/Waste.Access"
+      ]
+    }
+  ],
+  "paths": {
+    "/cases/{case_id}/evidence": {
+      "get": {
+        "operationId": "ReadWasteEvidence",
+        "summary": "Read recorded breach evidence",
+        "description": "Read scoped synthetic facts only.",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/Evidence"
+            }
+          },
+          "401": {
+            "description": "Invalid authentication"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Version or replay conflict"
+          },
+          "422": {
+            "description": "Invalid state or input"
+          }
+        }
+      }
+    },
+    "/cases/{case_id}/guidance": {
+      "get": {
+        "operationId": "ReadTechnicalGuidance",
+        "summary": "Read current technical guidance",
+        "description": "Read scoped synthetic facts only.",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/Guidance"
+            }
+          },
+          "401": {
+            "description": "Invalid authentication"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Version or replay conflict"
+          },
+          "422": {
+            "description": "Invalid state or input"
+          }
+        }
+      },
+      "post": {
+        "operationId": "AdvanceTechnicalGuidance",
+        "summary": "Advance confirmed technical guidance",
+        "description": "Call only from an explicit confirmation topic, never autonomous orchestration.",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ConnectorCommand"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/Guidance"
+            }
+          },
+          "401": {
+            "description": "Invalid authentication"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Version or replay conflict"
+          },
+          "422": {
+            "description": "Invalid state or input"
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "Evidence": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string"
+        },
+        "case_id": {
+          "type": "string"
+        },
+        "equipment_id": {
+          "type": "string"
+        },
+        "case_status": {
+          "type": "string"
+        },
+        "case_version": {
+          "type": "integer"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "defect_id": {
+          "type": "string",
+          "x-nullable": true
+        },
+        "evaluation_status": {
+          "type": "string"
+        },
+        "evaluation_id": {
+          "type": "string"
+        },
+        "metric": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string",
+          "x-nullable": true
+        },
+        "threshold": {
+          "type": "string"
+        },
+        "target_version": {
+          "type": "integer"
+        },
+        "numerator": {
+          "type": "integer",
+          "format": "int64",
+          "x-nullable": true
+        },
+        "denominator": {
+          "type": "integer",
+          "format": "int64",
+          "x-nullable": true
+        },
+        "source_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "report_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "starts_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "ends_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "Guidance": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string"
+        },
+        "case_id": {
+          "type": "string"
+        },
+        "case_version": {
+          "type": "integer"
+        },
+        "case_status": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string",
+          "x-nullable": true
+        },
+        "version": {
+          "type": "integer"
+        },
+        "state": {
+          "type": "string"
+        },
+        "procedure_id": {
+          "type": "string",
+          "x-nullable": true
+        },
+        "defect_id": {
+          "type": "string",
+          "x-nullable": true
+        },
+        "step_key": {
+          "type": "string",
+          "x-nullable": true
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "recommendation": {
+          "type": "string",
+          "x-nullable": true
+        },
+        "guidance_available": {
+          "type": "boolean"
+        },
+        "current_prompt": {
+          "type": "string",
+          "x-nullable": true
+        }
+      }
+    },
+    "ConnectorCommand": {
+      "type": "object",
+      "required": [
+        "expected_version",
+        "expected_case_version",
+        "command_key",
+        "operation",
+        "confirmed"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "expected_version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expected_case_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "command_key": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "operation": {
+          "type": "string",
+          "enum": [
+            "start",
+            "choose_defect",
+            "answer",
+            "ask",
+            "escalate",
+            "resume"
+          ]
+        },
+        "confirmed": {
+          "type": "boolean"
+        },
+        "choice": {
+          "type": "string",
+          "maxLength": 128,
+          "x-nullable": true
+        },
+        "observation": {
+          "type": "string",
+          "maxLength": 1000,
+          "x-nullable": true
+        }
+      }
+    }
+  }
+}
