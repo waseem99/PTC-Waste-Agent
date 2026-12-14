@@ -22,3 +22,5 @@ Forecasting: chronological split, simple regression or rolling baseline, suppres
 G1: [synthetic ingestion, source pointers and diagnostics](ingestion.md). Current facts must join source_heads; historical revisions remain for evidence.
 
 G1: [waste KPI, effective targets and case commands](intelligence.md). All rules remain synthetic until business approval.
+
+G1: [simulated agent topics, decision-tree workflow and tool contracts](agents.md).

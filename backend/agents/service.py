@@ -120,7 +120,7 @@ def advance(engine,principal,case_id,*,expected_version,expected_case_version,co
     command_key=identifier(command_key)
     if type(expected_version) is not int or expected_version<0 or type(expected_case_version) is not int or expected_case_version<1:
         raise RuleError("invalid_version")
-    if operation not in {"start","choose_defect","answer","ask","escalate"}:
+    if operation not in {"start","choose_defect","answer","ask","escalate","resume"}:
         raise RuleError("unknown_operation")
     if choice is not None:
         choice=identifier(choice)
@@ -155,7 +155,18 @@ def advance(engine,principal,case_id,*,expected_version,expected_case_version,co
                     update(conn,t,s,state="needs_human")
                     emit(conn,t,s,"technical","No approved synthetic procedure for this equipment. Human assistance required.")
         elif s:
-            if operation=="choose_defect" and s["state"]=="choose_defect":
+            if operation=="resume" and s["state"]=="escalated" and principal.role=="manager":
+                update(conn,t,s,state="choose_defect",step_key=None,procedure_id=None,defect_id=None)
+                emit(conn,t,s,"human","Manager resumed the synthetic guidance after case escalation.",{"actor":actor})
+                if explain(conn,t,s,case):
+                    if case["defect_id"] is not None:
+                        handoff(conn,t,s,case,case["defect_id"])
+                    elif available(conn,case["equipment_id"]):
+                        emit(conn,t,s,"technical","Select an observed defect for the resumed case.")
+                    else:
+                        update(conn,t,s,state="needs_human")
+                        emit(conn,t,s,"technical","No scoped procedure available. Human assistance required.")
+            elif operation=="choose_defect" and s["state"]=="choose_defect":
                 if choice not in {p["defect_id"] for p in available(conn,case["equipment_id"])}:
                     raise RuleError("invalid_defect_choice")
                 emit(conn,t,s,"human","Selected observed defect: "+choice,{"actor":actor,"choice":choice})
