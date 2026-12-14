@@ -64,6 +64,7 @@ def show_step(conn,t,s,steps,key):
 def view(conn,t,case,s):
     choices=[]
     recommendation=None
+    guidance_available=True
     if s:
         if s["state"]=="choose_defect":
             choices=[{"id":p["defect_id"],"label":p["defect_id"]} for p in available(conn,case["equipment_id"])]
@@ -78,6 +79,7 @@ def view(conn,t,case,s):
             except (RuleError,KeyError):
                 # Read-only view must never mutate or display withdrawn guidance.
                 recommendation=None
+                guidance_available=False
         m=t["agent_messages"]
         messages=[dict(sequence=x["sequence"],speaker=x["speaker"],text=x["text"],metadata=json.loads(x["metadata_json"]))
             for x in conn.execute(select(m).where(m.c.session_id==s["id"]).order_by(m.c.sequence)).mappings()]
@@ -87,7 +89,7 @@ def view(conn,t,case,s):
         session_id=s["id"] if s else None,version=s["version"] if s else 0,
         state=s["state"] if s else "not_started",procedure_id=s["procedure_id"] if s else None,
         defect_id=s["defect_id"] if s else None,step_key=s["step_key"] if s else None,
-        choices=choices,recommendation=recommendation,messages=messages)
+        choices=choices,recommendation=recommendation,messages=messages,guidance_available=guidance_available)
 
 def read(engine,principal,case_id):
     guard(engine)
