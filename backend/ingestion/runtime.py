@@ -6,7 +6,7 @@ import logging
 import time
 from uuid import uuid4
 from sqlalchemy import select, and_, func
-from backend.intelligence.common import guard, begin_write, reflected
+from backend.intelligence.common import guard_write, begin_write, reflected
 from sqlalchemy.exc import IntegrityError, OperationalError
 from backend.ingestion.adapters import Diagnostic, Invalid, label, parse, MAX_COUNT
 
@@ -151,7 +151,7 @@ def attempt(conn, kind, key, revision, expected_previous, digest, payload, fmt, 
     return Result(run_id, status, source_id, record_count, tuple(diagnostics))
 
 def ingest(engine, *, kind, external_key, revision, payload, fmt, expected_previous=None, mapping=None, retries=3):
-    guard(engine)
+    guard_write(engine,"ingestion")
     if kind not in FACTS:
         raise Invalid("unsupported_source")
     key, rev = label(external_key, "source", 256), label(revision, "source")

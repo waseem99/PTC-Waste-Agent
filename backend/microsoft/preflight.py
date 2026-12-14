@@ -63,12 +63,16 @@ def sql_probe(data,engine_factory=create_engine):
         if engine is not None:
             engine.dispose()
 
-def connector(data,template):
+def connector(data,template,*,read_only=False):
     _,ids,host=validate(data)
     # Operate on trusted repository template; preserve only canonical tool allowlist.
     document=json.loads(Path(template).read_text())
     if document.get("basePath")!="/api/v1/verified" or set(document.get("paths",{}))!={"/kpis","/copilot/cases","/copilot/cases/{case_id}/guidance"}:
         raise ValueError("invalid_connector_template")
+    if read_only:
+        document["paths"].pop("/copilot/cases/{case_id}/guidance")
+        if any(set(ops)!={"get"} for ops in document["paths"].values()):
+            raise ValueError("invalid_read_only_connector")
     doc=json.dumps(document).replace("api.example.invalid",host).replace("REPLACE-TENANT",ids["tenant"]).replace("REPLACE-API",ids["api"])
     return json.loads(doc)
 
@@ -80,6 +84,7 @@ def main():
     parser.add_argument("--config",required=True)
     parser.add_argument("--output")
     parser.add_argument("--authorized-private-dev",action="store_true")
+    parser.add_argument("--synthetic-tools",action="store_true",help="Only for local synthetic regression")
     args=parser.parse_args()
     try:
         data=json.loads(Path(args.config).read_text())
@@ -96,7 +101,7 @@ def main():
             if out.resolve().is_relative_to(Path.cwd().resolve()):
                 raise ValueError("private_output_required")
             with out.open("x",encoding="utf-8") as dest:
-                json.dump(connector(data,"copilot/connector.swagger.json"),dest,indent=2)
+                json.dump(connector(data,"copilot/connector.swagger.json",read_only=not args.synthetic_tools),dest,indent=2)
             report={"status":"prepared","live_runtime_enabled":False}
         else:
             report={"status":"valid_configuration","live_runtime_enabled":False}

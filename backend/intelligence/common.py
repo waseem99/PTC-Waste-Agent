@@ -42,6 +42,10 @@ def reflected(conn, *names):
     return tables
 
 def guard(engine):
+    if os.getenv("APP_MODE")=="private-dev":
+        from backend.microsoft.activation import check_engine
+        check_engine(engine)
+        return
     if os.getenv("APP_MODE","synthetic")!="synthetic":
         raise RuntimeError("Intelligence service is synthetic only")
     if engine.dialect.name=="sqlite":
@@ -65,9 +69,15 @@ def begin_write(conn):
         if result<0:
             raise RuleError("database_lock_failed")
 
-@contextmanager
-def write_tx(engine):
+def guard_write(engine,purpose="domain"):
     guard(engine)
+    if os.getenv("APP_MODE")=="private-dev":
+        from backend.microsoft.activation import check_engine
+        check_engine(engine,purpose)
+
+@contextmanager
+def write_tx(engine,*,purpose="domain"):
+    guard_write(engine,purpose)
     with engine.connect() as conn:
         begin_write(conn)
         try:

@@ -55,7 +55,7 @@ class LibraryTransition(Strict):
     expected_hash:str=Field(min_length=64,max_length=64)
     note:str|None=Field(default=None,max_length=512)
 
-def router(engine,verifier):
+def router(engine,verifier,*,private_dev=False):
     api=APIRouter(prefix="/api/v1/verified")
     # Reuse deterministic read handlers only. Never mount demo router here.
     reads={r.name:r.endpoint for r in dashboard_router(engine).routes if "GET" in r.methods}
@@ -77,12 +77,12 @@ def router(engine,verifier):
             fail(exc)
     @api.get("/me",operation_id="GetIdentity")
     def me(p=Depends(identity)):
-        return {"actor":p.actor,"role":p.role,"equipment_ids":sorted(p.equipment_ids),"mode":"synthetic-auth-sandbox"}
+        return {"actor":p.actor,"role":p.role,"equipment_ids":sorted(p.equipment_ids),"mode":"private-dev" if private_dev else "synthetic-auth-sandbox"}
     @api.get("/workspace")
     def workspace(p=Depends(identity)):
         owners=[{"oid":oid,"actor":verifier.tenant+":"+oid,"equipment_ids":sorted(grant.equipment_ids & p.equipment_ids)}
             for oid,grant in verifier.grants.items() if p.role=="manager" and grant.role in {"manager","operator"} and grant.equipment_ids & p.equipment_ids]
-        return {"mode":"synthetic","authenticated":True,"role":p.role,"actors":{p.role:p.actor},"owners":owners,"write_enabled":True}
+        return {"mode":"private-dev" if private_dev else "synthetic","authenticated":True,"role":p.role,"actors":{p.role:p.actor},"owners":owners,"write_enabled":not private_dev}
     @api.get("/equipment")
     def equipment(p=Depends(identity)):
         return [row for row in reads["equipment"]() if row["id"] in p.equipment_ids]
@@ -204,4 +204,8 @@ def router(engine,verifier):
             return serialize(imports.transition(engine,p,body.equipment_id,import_id,body.operation,body.expected_hash,body.note))
         except RuleError as exc:
             fail(exc)
+    if private_dev:
+        # Staging reads only: no domain mutations, no synthetic procedure guidance.
+        blocked={"/api/v1/verified/cases/{case_id}/agent","/api/v1/verified/copilot/cases/{case_id}/guidance"}
+        api.routes[:]=[route for route in api.routes if "GET" in route.methods and route.path not in blocked]
     return api

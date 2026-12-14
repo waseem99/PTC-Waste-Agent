@@ -16,7 +16,11 @@ param sqlAdminDisplayName string
 param tenantId string = tenant().tenantId
 param appSku string = 'B1'
 param sqlSku string = 'GP_S_Gen5_1'
+@description('For private-dev, use an approved waste_dev_ database name; never target production.')
+param databaseName string = 'waste'
 param functionSku string = 'EP1'
+@description('Optional existing delegated App Service integration subnet; reviewed by IT.')
+param integrationSubnetId string = ''
 @description('Only configure a schedule after source cadence approval; timer remains disabled.')
 param ingestSchedule string = '0 */30 * * * *'
 
@@ -153,7 +157,7 @@ resource sql 'Microsoft.Sql/servers@2023-08-01' = {
 }
 resource db 'Microsoft.Sql/servers/databases@2023-08-01' = {
   parent: sql
-  name: 'waste'
+  name: databaseName
   location: location
   tags: tags
   sku: {
@@ -231,6 +235,9 @@ resource web 'Microsoft.Web/sites@2023-12-01' = {
     httpsOnly: true
     publicNetworkAccess: 'Disabled'
     clientAffinityEnabled: false
+    virtualNetworkSubnetId: empty(integrationSubnetId) ? null : integrationSubnetId
+    vnetRouteAllEnabled: !empty(integrationSubnetId)
+    vnetImagePullEnabled: !empty(integrationSubnetId)
     siteConfig: {
       minTlsVersion: '1.2'
       ftpsState: 'Disabled'
@@ -259,6 +266,8 @@ resource fn 'Microsoft.Web/sites@2023-12-01' = {
   }
   properties: {
     serverFarmId: functionPlan.id
+    virtualNetworkSubnetId: empty(integrationSubnetId) ? null : integrationSubnetId
+    vnetRouteAllEnabled: !empty(integrationSubnetId)
     httpsOnly: true
     publicNetworkAccess: 'Disabled'
     siteConfig: {
@@ -288,6 +297,8 @@ resource fn 'Microsoft.Web/sites@2023-12-01' = {
 output apiResourceId string = web.id
 output functionsResourceId string = fn.id
 output databaseResourceId string = db.id
+output sqlServerResourceId string = sql.id
+output storageResourceId string = storage.id
 output registryResourceId string = registry.id
 output vaultResourceId string = vault.id
 output apiPrincipalId string = apiIdentity.properties.principalId

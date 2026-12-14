@@ -6,9 +6,13 @@ import json
 app=func.FunctionApp(http_auth_level=func.AuthLevel.FUNCTION)
 
 def run_poll():
-    # Real tenant access and SQL ingestion are intentionally gated until review.
+    if os.getenv("CONNECTOR_MODE")=="private-dev":
+        from backend.microsoft.orchestrator import private_poll
+        return private_poll()
     if os.getenv("CONNECTOR_MODE")!="mock":
         return {"status":"disabled","mode":"not_live"}
+    if os.getenv("APP_MODE","synthetic")!="synthetic":
+        raise RuntimeError("Mock polling is restricted to synthetic mode")
     from backend.db import build_engine
     from backend.microsoft.mock import FixtureReader
     from backend.microsoft.pipeline import sync
@@ -21,7 +25,14 @@ def run_poll():
 
 @app.route(route="foundation-health",methods=["GET"])
 def foundation_health(req:func.HttpRequest)->func.HttpResponse:
-    if os.getenv("CONNECTOR_MODE")!="mock":
+    if os.getenv("CONNECTOR_MODE")=="private-dev":
+        from backend.microsoft.orchestrator import private_health
+        try:
+            result=private_health()
+            return func.HttpResponse(json.dumps(result),mimetype="application/json",status_code=503 if result["alert"] else 200)
+        except Exception:
+            return func.HttpResponse('{"status":"blocked"}',mimetype="application/json",status_code=503)
+    if os.getenv("CONNECTOR_MODE")!="mock" or os.getenv("APP_MODE","synthetic")!="synthetic":
         return func.HttpResponse('{"status":"disabled","mode":"not_live"}',mimetype="application/json",status_code=503)
     from backend.db import build_engine
     from backend.microsoft.pipeline import status

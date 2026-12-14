@@ -82,6 +82,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: az bicep build --file infra/main.bicep --outfile /tmp/waste-arm.json
       - run: az bicep build --file infra/monitor.bicep --outfile /tmp/waste-monitor.json
+      - run: az bicep build --file infra/private-network.bicep --outfile /tmp/waste-network.json
       - run: sh infra/migration-plan.sh /tmp/waste-migrations
       - run: python -m backend.microsoft.preflight validate --config infra/private-dev.example.json
       - run: sh infra/package-functions.sh /tmp/waste-function
@@ -92,6 +93,7 @@ jobs:
           path: |
             /tmp/waste-arm.json
             /tmp/waste-monitor.json
+            /tmp/waste-network.json
             /tmp/waste-migrations/
             /tmp/waste-function/
   sql-compat:
@@ -191,8 +193,21 @@ jobs:
           retention-days: 14
           if-no-files-found: error
           compression-level: 0
+  private-image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f Dockerfile.private-dev -t private-dev-review .
+      - name: Verify ODBC, nonroot and no bundled demo data
+        run: |
+          docker run --rm --entrypoint python private-dev-review -c 'import os,pyodbc; assert os.getuid()==10001; assert "ODBC Driver 18 for SQL Server" in pyodbc.drivers(); assert not os.path.exists("/app/fixtures"); assert os.environ["APP_MODE"]=="disabled"'
+      - name: Verify disabled startup fails closed
+        run: |
+          if docker run --rm private-dev-review; then
+            echo "Unexpected activation"; exit 1
+          fi
   release-gate:
-    needs: [python, frontend, container, secret-scan, browser, infrastructure, sql-compat, dependency-audit, performance, release-candidate]
+    needs: [python, frontend, container, secret-scan, browser, infrastructure, sql-compat, dependency-audit, performance, release-candidate, private-image]
     runs-on: ubuntu-24.04
     steps:
       - run: echo "Synthetic engineering candidate checks passed. No production authorization."

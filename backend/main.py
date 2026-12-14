@@ -10,11 +10,20 @@ from backend.dashboard import router as dashboard_router
 from backend.ingestion.runtime import active_count
 
 def create_app(db_url: str | None = None, static_dir: str | None = None, *, verifier=None, auth_config=None) -> FastAPI:
-    if os.getenv("APP_MODE", "synthetic") != "synthetic":
-        raise RuntimeError("Only synthetic mode is implemented; live mode is disabled")
+    private_dev=os.getenv("APP_MODE")=="private-dev"
+    if not private_dev and os.getenv("APP_MODE","synthetic")!="synthetic":
+        raise RuntimeError("Production mode is disabled")
+    if private_dev:
+        from backend.microsoft.activation import load
+        load("api")
+        if verifier is not None or db_url is not None:
+            raise RuntimeError("Private development overrides blocked")
     if verifier is None:
         from backend.microsoft.config import settings
         verifier,auth_config=settings()
+    if private_dev:
+        from backend.microsoft.activation import identity_matches
+        identity_matches(verifier,auth_config)
     engine = build_engine(db_url)
     app = FastAPI(title="Waste analytics foundation", version="0.1.0")
 
@@ -31,7 +40,7 @@ def create_app(db_url: str | None = None, static_dir: str | None = None, *, veri
                 conn.execute(text("SELECT COUNT(*) FROM equipment")).scalar_one()
         except SQLAlchemyError:
             raise HTTPException(status_code=503, detail="Database not ready") from None
-        return {"status": "ok", "mode": "synthetic"}
+        return {"status": "ok", "mode": "private-dev" if private_dev else "synthetic"}
 
     @app.get("/api/v1/demo-summary",include_in_schema=verifier is None)
     def demo_summary():
@@ -50,7 +59,7 @@ def create_app(db_url: str | None = None, static_dir: str | None = None, *, veri
     if verifier is not None:
         from backend.microsoft.sandbox import router as verified_router
         # Integration sandbox explicitly excludes all unauthenticated demo routes.
-        app.include_router(verified_router(engine,verifier))
+        app.include_router(verified_router(engine,verifier,private_dev=private_dev))
         if auth_config is None:
             return app
     else:
