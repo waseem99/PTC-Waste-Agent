@@ -43,3 +43,6 @@ def seed(url=None):
 
 if __name__ == "__main__":
     seed()
+    if os.getenv("DEMO_HISTORY_ENABLED") == "1":
+        from backend.ingestion.history import seed_history
+        seed_history()
