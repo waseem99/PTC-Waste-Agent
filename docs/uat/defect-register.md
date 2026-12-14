@@ -1,0 +1,12 @@
+# Synthetic pre-UAT defect register
+Review findings and corrective changes. Regression results must be checked in PR CI; not a claim of production security certification.
+
+| Ref | Severity (provisional) | Finding | Correction / verification |
+|---|---|---|---|
+| QA-01 | P1 | Previously recorded breach could continue after its source was superseded or rejected. | Recheck active source heads/latest rejection and evaluation identity on agent reads/advances. Stop, retain history, require human review; stale answers do not advance. |
+| QA-02 | P1 | Replayed agent response could expose withdrawn recommendation. | Revalidate current procedure and session/case versions on replay. Return safe current view when stale. Hide active choices outside investigating state. |
+| QA-03 | P1 | Review could use a superseded original breach baseline. | Require active, nonrejected breach lineage before selecting post-action evidence. |
+| QA-04 | P1 | Scoped but unassigned operator could escalate another operator's investigation. | Require assigned owner for operator escalation. Manager/reviewer permissions retain existing limits. |
+| QA-05 | P2 | API accepted unbounded JSON and lacked explicit no-cache/frame/sniff headers. | Enforce 64 KiB body ceiling including chunked transfer; no-store for API; frame denial and no-referrer. Validate in CI. |
+
+Residual risks: synthetic data only; live Azure SQL, Graph and Copilot unproven; real app ingress limits, CSP and TLS enforcement, complete access audit, real identity validation, private network, retention, dependency lock/SBOM review, production load and restore not approved. Security scanning is not a penetration test. No release or issue closure until acceptance evidence and human approval.
