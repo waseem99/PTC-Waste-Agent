@@ -26,7 +26,7 @@ OPERATOR="00000000-0000-4000-8000-000000000003"
 REVIEWER="00000000-0000-4000-8000-000000000004"
 OTHER="00000000-0000-4000-8000-000000000005"
 M=Principal(MANAGER,"manager",frozenset({EQ}))
-O=Principal(OPERATOR,"operator",frozenset({EQ}))
+OP=Principal(OPERATOR,"operator",frozenset({EQ}))
 R=Principal(REVIEWER,"reviewer",frozenset({EQ}))
 A=datetime(2020,1,1,tzinfo=timezone.utc)
 B=A+timedelta(hours=8)
@@ -55,13 +55,13 @@ def create(db,key="case",defect=None):
         publish_target(db[0],M,EQ,"defect_tag_percent",1,A,defect_id=defect)
         cid=evaluate_window(db[0],M,EQ,A,B,as_of=C,max_age=timedelta(days=1))[0]["case_id"]
     else:
-        cid=manual_case(db[0],O,EQ,key,"Synthetic investigation")
+        cid=manual_case(db[0],OP,EQ,key,"Synthetic investigation")
     command(db[0],M,cid,1,"assign","assign",owner=OPERATOR)
-    command(db[0],O,cid,2,"start","start")
+    command(db[0],OP,cid,2,"start","start")
     return cid
 
 def step(db,cid,version,operation,choice=None):
-    return advance(db[0],O,cid,expected_version=version,expected_case_version=3,command_key="step"+str(version),operation=operation,choice=choice)
+    return advance(db[0],OP,cid,expected_version=version,expected_case_version=3,command_key="step"+str(version),operation=operation,choice=choice)
 
 def review_publish(db,import_id):
     view=imports.inspect(db[0],R,EQ,import_id)
@@ -90,12 +90,12 @@ def test_import_review_publish_and_withdrawal(db):
         imports.review(db[0],M,EQ,draft,"approve",[],"Not authorized")
     pid=review_publish(db,draft)
     assert pid!=pinned
-    assert read(db[0],O,old_case)["procedure_id"]==pinned
+    assert read(db[0],OP,old_case)["procedure_id"]==pinned
     new_case=create(db,"new")
     step(db,new_case,0,"start")
     assert step(db,new_case,1,"choose_defect","D-A")["procedure_id"]==pid
     assert imports.withdraw(db[0],M,EQ,draft,"Synthetic withdrawal")=="withdrawn"
-    state=read(db[0],O,new_case)
+    state=read(db[0],OP,new_case)
     assert not state["guidance_available"] and state["choices"]==[] and state["recommendation"] is None
     assert step(db,new_case,2,"answer","yes")["state"]=="needs_human"
     later=create(db,"later")
