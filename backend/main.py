@@ -5,6 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from backend.db import build_engine
+from backend.dashboard import router as dashboard_router
 from backend.ingestion.runtime import active_count
 
 def create_app(db_url: str | None = None, static_dir: str | None = None) -> FastAPI:
@@ -33,6 +34,8 @@ def create_app(db_url: str | None = None, static_dir: str | None = None) -> Fast
         except SQLAlchemyError:
             raise HTTPException(status_code=503, detail="Database not ready") from None
         return {"mode": "synthetic", "counts": counts}
+
+    app.include_router(dashboard_router(engine))
 
     folder = Path(static_dir or os.getenv("STATIC_DIR") or "frontend/dist")
     if folder.is_dir():
