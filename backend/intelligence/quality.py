@@ -16,8 +16,8 @@ def quality_metrics(engine,equipment_id,start,end):
         begin_read(conn)
         return quality_metrics_in_tx(conn,equipment_id,a,b)
 
-def quality_metrics_in_tx(conn,equipment_id,a,b):
-    t=reflected(conn,"equipment","quality_observations","machine_intervals","source_heads","schedules","source_versions")
+def quality_metrics_in_tx(conn,equipment_id,a,b,*,tables=None):
+    t=tables if tables is not None else reflected(conn,"equipment","quality_observations","machine_intervals","source_heads","schedules","source_versions","ingestion_attempts","ingestion_runs")
     if not conn.execute(select(t["equipment"].c.id).where(t["equipment"].c.id==equipment_id)).first():
         raise RuleError("unknown_equipment")
     q,m,s=t["quality_observations"],t["machine_intervals"],t["schedules"]
@@ -34,7 +34,7 @@ def quality_metrics_in_tx(conn,equipment_id,a,b):
     complete_schedule=complete_schedule and all(x["ends_at"]<=y["starts_at"] for x,y in zip(due,due[1:]))
     # In synthetic contract, each slot needs a distinct recorded inspection; missing slots are unknown, not failed inspections.
     observed=sum(any(slot["starts_at"]<=row["observed_at"]<slot["ends_at"] for row in obs) for slot in due)
-    qbad=any(source_is_rejected(conn,x) for x in qids)
+    qbad=any(source_is_rejected(conn,x,tables=t) for x in qids)
     compliance=rounded(pct(observed,len(due))) if complete_schedule and qids and not qbad and observed==len(due) else None
     cursor=a
     operating=Decimal(0)
@@ -66,7 +66,7 @@ def quality_metrics_in_tx(conn,equipment_id,a,b):
                 else:
                     failures+=1
         previous=state
-    covered=covered and cursor==b and not any(source_is_rejected(conn,x) for x in sids)
+    covered=covered and cursor==b and not any(source_is_rejected(conn,x,tables=t) for x in sids)
     return {"mode":"synthetic","definition":"synthetic-quality-mtbf-v1","equipment_id":equipment_id,
         "quality":{"observations":len(obs) if qids and not qbad else None,"defect_quantities":dict(counts) if qids and not qbad else None,
             "scheduled_slots":len(due) if complete_schedule else None,"observed_slots":observed if complete_schedule and qids and not qbad else None,
