@@ -10,6 +10,7 @@ from backend.agents.service import read as read_agent,advance as advance_agent
 from backend.agents import imports
 from backend.dashboard import router as dashboard_router, AgentView, Detail, KPI, CasesPage, EvaluationsPage, serialize
 from backend.intelligence import admin
+from backend.microsoft import copilot
 
 class Strict(BaseModel):
     model_config={"extra":"forbid"}
@@ -106,7 +107,7 @@ def router(engine,verifier):
     @api.get("/analytics/action-outcomes")
     def outcomes(equipment_id:str,p=Depends(identity)):
         return call(p,equipment_id,"outcomes")
-    @api.get("/cases",response_model=CasesPage,operation_id="ListInvestigations")
+    @api.get("/cases",response_model=CasesPage,operation_id="ListDashboardInvestigations")
     def cases(equipment_id:str,status:str|None=None,offset:int=Query(0,ge=0),limit:int=Query(25,ge=1,le=100),p=Depends(identity)):
         return call(p,equipment_id,"cases",status,offset,limit)
     @api.get("/evaluations",response_model=EvaluationsPage)
@@ -135,16 +136,32 @@ def router(engine,verifier):
             raise HTTPException(403,detail={"code":"forbidden"}) from None
         except RuleError as exc:
             fail(exc)
-    @api.get("/cases/{case_id}/agent",response_model=AgentView,operation_id="ReadAgentContext")
+    @api.get("/cases/{case_id}/agent",response_model=AgentView,operation_id="ReadDashboardAgentContext")
     def agent(case_id:str,p=Depends(identity)):
         try:
             return read_agent(engine,p,case_id)
         except RuleError as exc:
             fail(exc)
-    @api.post("/cases/{case_id}/agent/commands",response_model=AgentView,operation_id="AdvanceApprovedGuidance")
+    @api.post("/cases/{case_id}/agent/commands",response_model=AgentView,operation_id="AdvanceDashboardGuidance")
     def agent_command(case_id:str,body:AgentTool,p=Depends(identity)):
         try:
             return advance_agent(engine,p,case_id,**body.model_dump())
+        except RuleError as exc:
+            fail(exc)
+    @api.get("/copilot/cases",operation_id="ListInvestigations")
+    def copilot_cases(equipment_id:str,offset:int=Query(0,ge=0),limit:int=Query(25,ge=1,le=100),p=Depends(identity)):
+        page=call(p,equipment_id,"cases",None,offset,limit)
+        return dict(page,items=[{k:row[k] for k in ("id","status","row_version","metric","defect_id","origin")} for row in page["items"]])
+    @api.get("/copilot/cases/{case_id}/guidance",response_model=copilot.Guidance,operation_id="ReadAgentContext")
+    def copilot_guidance(case_id:str,p=Depends(identity)):
+        try:
+            return copilot.guidance(engine,p,case_id)
+        except RuleError as exc:
+            fail(exc)
+    @api.post("/copilot/cases/{case_id}/guidance",response_model=copilot.Guidance,operation_id="AdvanceApprovedGuidance")
+    def copilot_advance(case_id:str,body:copilot.CopilotCommand,p=Depends(identity)):
+        try:
+            return copilot.execute(engine,p,case_id,body)
         except RuleError as exc:
             fail(exc)
     @api.get("/admin/configuration")

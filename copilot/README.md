@@ -10,3 +10,6 @@ No deployed agent or importable managed solution is claimed. connector.swagger.j
 
 ## Local contract
 Authenticated sandbox routes /api/v1/verified/*; bearer access token required. Synthetic SQLite remains default; SQL Server compatibility opt-in local only. MSAL browser uses per-user delegated access token in memory. No production credentials, agent solution, or actual tenant call in CI.
+
+## Consolidated safety boundary
+Use only the four paths in the Swagger file. The Copilot queue excludes arbitrary summaries; guidance exposes only current prompt, structured choices and recommendation, never human transcript or historical instructions. Dashboard APIs retain authorized human audit history. Mutation requires a strict boolean confirmed=true plus server-side role, scope, state and idempotency checks. The boolean is a topic UX contract, not cryptographic evidence of human intent. Latest withdrawn procedure does not fall back to an older approved version for new sessions. Actual channel policy must disable autonomous mutation and be validated in the authorized tenant.

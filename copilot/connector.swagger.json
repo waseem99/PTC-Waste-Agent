@@ -71,8 +71,9 @@
                   "type": "string"
                 },
                 "waste_percent": {
-                  "type": "number",
-                  "x-nullable": true
+                  "type": "string",
+                  "x-nullable": true,
+                  "description": "Exact decimal percentage as a string, null if unknown"
                 },
                 "production": {
                   "type": "integer",
@@ -115,7 +116,7 @@
         }
       }
     },
-    "/cases": {
+    "/copilot/cases": {
       "get": {
         "operationId": "ListInvestigations",
         "summary": "List scoped investigations",
@@ -133,6 +134,13 @@
             "default": 25,
             "minimum": 1,
             "maximum": 100
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "type": "integer",
+            "minimum": 0,
+            "default": 0
           }
         ],
         "responses": {
@@ -152,14 +160,22 @@
                       "id": {
                         "type": "string"
                       },
-                      "summary": {
-                        "type": "string"
-                      },
                       "status": {
                         "type": "string"
                       },
                       "row_version": {
                         "type": "integer"
+                      },
+                      "metric": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "defect_id": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "origin": {
+                        "type": "string"
                       }
                     }
                   }
@@ -182,7 +198,7 @@
         }
       }
     },
-    "/cases/{case_id}/agent": {
+    "/copilot/cases/{case_id}/guidance": {
       "get": {
         "operationId": "ReadAgentContext",
         "summary": "Read stored agent state",
@@ -203,7 +219,6 @@
                 "state",
                 "version",
                 "case_version",
-                "messages",
                 "choices"
               ],
               "properties": {
@@ -241,22 +256,26 @@
                   "type": "string",
                   "x-nullable": true
                 },
-                "messages": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "speaker": {
-                        "type": "string"
-                      },
-                      "text": {
-                        "type": "string"
-                      },
-                      "sequence": {
-                        "type": "integer"
-                      }
-                    }
-                  }
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "synthetic"
+                  ]
+                },
+                "case_status": {
+                  "type": "string"
+                },
+                "defect_id": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "blocked_reason": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "current_prompt": {
+                  "type": "string",
+                  "x-nullable": true
                 }
               }
             }
@@ -274,9 +293,7 @@
             "description": "Invalid command or state"
           }
         }
-      }
-    },
-    "/cases/{case_id}/agent/commands": {
+      },
       "post": {
         "operationId": "AdvanceApprovedGuidance",
         "summary": "Advance synthetic approved guidance after explicit human confirmation",
@@ -297,7 +314,8 @@
                 "expected_version",
                 "expected_case_version",
                 "command_key",
-                "operation"
+                "operation",
+                "confirmed"
               ],
               "additionalProperties": false,
               "properties": {
@@ -331,6 +349,10 @@
                 "observation": {
                   "type": "string",
                   "maxLength": 1000
+                },
+                "confirmed": {
+                  "type": "boolean",
+                  "description": "Explicit topic confirmation, must be true; not independent proof of human intent"
                 }
               }
             }
@@ -345,7 +367,6 @@
                 "state",
                 "version",
                 "case_version",
-                "messages",
                 "choices"
               ],
               "properties": {
@@ -383,22 +404,26 @@
                   "type": "string",
                   "x-nullable": true
                 },
-                "messages": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "speaker": {
-                        "type": "string"
-                      },
-                      "text": {
-                        "type": "string"
-                      },
-                      "sequence": {
-                        "type": "integer"
-                      }
-                    }
-                  }
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "synthetic"
+                  ]
+                },
+                "case_status": {
+                  "type": "string"
+                },
+                "defect_id": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "blocked_reason": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "current_prompt": {
+                  "type": "string",
+                  "x-nullable": true
                 }
               }
             }

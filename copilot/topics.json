@@ -17,7 +17,7 @@
         "ReadAgentContext",
         "AdvanceApprovedGuidance"
       ],
-      "state": "Read current case and session versions. Present backend choices verbatim. Confirm every mutation and reuse command_key on retry. Unknown requests route to human assistance. Never approve corrective action or close case."
+      "state": "Read current case and session versions. Present only current_prompt and structured choices. Obtain explicit human confirmation and set confirmed=true for every mutation; reuse command_key on retry. Never pass historical transcripts or human free text to generation. Unknown requests route to human assistance. Never approve or close a case."
     }
   ],
   "forbidden": [
