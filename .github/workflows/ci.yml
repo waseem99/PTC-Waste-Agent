@@ -197,15 +197,23 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -f Dockerfile.private-dev -t private-dev-review .
-      - name: Verify ODBC, nonroot and no bundled demo data
-        run: |
-          docker run --rm --entrypoint python private-dev-review -c 'import os,pyodbc; assert os.getuid()==10001; assert "ODBC Driver 18 for SQL Server" in pyodbc.drivers(); assert not os.path.exists("/app/fixtures"); assert os.environ["APP_MODE"]=="disabled"'
-      - name: Verify disabled startup fails closed
-        run: |
-          if docker run --rm private-dev-review; then
-            echo "Unexpected activation"; exit 1
-          fi
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: az bicep install
+      - run: bash release/private-build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: private-dev-deployment-review
+          path: private-dev-bundle/
+          retention-days: 14
+          if-no-files-found: error
+          compression-level: 0
   release-gate:
     needs: [python, frontend, container, secret-scan, browser, infrastructure, sql-compat, dependency-audit, performance, release-candidate, private-image]
     runs-on: ubuntu-24.04

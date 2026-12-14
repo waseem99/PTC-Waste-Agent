@@ -141,7 +141,7 @@ def sync(engine,reader,*,backfill=None,reset=False):
     except Exception:
         return finish(engine,key,run,"failed","unexpected_connector_failure")
 
-def status(engine,*,stale_after_minutes=120,expected_keys=()):
+def status(engine,*,stale_after_minutes=120,expected_keys=None):
     if type(stale_after_minutes) is not int or not 5<=stale_after_minutes<=1440:
         raise ValueError("invalid_staleness_threshold")
     guard(engine)
@@ -150,13 +150,16 @@ def status(engine,*,stale_after_minutes=120,expected_keys=()):
         s,r=t["connector_state"],t["connector_runs"]
         now=timestamp()
         output=[]
+        expected=set(expected_keys) if expected_keys is not None else None
         for row in conn.execute(select(s)).mappings():
+            if expected is not None and row["id"] not in expected:
+                continue
             last=conn.execute(select(r).where(r.c.connector_id==row["id"]).order_by(r.c.started_at.desc(),r.c.id.desc()).limit(1)).mappings().first()
             stale=row["last_success"] is None or now-row["last_success"]>timedelta(minutes=stale_after_minutes)
             alert=stale or row["last_status"]=="failed" or bool(row["lease_until"] and row["lease_until"]<=now)
             output.append(dict(connector_id=row["id"],last_success=row["last_success"],status=row["last_status"],alert=alert,
                 last_run=dict(last) if last else None))
-        missing=len(set(expected_keys)-{x["connector_id"] for x in output})
+        missing=len((expected or set())-{x["connector_id"] for x in output})
         return {"mode":"synthetic","alert":bool(missing) or not output or any(x["alert"] for x in output),"missing_expected_connectors":missing,"connectors":output}
 
 def reconciliation(engine,reader,start_at,end_at):

@@ -1,0 +1,16 @@
+{
+  "equipment": [
+    {
+      "id": "DEMO-01",
+      "code": "DEMO-01",
+      "name": "Synthetic machine"
+    }
+  ],
+  "defects": [
+    {
+      "id": "D-A",
+      "code": "D-A",
+      "name": "Synthetic defect"
+    }
+  ]
+}

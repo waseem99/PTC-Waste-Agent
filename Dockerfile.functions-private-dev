@@ -1,0 +1,20 @@
+# Official Azure Functions Python v4 runtime. Review and pin digest in release/private-build.sh.
+ARG FUNCTIONS_BASE=mcr.microsoft.com/azure-functions/python:4-python3.12
+FROM ${FUNCTIONS_BASE}
+USER root
+COPY infra/install-odbc.sh /tmp/install-odbc.sh
+RUN sh /tmp/install-odbc.sh && rm /tmp/install-odbc.sh
+WORKDIR /home/site/wwwroot
+COPY requirements-sql.lock /tmp/requirements-sql.lock
+RUN python -m pip install --no-cache-dir --target /home/site/wwwroot/.python_packages/lib/site-packages -r /tmp/requirements-sql.lock
+ENV PYTHONPATH=/home/site/wwwroot/.python_packages/lib/site-packages:/home/site/wwwroot \
+    AzureWebJobsScriptRoot=/home/site/wwwroot \
+    AzureFunctionsJobHost__Logging__Console__IsEnabled=true \
+    FUNCTIONS_WORKER_RUNTIME=python \
+    APP_MODE=disabled CONNECTOR_MODE=disabled \
+    AzureWebJobs.poll.Disabled=true \
+    INGEST_SCHEDULE="0 */30 * * * *"
+COPY backend backend
+COPY functions/function_app.py functions/host.json ./
+COPY alembic.ini ./
+# Keep vendor host entrypoint and host user requirements; no auto-seeding or migration.

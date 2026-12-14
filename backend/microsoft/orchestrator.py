@@ -67,15 +67,18 @@ def private_manifests():
     except (KeyError,ValueError,OSError):
         raise RuntimeError("Private source manifest blocked") from None
 
+def silence_transport_logs():
+    for name in ("httpx","httpcore","azure","azure.core.pipeline.policies.http_logging_policy"):
+        logging.getLogger(name).setLevel(logging.CRITICAL)
+
 def private_poll():
     from backend.microsoft.activation import load,engine
     data,_,_,_,_=load("ingest")
-    if os.getenv("CONNECTOR_MODE")!="private-dev":
+    if os.getenv("CONNECTOR_MODE")!="private-dev" or os.getenv("PRIVATE_DEV_BACKFILL_ENABLED")=="1":
         raise RuntimeError("Private development polling disabled")
     manifests=private_manifests()
     # Graph URLs may carry opaque cursor/preauthenticated download values.
-    for name in ("httpx","httpcore","azure","azure.core.pipeline.policies.http_logging_policy"):
-        logging.getLogger(name).setLevel(logging.CRITICAL)
+    silence_transport_logs()
     # Validate all scope before obtaining any token or opening database.
     with httpx.Client(timeout=httpx.Timeout(20,connect=5),trust_env=False,follow_redirects=False) as client:
         readers(client,lambda:"not_requested",manifests)
