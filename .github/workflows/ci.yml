@@ -14,7 +14,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
-      - run: ruff check backend functions tests
+      - run: ruff check backend functions tests release
       - run: mypy --ignore-missing-imports backend/db.py backend/main.py
       - run: python -m pytest -q
       - run: python -m compileall -q backend functions
@@ -165,6 +165,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

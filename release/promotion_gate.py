@@ -17,7 +17,7 @@ def gate(bundle,approval,expected_commit):
     digest=hashlib.sha256((Path(bundle)/"manifest.json").read_bytes()).hexdigest()
     if record.get("release_manifest_sha256")!=digest:
         raise ValueError("Approval/manifest mismatch")
-    if record.get("unresolved_p0_p1")!=0 or record.get("approved_exceptions")!=[]:
+    if type(record.get("unresolved_p0_p1")) is not int or record.get("unresolved_p0_p1")!=0 or record.get("approved_exceptions")!=[]:
         raise ValueError("Unresolved critical defects or exceptions")
     # This is a structural check, not a signature or identity verification.
     approvals=record.get("approvals")

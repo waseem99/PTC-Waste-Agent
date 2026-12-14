@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       approval_record:
-        description: Private review record JSON (synthetic references only; no secrets)
+        description: Synthetic rehearsal record JSON (invented role names and evidence IDs only; no private data)
         required: true
         type: string
 permissions:
@@ -32,7 +32,7 @@ jobs:
         run: |
           [[ "$RUN" =~ ^[0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" > run.json
-          python -c 'import json,os; r=json.load(open("run.json")); assert r["name"]=="Foundation CI" and r["conclusion"]=="success" and r["head_sha"]==os.environ["SHA"]'
+          python -c 'import json,os; r=json.load(open("run.json")); assert r["name"]=="Foundation CI" and r["conclusion"]=="success" and r["event"]=="push" and r["head_branch"]=="main" and r["head_sha"]==os.environ["SHA"]'
       - uses: actions/download-artifact@v4
         with:
           name: synthetic-release-candidate
