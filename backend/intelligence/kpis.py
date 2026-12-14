@@ -12,9 +12,15 @@ def load_reports(conn, equipment_id, start, end):
         w.c.equipment_id == equipment_id, w.c.starts_at < end, w.c.ends_at > start
     ).order_by(w.c.starts_at, w.c.ends_at)).mappings()]
     # Do not prorate partial reports. Tag availability is explicit.
+    by_report=defaultdict(dict)
+    tag=t["waste_tags"]
+    ids=[r["id"] for r in reports]
+    # Bounded IN batches are portable across SQLite and SQL Server parameter limits.
+    for i in range(0,len(ids),500):
+        for rid,defect,quantity in conn.execute(select(tag.c.report_id,tag.c.defect_id,tag.c.quantity).where(tag.c.report_id.in_(ids[i:i+500]))):
+            by_report[rid][defect]=quantity
     for row in reports:
-        tag = t["waste_tags"]
-        row["tags"] = dict(conn.execute(select(tag.c.defect_id, tag.c.quantity).where(tag.c.report_id == row["id"])).all())
+        row["tags"]=dict(by_report[row["id"]])
     return reports
 
 def summarize(conn, equipment_id, start, end):
