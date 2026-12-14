@@ -1,0 +1,18 @@
+{
+  "release_commit": "",
+  "release_manifest_sha256": "",
+  "environment": "private-test",
+  "decision": "NO_GO",
+  "unresolved_p0_p1": null,
+  "approvals": {
+    "business_owner": null,
+    "data_sme": null,
+    "qa_lead": null,
+    "it_security": null,
+    "devops": null
+  },
+  "uat_evidence_ref": null,
+  "rollback_evidence_ref": null,
+  "approved_exceptions": [],
+  "production_authorization_ref": null
+}
