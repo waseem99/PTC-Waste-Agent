@@ -2,22 +2,84 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 
-type Summary = { mode: "synthetic"; counts: Record<string, number> };
-function App() {
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch("/api/v1/demo-summary", { signal: controller.signal })
-      .then(r => { if (!r.ok) throw new Error("API unavailable"); return r.json(); })
-      .then((data: Summary) => { if (data.mode !== "synthetic") throw new Error("Invalid mode"); setSummary(data); })
-      .catch(() => { if (!controller.signal.aborted) setError(true); });
-    return () => controller.abort();
-  }, []);
-  return <main><p className="eyebrow">ENGINEERING FOUNDATION · SYNTHETIC ONLY</p><h1>Waste analytics</h1>
-    <p>Local development workspace. No live data, metrics or agent decisions.</p>
-    <section aria-live="polite">{error ? <p role="alert">API or database unavailable. Check local setup.</p> : !summary ? <p>Connecting…</p> :
-      <><p>Connected to synthetic database.</p><div className="cards">{Object.entries(summary.counts).map(([key, value]) =>
-        <article key={key}><h2>{key.replaceAll("_", " ")}</h2><strong>{value}</strong></article>)}</div></>}</section></main>;
+type Num = string | number | null;
+type Equipment = {id:string;code:string;name:string;first_report:string|null;last_report:string|null};
+type Report = {report_id:string;source_id:string;starts_at:string;ends_at:string;production:number;waste:number;reported_rate:Num;computed_rate:Num;tag_minus_waste:number|null};
+type Pareto = {defect_id:string;quantity:number;share_of_tag_counts:Num;cumulative_share:Num};
+type KPI = {production:number|null;waste:number|null;waste_percent:Num;complete:boolean;warnings:string[];reports:Report[];pareto:Pareto[]|null;definition:string;source_ids:string[]};
+type Case = {id:string;status:string;owner:string|null;row_version:number;origin:string;summary:string;severity:string|null;created_at:string;metric:string|null;recurrence_of:string|null};
+type Evaluation = {id:string;case_id:string|null;metric:string;status:string;threshold:Num;value:Num;reason:string;starts_at:string;ends_at:string;source_ids:string[]};
+type Page<T> = {items:T[];total:number;offset:number;limit:number};
+type Source = {id:string;external_key:string;revision:string;finished_at:string|null;last_report:string|null;latest_attempt:{status:string;finished_at:string|null}|null};
+type Detail = {case:Case;evidence:Record<string,unknown>[];audit:Record<string,unknown>[];actions:Record<string,unknown>[];reviews:Record<string,unknown>[];evaluations:Evaluation[]};
+type Role = "manager"|"operator"|"reviewer";
+type Workspace = {mode:string;write_enabled:boolean;actors:Record<Role,string>};
+const fmt=(n:Num|undefined,percent=false)=> n==null?"—":Number(n).toLocaleString("en-US",{maximumFractionDigits:2})+(percent?"%":"");
+const date=(s:string|null|undefined)=>s?new Date(s).toISOString().slice(0,16).replace("T"," ")+" UTC":"—";
+const words=(s:string)=>s.replaceAll("_"," ");
+const inputDate=(s:string|null)=>s?new Date(s).toISOString().slice(0,16):"";
+async function api<T>(path:string,body?:unknown):Promise<T>{
+  const response=await fetch("/api/v1"+path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-Demo-Command":"synthetic-only"},body:JSON.stringify(body)});
+  if(!response.ok){const error=await response.json().catch(()=>null);throw new Error(error?.detail?.code?words(error.detail.code):"Request failed ("+response.status+")");}
+  return response.json() as Promise<T>;
 }
-createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);
+function App(){
+  const [workspace,setWorkspace]=useState<Workspace|null>(null),[equipment,setEquipment]=useState<Equipment[]>([]),[selected,setSelected]=useState("");
+  const [start,setStart]=useState(""),[end,setEnd]=useState(""),[range,setRange]=useState<{start:string;end:string}|null>(null);
+  const [kpi,setKpi]=useState<KPI|null>(null),[sources,setSources]=useState<Source[]>([]),[evaluations,setEvaluations]=useState<Page<Evaluation>|null>(null);
+  const [cases,setCases]=useState<Page<Case>|null>(null),[filter,setFilter]=useState(""),[offset,setOffset]=useState(0),[evalOffset,setEvalOffset]=useState(0),[tab,setTab]=useState<"overview"|"cases">("overview");
+  const [caseId,setCaseId]=useState(""),[detail,setDetail]=useState<Detail|null>(null),[role,setRole]=useState<Role>("manager");
+  const [note,setNote]=useState(""),[evidenceRef,setEvidenceRef]=useState(""),[summary,setSummary]=useState(""),[owner,setOwner]=useState("demo-operator");
+  const [error,setError]=useState(""),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[refresh,setRefresh]=useState(0);
+  const [boot,setBoot]=useState(0);
+  const [pending,setPending]=useState<{signature:string;key:string}|null>(null);
+  function keyFor(body:unknown){const signature=JSON.stringify(body);if(pending?.signature===signature)return pending.key;const key=crypto.randomUUID();setPending({signature,key});return key;}
+  useEffect(()=>{let active=true;setError("");Promise.all([api<Workspace>("/workspace"),api<Equipment[]>("/equipment")]).then(([w,e])=>{if(!active)return;if(w.mode!=="synthetic")throw new Error("Unexpected mode");setWorkspace(w);setEquipment(e);if(e.length){setSelected(e[0].id);setStart(inputDate(e[0].first_report));setEnd(inputDate(e[0].last_report));setRange(e[0].first_report&&e[0].last_report?{start:e[0].first_report,end:e[0].last_report}:null);}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false};},[boot]);
+  function choose(id:string){const item=equipment.find(e=>e.id===id);setSelected(id);setCaseId("");setDetail(null);setOffset(0);setEvalOffset(0);setKpi(null);setSources([]);setEvaluations(null);setCases(null);setStart(inputDate(item?.first_report??null));setEnd(inputDate(item?.last_report??null));setRange(item?.first_report&&item.last_report?{start:item.first_report,end:item.last_report}:null);}
+  function apply(){if(!start||!end||end<=start){setError("Select a valid UTC reporting window.");return;}setError("");setEvalOffset(0);setRange({start:start+":00Z",end:end+":00Z"});}
+  useEffect(()=>{if(!selected)return;let active=true;setLoading(true);setError("");setKpi(null);setSources([]);setEvaluations(null);
+    const eq=encodeURIComponent(selected);const query=range?"equipment_id="+eq+"&start="+encodeURIComponent(range.start)+"&end="+encodeURIComponent(range.end):"";
+    Promise.all([range?api<KPI>("/kpis?"+query):Promise.resolve(null),api<{sources:Source[]}>("/data-status?equipment_id="+eq),range?api<Page<Evaluation>>("/evaluations?"+query+"&offset="+evalOffset):Promise.resolve(null)]).then(([k,s,e])=>{if(active){setKpi(k);setSources(s.sources);setEvaluations(e);}}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setLoading(false);});return()=>{active=false};
+  },[selected,range,refresh,evalOffset]);
+  useEffect(()=>{if(!selected)return;let active=true;setCases(null);api<Page<Case>>("/cases?equipment_id="+encodeURIComponent(selected)+"&offset="+offset+(filter?"&status="+encodeURIComponent(filter):"")).then(c=>{if(active)setCases(c);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false};},[selected,filter,offset,refresh]);
+  useEffect(()=>{if(!caseId){setDetail(null);return;}let active=true;setDetail(null);api<Detail>("/cases/"+encodeURIComponent(caseId)).then(d=>{if(active)setDetail(d);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false};},[caseId,refresh]);
+  function open(id:string){setCaseId(id);setDetail(null);setTab("cases");setNote("");setEvidenceRef("");}
+  async function action(operation:string){if(!detail||busy)return;setBusy(true);setError("");setNotice("");const body={role,expected_version:detail.case.row_version,operation,note:note.trim()||null,owner:operation==="assign"?owner:null,evidence_ref:evidenceRef.trim()||null};try{await api("/demo/cases/"+caseId+"/commands",{...body,command_key:keyFor({caseId,...body})});setPending(null);setNote("");setEvidenceRef("");setNotice("Case updated.");setRefresh(r=>r+1);}catch(e){setError((e as Error).message);setRefresh(r=>r+1);}finally{setBusy(false);}}
+  async function scan(){setBusy(true);setError("");setNotice("");try{const result=await api<{evaluated:number;breaches:number}>("/demo/scan",{equipment_id:selected});setNotice("Historical demo scan: "+result.evaluated+" evaluations, "+result.breaches+" breaches (replay-safe).");setRefresh(r=>r+1);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+  async function create(){if(!summary.trim())return;setBusy(true);setError("");const body={equipment_id:selected,role,summary:summary.trim()};try{const result=await api<{case_id:string}>("/demo/cases",{...body,command_key:keyFor(body)});setPending(null);setSummary("");setFilter("");setOffset(0);open(result.case_id);setRefresh(r=>r+1);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+  const canWrite=workspace?.write_enabled===true;
+  const c=detail?.case;
+  const assigned=role==="manager"||c?.owner===workspace?.actors[role];
+  const allowed:string[]=c&&canWrite?[
+    ...(role==="manager"&&c.status!=="closed"?["assign"]:[]),
+    ...(role!=="reviewer"&&assigned&&c.status==="open"&&c.owner?["start"]:[]),
+    ...(role!=="reviewer"&&assigned&&c.status==="investigating"&&c.owner?["record_action"]:[]),
+    ...(role!=="reviewer"&&assigned&&c.status==="action_recorded"?["submit_review"]:[]),
+    ...(role==="reviewer"&&c.status==="awaiting_verification"&&c.owner!==workspace?.actors.reviewer&&detail?.actions.at(-1)?.actor!==workspace?.actors.reviewer?["approve","reject"]:[]),
+    ...(role!=="reviewer"&&!["closed","escalated"].includes(c.status)?["escalate"]:[]),
+    ...(role==="manager"&&c.status==="escalated"?["resume"]:[])
+  ]:[];
+  const maxRate=Math.max(1,...(kpi?.reports.map(r=>Number(r.computed_rate??0))??[]));
+  return <><header><div className="brand"><span className="mark">W</span><div><b>Waste Agent</b><small>Engineering workspace</small></div></div><span className="demo">SYNTHETIC · NOT LIVE</span></header>
+    <main><section className="intro"><div><p className="eyebrow">QUALITY INTELLIGENCE / LOCAL DEMO</p><h1>Waste overview</h1><p>Monitor reported waste, compare defect-tag contributions and review investigations.</p></div><div className="role"><label htmlFor="role">Demo persona</label><select id="role" value={role} onChange={e=>setRole(e.target.value as Role)}><option value="manager">Manager</option><option value="operator">Operator</option><option value="reviewer">Reviewer</option></select><small>{canWrite?"Local demo writes enabled":"Read-only mode"} · Not authenticated</small></div></section>
+    <div className="filter"><label>Equipment<select value={selected} onChange={e=>choose(e.target.value)}>{equipment.map(e=><option key={e.id} value={e.id}>{e.code} — {e.name}</option>)}</select></label><label>From (UTC)<input type="datetime-local" value={start} onChange={e=>setStart(e.target.value)}/></label><label>To (UTC)<input type="datetime-local" value={end} onChange={e=>setEnd(e.target.value)}/></label><button onClick={apply} disabled={!selected}>Apply filters</button><button className="secondary" onClick={()=>{if(!workspace)setBoot(n=>n+1);else setRefresh(n=>n+1);}}>Refresh</button></div>
+    {error&&<p role="alert" className="alert">{error}</p>}{notice&&<p role="status" className="notice">{notice}</p>}
+    <nav aria-label="Workspace"><button className={tab==="overview"?"active":""} aria-pressed={tab==="overview"} onClick={()=>setTab("overview")}>Overview</button><button className={tab==="cases"?"active":""} aria-pressed={tab==="cases"} onClick={()=>setTab("cases")}>Investigations {cases? "("+cases.total+")":""}</button></nav>
+    {!workspace&&!error&&<p role="status">Connecting…</p>}{workspace&&!equipment.length&&<p>No equipment configured.</p>}
+    {tab==="overview"&&<>{loading?<p role="status">Loading reporting data…</p>:kpi?<><div className="cards"><article><h2>Production units</h2><strong>{fmt(kpi.production)}</strong><small>{kpi.complete?"Complete window":"Included reports only"}</small></article><article><h2>Reported waste units</h2><strong>{fmt(kpi.waste)}</strong><small>Active revisions only</small></article><article><h2>Weighted waste rate</h2><strong>{fmt(kpi.waste_percent,true)}</strong><small>Waste / production</small></article><article><h2>Reports</h2><strong>{kpi.reports.length}</strong><small>{kpi.source_ids.length} active source version(s)</small></article></div>
+    {!!kpi.warnings.length&&<section className="panel"><h2>Data quality</h2><p>{kpi.warnings.map(words).join(" · ")}</p></section>}
+    <div className="charts"><section className="panel"><h2>Waste rate by report</h2><p className="muted">Computed rate · no interpolation across missing periods</p>{kpi.reports.length?kpi.reports.map(r=><div className="barrow" key={r.report_id}><span>{date(r.starts_at)}</span><div className="track"><div className="bar" style={{width:(Number(r.computed_rate??0)/maxRate*100)+"%"}}/></div><b>{fmt(r.computed_rate,true)}</b></div>):<p>No reports in this window.</p>}</section>
+    <section className="panel"><h2>Defect tag Pareto</h2><p className="muted">Share of tag counts, not unique rejected units</p>{kpi.pareto===null?<p>Tag breakdown unavailable.</p>:!kpi.pareto.length?<p>No recorded tags.</p>:kpi.pareto.map(p=><div className="barrow" key={p.defect_id}><span>{p.defect_id} · {fmt(p.quantity)}</span><div className="track"><div className="bar teal" style={{width:Number(p.share_of_tag_counts??0)+"%"}}/></div><b>{fmt(p.share_of_tag_counts,true)} <small>cum. {fmt(p.cumulative_share,true)}</small></b></div>)}</section></div>
+    <section className="panel"><h2>Report reconciliation</h2><div className="tablewrap"><table><thead><tr>{["Start (UTC)","Production","Waste","Reported %","Computed %","Tag minus waste","Source version"].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{kpi.reports.map(r=><tr key={r.report_id}><td>{date(r.starts_at)}</td><td>{fmt(r.production)}</td><td>{fmt(r.waste)}</td><td>{fmt(r.reported_rate,true)}</td><td>{fmt(r.computed_rate,true)}</td><td>{fmt(r.tag_minus_waste)}</td><td className="mono">{r.source_id}</td></tr>)}</tbody></table></div>{!kpi.reports.length&&<p>No reports to reconcile.</p>}</section></>:<p>No reporting window available.</p>}
+    <section className="panel"><div className="heading"><div><h2>Historical threshold evaluations</h2><p className="muted">Recorded evaluations, not live alarms. Corrections preserve prior evidence.</p></div>{canWrite&&role==="manager"&&<button disabled={busy||!selected} onClick={scan}>Run demo breach scan</button>}</div>{evaluations?.items.length?<div className="tablewrap"><table><thead><tr>{["Window","Metric","Threshold","Value","Result","Case"].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{evaluations.items.map(e=><tr key={e.id}><td>{date(e.starts_at)}</td><td>{words(e.metric)}</td><td>{fmt(e.threshold,true)}</td><td>{fmt(e.value,true)}</td><td>{words(e.status)} · {words(e.reason)}</td><td>{e.case_id&&<button className="link" onClick={()=>open(e.case_id!)}>Open case</button>}</td></tr>)}</tbody></table></div>:<p>No evaluations in the selected window.</p>}{evaluations&&<div className="pagination"><button className="secondary" disabled={!evalOffset} onClick={()=>setEvalOffset(o=>Math.max(0,o-25))}>Previous</button><span>{evaluations.total} recorded</span><button className="secondary" disabled={evalOffset+25>=evaluations.total} onClick={()=>setEvalOffset(o=>o+25)}>Next</button></div>}</section>
+    <section className="panel"><h2>Source freshness and lineage</h2><p className="muted">Historical report coverage is distinct from ingestion time. No live connection.</p>{sources.length?sources.map(s=><div className="source" key={s.id}><b>{s.external_key} / revision {s.revision}</b><span>Last report: {date(s.last_report)}</span><span>Ingested: {date(s.finished_at)}</span><span>Latest attempt: {s.latest_attempt?.status??"unknown"}</span></div>):<p>No active sources.</p>}</section></>}
+    {tab==="cases"&&<div className="investigations"><section className="panel"><h2>Case queue</h2><label>Status filter<select value={filter} onChange={e=>{setFilter(e.target.value);setOffset(0);}}><option value="">All statuses</option>{["open","investigating","action_recorded","awaiting_verification","escalated","closed"].map(s=><option key={s} value={s}>{words(s)}</option>)}</select></label>{cases===null?<p>Loading cases…</p>:cases.items.length?cases.items.map(item=><button key={item.id} className={"caseitem "+(item.id===caseId?"selected":"")} onClick={()=>open(item.id)}><b>{item.summary}</b><span>{words(item.status)} · {item.origin}</span><small>{item.owner??"Unassigned"}</small></button>):<p>No cases match this filter.</p>}<div className="pagination"><button className="secondary" disabled={!offset} onClick={()=>setOffset(o=>Math.max(0,o-25))}>Previous</button><span>{cases?.total??0}</span><button className="secondary" disabled={!cases||offset+25>=cases.total} onClick={()=>setOffset(o=>o+25)}>Next</button></div>{canWrite&&role!=="reviewer"&&<div className="manual"><label>Manual investigation summary<input value={summary} onChange={e=>setSummary(e.target.value)} maxLength={2000}/></label><button disabled={busy||!summary.trim()} onClick={create}>Create case</button></div>}</section>
+    <section className="panel"><h2>Investigation detail</h2>{!c?<p>{caseId?"Loading case…":"Select a case to view evidence and actions."}</p>:<><div className="heading"><h3>{c.summary}</h3><span className="state">{words(c.status)}</span></div><p>Owner: {c.owner??"Unassigned"} · Version {c.row_version} · {c.origin}</p>{c.recurrence_of&&<p>Recurrence of <button className="link" onClick={()=>open(c.recurrence_of!)}>{c.recurrence_of}</button></p>}
+    <div className="conversation"><b>Simulated investigation guide</b><p>This is a fixed workflow guide, not a connected AI agent. Review report evidence and document an observation. Only an independent reviewer can approve a synthetic attestation.</p></div>
+    {!!allowed.length&&<div className="commands">{allowed.includes("assign")&&<label>Assign owner<select value={owner} onChange={e=>setOwner(e.target.value)}><option value="demo-operator">Demo operator</option><option value="demo-manager">Demo manager</option></select></label>}<label>Action / review note<textarea value={note} onChange={e=>setNote(e.target.value)} maxLength={2000}/></label>{(allowed.includes("approve")||allowed.includes("reject"))&&<label>Synthetic evidence reference<input value={evidenceRef} onChange={e=>setEvidenceRef(e.target.value)}/></label>}<div className="buttons">{allowed.map(op=><button key={op} disabled={busy||(["record_action","approve","reject","escalate","resume"].includes(op)&&!note.trim())||(["approve","reject"].includes(op)&&!evidenceRef.trim())} onClick={()=>action(op)}>{words(op)}</button>)}</div></div>}
+    <h3>Evidence</h3>{detail!.evidence.length?detail!.evidence.map((e,i)=><p className="event" key={i}>{String(e.metric)} · {fmt(e.value as Num,true)} · source <span className="mono">{String(e.source_id)}</span></p>):<p>No metric evidence attached.</p>}
+    <h3>Corrective actions</h3>{detail!.actions.length?detail!.actions.map((a,i)=><p className="event" key={i}>{String(a.description)} · {String(a.actor)}</p>):<p>No actions recorded.</p>}
+    <h3>Audit history</h3>{detail!.audit.map((a,i)=><p className="event" key={i}>{words(String(a.event_type))} · {String(a.actor)} · {date(String(a.created_at))}</p>)}</>}</section></div>}
+    <footer>Synthetic data only · No production identity, deployment or machine control</footer></main></>;
+}
+createRoot(document.getElementById("root")!).render(<StrictMode><App/></StrictMode>);
