@@ -82,6 +82,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: az bicep build --file infra/main.bicep --outfile /tmp/waste-arm.json
       - run: az bicep build --file infra/monitor.bicep --outfile /tmp/waste-monitor.json
+      - run: az bicep build --file infra/private-network.bicep --outfile /tmp/waste-network.json
       - run: sh infra/migration-plan.sh /tmp/waste-migrations
       - run: python -m backend.microsoft.preflight validate --config infra/private-dev.example.json
       - run: sh infra/package-functions.sh /tmp/waste-function
@@ -92,6 +93,7 @@ jobs:
           path: |
             /tmp/waste-arm.json
             /tmp/waste-monitor.json
+            /tmp/waste-network.json
             /tmp/waste-migrations/
             /tmp/waste-function/
   sql-compat:
