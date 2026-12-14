@@ -1,0 +1,8 @@
+# Administrator guide
+Managers configure only their scoped equipment. Actual identities, source definitions and thresholds require SME approval. Use verified mode for independent review; demo persona switch is synthetic only.
+
+- Administration: create a versioned draft for target, defect, source alias or VI schedule. Validate exact metric, defect scope, six-decimal percentage, UTC effective window and no overlaps. Publish after review; past facts and target history are preserved. Mapping changes affect future imports; coordinate source revision/reprocessing with data owner.
+- Troubleshooting library: submit a structured manifest with approved source reference, defect, title and branch routing. Synthetic implementation accepts only fixed demo prompts. Reviewer inspects exact SHA-256 and records decision/note; manager publishes reviewed version or withdraws with reason. Never paste actual operational documents into public tools or use legacy demo procedure publishing in verified mode.
+- Monitor cases and evidence: assign only permitted owners; independent reviewer verifies comparable data. Stop and escalate if data changes. Pinned historical procedure versions remain audit history, not current guidance.
+- Access: IT manages Entra registrations, delegated scope, approved client IDs, app roles and equipment grants privately. Grant least privilege. No caller-supplied role, shared login or maker-owned connection. Review access regularly and revoke leavers through approved IT process.
+- Configuration change: record proposed change, owner, reason, effective date, approval, impact/reconciliation and rollback plan. Re-test affected workflows. Do not overwrite historical facts or manually edit database rows. Use private change records.

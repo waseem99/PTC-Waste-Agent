@@ -14,7 +14,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
-      - run: ruff check backend functions tests
+      - run: ruff check backend functions tests release
       - run: mypy --ignore-missing-imports backend/db.py backend/main.py
       - run: python -m pytest -q
       - run: python -m compileall -q backend functions
@@ -161,3 +161,29 @@ jobs:
           path: qa-results/
       - if: always()
         run: docker logs qa-load; docker rm -f qa-load
+  release-candidate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: az bicep install
+      - run: bash release/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-release-candidate
+          path: release-bundle/
+          retention-days: 14
+          if-no-files-found: error
+          compression-level: 0
+  release-gate:
+    needs: [python, frontend, container, secret-scan, browser, infrastructure, sql-compat, dependency-audit, performance, release-candidate]
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "Synthetic engineering candidate checks passed. No production authorization."
