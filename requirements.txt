@@ -4,3 +4,6 @@ SQLAlchemy==2.0.50
 alembic==1.18.4
 azure-functions==1.23.0
 openpyxl==3.1.5
+httpx==0.28.1
+PyJWT[crypto]==2.10.1
+azure-identity==1.25.1
