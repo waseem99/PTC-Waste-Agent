@@ -11,6 +11,7 @@ from backend.intelligence.common import reflected, window, RuleError, guard
 from backend.intelligence.kpis import summarize
 from backend.intelligence.cases import Principal, command, manual_case
 from backend.intelligence.targets import publish_target, scan_report_windows
+from backend.agents.service import read as read_agent, advance as advance_agent
 
 class Report(BaseModel):
     report_id: str
@@ -128,6 +129,40 @@ class Manual(BaseModel):
     role: Literal["manager","operator"]
     command_key: str = Field(min_length=1,max_length=128)
     summary: str = Field(min_length=1,max_length=2000)
+
+class AgentCommand(BaseModel):
+    role: Literal["manager","operator"]
+    expected_version: int = Field(ge=0,strict=True)
+    expected_case_version: int = Field(ge=1,strict=True)
+    command_key: str = Field(min_length=1,max_length=128)
+    operation: Literal["start","choose_defect","answer","ask","escalate","resume"]
+    choice: str | None = Field(default=None,max_length=128)
+    observation: str | None = Field(default=None,max_length=1000)
+
+class AgentMessage(BaseModel):
+    sequence: int
+    speaker: Literal["waste","technical","human"]
+    text: str
+    metadata: dict
+
+class AgentChoice(BaseModel):
+    id: str
+    label: str
+
+class AgentView(BaseModel):
+    mode: Literal["synthetic"]
+    case_id: str
+    case_version: int
+    case_status: str
+    session_id: str | None
+    version: int
+    state: str
+    procedure_id: str | None
+    defect_id: str | None
+    step_key: str | None
+    choices: list[AgentChoice]
+    recommendation: str | None
+    messages: list[AgentMessage]
 
 class Scan(BaseModel):
     equipment_id: str
@@ -332,4 +367,28 @@ def router(engine):
             return command(engine,principal(body.role,row["equipment_id"]),case_id,body.expected_version,body.command_key,body.operation,note=body.note,owner=body.owner,evidence_ref=body.evidence_ref)
         except RuleError as exc:
             fail(exc)
+    def agent_principal(case_id,role):
+        with engine.connect() as conn:
+            q,c=case_query(conn)
+            row=conn.execute(q.where(c.c.id==case_id)).mappings().first()
+        if row is None:
+            raise RuleError("unknown_case")
+        return principal(role,row["equipment_id"])
+
+    @api.get("/cases/{case_id}/agent",response_model=AgentView)
+    def agent_view(case_id:str,role:Literal["manager","operator","reviewer"]="reviewer"):
+        try:
+            return read_agent(engine,agent_principal(case_id,role),case_id)
+        except RuleError as exc:
+            fail(exc)
+
+    @api.post("/demo/cases/{case_id}/agent/commands",response_model=AgentView)
+    def agent_command(case_id:str,body:AgentCommand,request:Request):
+        write_gate(request)
+        try:
+            args=body.model_dump(exclude={"role"})
+            return advance_agent(engine,agent_principal(case_id,body.role),case_id,**args)
+        except RuleError as exc:
+            fail(exc)
+
     return api

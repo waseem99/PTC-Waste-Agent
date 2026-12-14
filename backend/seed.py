@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from sqlalchemy import MetaData, Table, select
 from backend.db import build_engine
+from backend.agents.library import install_demo_library
 from backend.ingestion.runtime import ingest
 from backend.ingestion.synthetic import json_bytes, waste_workbook
 
@@ -26,6 +27,7 @@ def seed(url=None):
             put("equipment", id="DEMO-01", code="DEMO-01", name="Demo machine")
             for code in ("D-A", "D-B"):
                 put("defects", id=code, code=code, name="Demo " + code)
+            install_demo_library(conn)
         for kind in ("quality", "waste", "states"):
             key = "synthetic-" + kind
             with engine.connect() as conn:
