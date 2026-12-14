@@ -9,4 +9,5 @@ export DATABASE_URL='mssql+pyodbc://fixture.invalid/waste_review?driver=ODBC+Dri
 python -m alembic upgrade head --sql > "$out/initial.sql"
 python -m alembic upgrade 0006:0007 --sql > "$out/upgrade-0006-0007.sql"
 grep -q 'library_imports' "$out/initial.sql"
+grep -q 'THROW 50001' "$out/initial.sql"
 grep -q '0007' "$out/upgrade-0006-0007.sql"
