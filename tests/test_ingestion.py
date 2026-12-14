@@ -220,3 +220,47 @@ def test_live_guard_and_destructive_downgrade_guard(db, data, monkeypatch):
     monkeypatch.setenv("APP_MODE", "live")
     with pytest.raises(RuntimeError, match="synthetic"):
         submit(db, "quality", data["quality"])
+
+
+def test_percent_formatted_workbook_rejected(db):
+    book = Workbook()
+    ws = book.active
+    ws.title = "Reports"
+    ws.append(("id", "equipment", "start", "end", "production", "waste", "reported_rate"))
+    ws.append(("new", "DEMO-01", "2020-01-01T00:00:00Z", "2020-01-01T08:00:00Z", 100, 4, 0.04))
+    ws["G2"].number_format = "0.00%"
+    stream = BytesIO()
+    book.save(stream)
+    book.close()
+    result = submit(db, "waste", [], raw=stream.getvalue())
+    assert result.status == "rejected" and "ambiguous_percent_format" in codes(result)
+    assert len(current(db, "waste")) == 2
+
+def test_rollback_after_partial_database_write(db, data, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+    from backend.ingestion import runtime
+    original = runtime.write_facts
+    def injected(conn, tables, kind, source, rows):
+        original(conn, tables, kind, source, rows[:1])
+        raise IntegrityError("synthetic injected write failure", {}, Exception("constraint"))
+    monkeypatch.setattr(runtime, "write_facts", injected)
+    result = submit(db, "quality", data["quality"])
+    assert result.status == "rejected" and "integrity_constraint" in codes(result)
+    assert scalar(db, "SELECT COUNT(*) FROM quality_observations") == 2
+    assert scalar(db, "SELECT COUNT(*) FROM quality_observations WHERE source_id=:s", {"s": result.source_id}) == 0
+    assert len(current(db, "quality")) == 2
+
+def test_states_xlsx(db):
+    payload = make_book("States", ["id","equipment","start","end","state","duration_seconds"],
+                        [["m-new","DEMO-01","2020-01-01T00:00:00Z","2020-01-01T01:00:00Z","RUN",3600]])
+    result = submit(db, "states", [], raw=payload, fmt="xlsx")
+    assert result.status == "accepted"
+    assert current(db, "states")[0]["reported_duration_seconds"] == 3600
+
+def test_distinct_concurrent_revisions_cannot_both_win(db, data):
+    rows = data["quality"]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda rev: submit(db, "quality", rows, revision=rev), ["2","3"]))
+    assert sorted(x.status for x in results) == ["accepted","rejected"]
+    assert any("stale_predecessor" in codes(x) for x in results)
+    assert len(current(db, "quality")) == 2

@@ -5,6 +5,7 @@ from decimal import Decimal, InvalidOperation
 from io import BytesIO
 import json
 import zipfile
+from xml.etree.ElementTree import ParseError
 from openpyxl import load_workbook
 
 MAX_BYTES = 5_000_000
@@ -137,6 +138,9 @@ def sheet_rows(book, name, required, optional, diagnostics):
             raise Invalid("sheet_limit", name)
         if any(cell.data_type == "f" for cell in cells):
             raise Invalid("formula_not_allowed", loc)
+        for col, cell in zip(names, cells):
+            if col == "reported_rate" and cell.value is not None and "%" in (getattr(cell, "number_format", "") or ""):
+                raise Invalid("ambiguous_percent_format", loc)
         values = [cell.value for cell in cells]
         if all(v is None for v in values):
             continue
@@ -269,7 +273,7 @@ def parse(kind, payload, fmt, mapping, diagnostics):
         raise Invalid("unsupported_source")
     try:
         rows = ADAPTERS[kind](payload, fmt, mapping, diagnostics)
-    except (OSError, zipfile.BadZipFile, ValueError) as exc:
+    except (OSError, zipfile.BadZipFile, ValueError, ParseError, KeyError, IndexError) as exc:
         if isinstance(exc, Invalid):
             raise
         raise Invalid("malformed_document") from None
