@@ -47,12 +47,14 @@ def test_grain_and_foreign_key(migrated):
     url, _ = migrated
     seed(url)
     engine = build_engine(url)
+    with engine.connect() as conn:
+        report = conn.execute(text("SELECT id FROM waste_reports WHERE external_key = 'w-1'")).scalar_one()
     with pytest.raises(IntegrityError), engine.begin() as conn:
-        conn.execute(text("INSERT INTO waste_tags (id,report_id,defect_id,quantity) VALUES ('dup','w-1','D-A',1)"))
+        conn.execute(text("INSERT INTO waste_tags (id,report_id,defect_id,quantity) VALUES ('dup',:report,'D-A',1)"), {"report": report})
     with pytest.raises(IntegrityError), engine.begin() as conn:
         conn.execute(text("INSERT INTO waste_tags (id,report_id,defect_id,quantity) VALUES ('bad','missing','D-A',1)"))
     with pytest.raises(IntegrityError), engine.begin() as conn:
-        conn.execute(text("INSERT INTO waste_tags (id,report_id,defect_id,quantity) VALUES ('bad','w-1','D-A',-1)"))
+        conn.execute(text("INSERT INTO waste_tags (id,report_id,defect_id,quantity) VALUES ('bad',:report,'D-A',-1)"), {"report": report})
 
 def test_missing_schema_and_live_guard(tmp_path, monkeypatch):
     url = f"sqlite:///{tmp_path / 'empty.db'}"
