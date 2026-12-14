@@ -27,7 +27,7 @@ def foundation_health(req:func.HttpRequest)->func.HttpResponse:
     from backend.microsoft.pipeline import status
     engine=build_engine()
     try:
-        result=status(engine)
+        result=status(engine,stale_after_minutes=int(os.getenv("CONNECTOR_STALE_AFTER_MINUTES","120")))
         return func.HttpResponse(json.dumps(result,default=str),mimetype="application/json",status_code=503 if result["alert"] else 200)
     finally:
         engine.dispose()
@@ -36,9 +36,12 @@ def foundation_health(req:func.HttpRequest)->func.HttpResponse:
 def poll(timer:func.TimerRequest)->None:
     try:
         result=run_poll()
-        logging.info("connector_status=%s mode=%s",result["status"],result["mode"])
+        if result["status"]=="success":
+            logging.info("waste_connector_poll_success")
+        elif result["status"]=="disabled":
+            logging.info("waste_connector_poll_disabled")
         if result["status"]=="failed":
             raise RuntimeError("connector_failed")
     except Exception:
-        logging.error("connector_poll_failed")
+        logging.error("waste_connector_poll_failed")
         raise RuntimeError("connector_poll_failed") from None

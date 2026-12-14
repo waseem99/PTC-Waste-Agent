@@ -29,7 +29,7 @@ class ListReader(GraphReader):
         self.root="https://graph.microsoft.com"+self.path+"?"+urlencode({"$expand":"fields($select="+",".join(sorted(fields.values()))+")","$select":"id,eTag,fields"})
         self.fields=dict(fields)
         self.expected=frozenset(expected_ids)
-        self.key="snapshot-"+sha256((start+"|"+end).encode()).hexdigest()
+        self.key="snapshot-"+sha256((stamp(start).isoformat()+"|"+stamp(end).isoformat()).encode()).hexdigest()
         # Include mapping/approved IDs in connector configuration fingerprint, but preserve
         # source identity across mappings and revisions of the same reporting window.
         self.source=Source(alias,"list:"+sha256((site_id+"|"+list_id).encode()).hexdigest(),
@@ -99,7 +99,7 @@ class ListReader(GraphReader):
             raise GraphError("response_too_large")
         self.snapshot=(revision,payload)
         marker="list-snapshot:"+revision
-        return ([] if checkpoint==marker else [{"id":self.key,"eTag":revision,"file":{}}]),marker
+        return [{"id":self.key,"eTag":revision,"file":{}}],marker
 
     def download(self,row):
         if row.get("id")!=self.key or self.snapshot is None or row.get("eTag")!=self.snapshot[0]:
