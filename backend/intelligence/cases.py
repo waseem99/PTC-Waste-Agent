@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import json
 from sqlalchemy import select, and_
-from backend.intelligence.common import reflected, write_tx, guard, RuleError, uid, digest, encoded, timestamp, identifier
+from backend.intelligence.common import reflected, write_tx, guard, RuleError, uid, digest, encoded, timestamp, identifier, utc
 
 @dataclass(frozen=True)
 class Principal:
@@ -72,7 +72,7 @@ def read_case(engine, principal, case_id):
         authorize(principal,row["equipment_id"],{"operator","manager","reviewer"})
         return dict(row)
 
-def command(engine, principal, case_id, expected_version, command_key, operation, *, note=None, owner=None, evidence_ref=None):
+def command(engine, principal, case_id, expected_version, command_key, operation, *, note=None, owner=None, evidence_ref=None, effective_at=None):
     command_key = identifier(command_key)
     if type(expected_version) is not int or expected_version < 1:
         raise RuleError("invalid_version")
@@ -84,15 +84,16 @@ def command(engine, principal, case_id, expected_version, command_key, operation
         owner = identifier(owner)
     if evidence_ref is not None:
         evidence_ref = identifier(evidence_ref,256)
+    effective = utc(effective_at) if effective_at is not None else None
     with write_tx(engine) as conn:
         t = case_tables(conn)
         c, commands = t["cases"], t["case_commands"]
         row = conn.execute(select(c).where(c.c.id == case_id)).mappings().first()
         if not row:
             raise RuleError("unknown_case")
-        roles = {"manager"} if operation == "assign" else {"reviewer"} if operation in {"approve","reject"} else {"operator","manager"}
+        roles = {"manager"} if operation == "assign" else {"reviewer"} if operation in {"approve","reject"} else {"operator","manager","reviewer"} if operation == "escalate" else {"operator","manager"}
         actor = authorize(principal,row["equipment_id"],roles)
-        fp = digest([actor,principal.role,expected_version,operation,note,owner,evidence_ref])
+        fp = digest([actor,principal.role,expected_version,operation,note,owner,evidence_ref,effective])
         replay = conn.execute(select(commands).where(commands.c.case_id == case_id,commands.c.command_key == command_key)).mappings().first()
         if replay:
             if replay["fingerprint"] != fp:
@@ -113,7 +114,11 @@ def command(engine, principal, case_id, expected_version, command_key, operation
         elif operation == "record_action" and old == "investigating":
             if not note or row["owner"] is None or (principal.role == "operator" and actor != row["owner"]):
                 raise RuleError("action_and_owner_required")
-            conn.execute(t["corrective_actions"].insert().values(id=uid(),case_id=case_id,actor=actor,
+            ctx = conn.execute(select(t["case_context"]).where(t["case_context"].c.case_id==case_id)).mappings().one()
+            action_time = effective if effective is not None else ctx["ends_at"]
+            if ctx["ends_at"] is not None and action_time < ctx["ends_at"]:
+                raise RuleError("action_before_breach_end")
+            conn.execute(t["corrective_actions"].insert().values(id=uid(),case_id=case_id,actor=actor,effective_at=action_time,
                 idempotency_key=command_key,description=note,created_at=timestamp()))
             new = "action_recorded"
         elif operation == "submit_review" and old == "action_recorded":
@@ -125,10 +130,19 @@ def command(engine, principal, case_id, expected_version, command_key, operation
             action = conn.execute(select(actions).where(actions.c.case_id == case_id).order_by(actions.c.created_at.desc(),actions.c.id).limit(1)).mappings().first()
             if action is None or actor == action["actor"] or actor == row["owner"] or not note or not evidence_ref:
                 raise RuleError("independent_review_and_evidence_required")
-            conn.execute(t["case_reviews"].insert().values(id=uid(),case_id=case_id,reviewer=actor,
-                decision=operation,idempotency_key=command_key,created_at=timestamp()))
-            new = "closed" if operation == "approve" else "investigating"
+            from backend.intelligence.verification import resolve
+            measured=resolve(conn,row,action,evidence_ref)
+            decision="approve" if operation=="approve" and measured["passed"] else "reject"
+            review_id=uid()
+            conn.execute(t["case_reviews"].insert().values(id=review_id,case_id=case_id,reviewer=actor,
+                decision=decision,idempotency_key=command_key,created_at=timestamp()))
+            v=reflected(conn,"action_verifications")["action_verifications"]
+            conn.execute(v.insert().values(id=uid(),case_id=case_id,action_id=action["id"],review_id=review_id,
+                created_at=timestamp(),**{k:measured[k] for k in ("report_id","source_id","target_id","numerator","denominator","value","threshold","passed")}))
+            new = "closed" if decision == "approve" else "investigating"
         elif operation == "escalate" and old not in {"closed","escalated"}:
+            if principal.role=="reviewer" and old!="awaiting_verification":
+                raise RuleError("forbidden")
             if not note:
                 raise RuleError("escalation_reason_required")
             new = "escalated"

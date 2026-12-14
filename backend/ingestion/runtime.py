@@ -8,7 +8,7 @@ import time
 from uuid import uuid4
 from sqlalchemy import MetaData, Table, select, and_, func
 from sqlalchemy.exc import IntegrityError, OperationalError
-from backend.ingestion.adapters import Diagnostic, Invalid, Mapping, label, parse, MAX_COUNT
+from backend.ingestion.adapters import Diagnostic, Invalid, label, parse, MAX_COUNT
 
 LOG = logging.getLogger(__name__)
 PARSER_VERSION = "synthetic-2"
@@ -169,7 +169,8 @@ def ingest(engine, *, kind, external_key, revision, payload, fmt, expected_previ
             with engine.connect() as conn:
                 conn.exec_driver_sql("BEGIN IMMEDIATE")
                 try:
-                    result = attempt(conn, kind, key, rev, expected_previous, digest, payload, fmt, mapping or Mapping())
+                    from backend.intelligence.admin import published_mapping
+                    result = attempt(conn, kind, key, rev, expected_previous, digest, payload, fmt, mapping if mapping is not None else published_mapping(conn, kind))
                     conn.commit()
                 except BaseException:
                     conn.rollback()

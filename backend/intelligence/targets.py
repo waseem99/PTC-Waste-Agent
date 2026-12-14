@@ -22,6 +22,10 @@ def threshold_value(value):
         raise RuleError("invalid_threshold") from None
 
 def publish_target(engine, principal, equipment_id, metric, threshold, effective_from, effective_to=None, defect_id=None):
+    with write_tx(engine) as conn:
+        return publish_target_in_tx(conn, principal, equipment_id, metric, threshold, effective_from, effective_to, defect_id)
+
+def publish_target_in_tx(conn, principal, equipment_id, metric, threshold, effective_from, effective_to=None, defect_id=None):
     actor = authorize(principal,equipment_id,{"manager"})
     if metric not in METRICS or (metric == "defect_tag_percent") != (defect_id is not None):
         raise RuleError("invalid_metric_scope")
@@ -30,31 +34,30 @@ def publish_target(engine, principal, equipment_id, metric, threshold, effective
     end = utc(effective_to) if effective_to is not None else None
     if end is not None and end <= start:
         raise RuleError("invalid_effective_window")
-    with write_tx(engine) as conn:
-        t = reflected(conn,"target_versions","equipment","defects","audit_events")
-        target = t["target_versions"]
-        if not conn.execute(select(t["equipment"].c.id).where(t["equipment"].c.id == equipment_id)).first():
-            raise RuleError("unknown_equipment")
-        if defect_id is not None and not conn.execute(select(t["defects"].c.id).where(t["defects"].c.id == defect_id)).first():
-            raise RuleError("unknown_defect")
-        existing = list(conn.execute(select(target).where(target.c.equipment_id == equipment_id,
-            target.c.metric == metric,target.c.defect_id == defect_id).order_by(target.c.version)).mappings())
-        # Explicitly bounded versions. An open predecessor may be ended only by a strictly later successor.
-        last = existing[-1] if existing else None
-        if last and start <= last["effective_from"]:
-            raise RuleError("target_versions_must_advance")
-        for old in existing:
-            if old["effective_to"] is None or old["effective_to"] > start:
-                if old["id"] != last["id"] or old["effective_to"] is not None:
-                    raise RuleError("overlapping_target")
-                conn.execute(target.update().where(target.c.id == old["id"]).values(effective_to=start))
-        target_id = uid()
-        version = 1 if last is None else last["version"] + 1
-        conn.execute(target.insert().values(id=target_id,equipment_id=equipment_id,defect_id=defect_id,
-            metric=metric,version=version,threshold=value,effective_from=start,effective_to=end))
-        audit(conn,t,None,actor,"target_published",dict(target_id=target_id,version=version,threshold=str(value),
-            effective_from=start,effective_to=end,predecessor=None if last is None else last["id"]))
-        return target_id
+    t = reflected(conn,"target_versions","equipment","defects","audit_events")
+    target = t["target_versions"]
+    if not conn.execute(select(t["equipment"].c.id).where(t["equipment"].c.id == equipment_id)).first():
+        raise RuleError("unknown_equipment")
+    if defect_id is not None and not conn.execute(select(t["defects"].c.id).where(t["defects"].c.id == defect_id)).first():
+        raise RuleError("unknown_defect")
+    existing = list(conn.execute(select(target).where(target.c.equipment_id == equipment_id,
+        target.c.metric == metric,target.c.defect_id == defect_id).order_by(target.c.version)).mappings())
+    # Explicitly bounded versions. An open predecessor may be ended only by a strictly later successor.
+    last = existing[-1] if existing else None
+    if last and start <= last["effective_from"]:
+        raise RuleError("target_versions_must_advance")
+    for old in existing:
+        if old["effective_to"] is None or old["effective_to"] > start:
+            if old["id"] != last["id"] or old["effective_to"] is not None:
+                raise RuleError("overlapping_target")
+            conn.execute(target.update().where(target.c.id == old["id"]).values(effective_to=start))
+    target_id = uid()
+    version = 1 if last is None else last["version"] + 1
+    conn.execute(target.insert().values(id=target_id,equipment_id=equipment_id,defect_id=defect_id,
+        metric=metric,version=version,threshold=value,effective_from=start,effective_to=end))
+    audit(conn,t,None,actor,"target_published",dict(target_id=target_id,version=version,threshold=str(value),
+        effective_from=start,effective_to=end,predecessor=None if last is None else last["id"]))
+    return target_id
 
 def source_is_rejected(conn, source_id):
     t = reflected(conn,"source_versions","ingestion_attempts","ingestion_runs")
