@@ -1,0 +1,422 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "Waste Intelligence — Synthetic Verified Tools",
+    "version": "1.0",
+    "description": "Review-only connector definition. User-delegated access only. Not deployed."
+  },
+  "host": "api.example.invalid",
+  "basePath": "/api/v1/verified",
+  "schemes": [
+    "https"
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "securityDefinitions": {
+    "entra": {
+      "type": "oauth2",
+      "flow": "accessCode",
+      "authorizationUrl": "https://login.microsoftonline.com/REPLACE-TENANT/oauth2/v2.0/authorize",
+      "tokenUrl": "https://login.microsoftonline.com/REPLACE-TENANT/oauth2/v2.0/token",
+      "scopes": {
+        "api://REPLACE-API/Waste.Access": "Delegated synthetic tool access"
+      }
+    }
+  },
+  "security": [
+    {
+      "entra": [
+        "api://REPLACE-API/Waste.Access"
+      ]
+    }
+  ],
+  "paths": {
+    "/kpis": {
+      "get": {
+        "operationId": "ReadWasteEvidence",
+        "summary": "Read scoped waste evidence",
+        "parameters": [
+          {
+            "name": "equipment_id",
+            "in": "query",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "format": "date-time"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified synthetic result",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "equipment_id": {
+                  "type": "string"
+                },
+                "waste_percent": {
+                  "type": "number",
+                  "x-nullable": true
+                },
+                "production": {
+                  "type": "integer",
+                  "x-nullable": true
+                },
+                "waste": {
+                  "type": "integer",
+                  "x-nullable": true
+                },
+                "complete": {
+                  "type": "boolean"
+                },
+                "source_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "report_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired access token"
+          },
+          "403": {
+            "description": "Role or equipment scope forbidden"
+          },
+          "409": {
+            "description": "Version or idempotency conflict"
+          },
+          "422": {
+            "description": "Invalid command or state"
+          }
+        }
+      }
+    },
+    "/cases": {
+      "get": {
+        "operationId": "ListInvestigations",
+        "summary": "List scoped investigations",
+        "parameters": [
+          {
+            "name": "equipment_id",
+            "in": "query",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer",
+            "default": 25,
+            "minimum": 1,
+            "maximum": 100
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified synthetic result",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "total": {
+                  "type": "integer"
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "summary": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "row_version": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired access token"
+          },
+          "403": {
+            "description": "Role or equipment scope forbidden"
+          },
+          "409": {
+            "description": "Version or idempotency conflict"
+          },
+          "422": {
+            "description": "Invalid command or state"
+          }
+        }
+      }
+    },
+    "/cases/{case_id}/agent": {
+      "get": {
+        "operationId": "ReadAgentContext",
+        "summary": "Read stored agent state",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified synthetic result",
+            "schema": {
+              "type": "object",
+              "required": [
+                "state",
+                "version",
+                "case_version",
+                "messages",
+                "choices"
+              ],
+              "properties": {
+                "case_id": {
+                  "type": "string"
+                },
+                "case_version": {
+                  "type": "integer"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "procedure_id": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "choices": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "recommendation": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "messages": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "speaker": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "sequence": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired access token"
+          },
+          "403": {
+            "description": "Role or equipment scope forbidden"
+          },
+          "409": {
+            "description": "Version or idempotency conflict"
+          },
+          "422": {
+            "description": "Invalid command or state"
+          }
+        }
+      }
+    },
+    "/cases/{case_id}/agent/commands": {
+      "post": {
+        "operationId": "AdvanceApprovedGuidance",
+        "summary": "Advance synthetic approved guidance after explicit human confirmation",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "required": [
+                "expected_version",
+                "expected_case_version",
+                "command_key",
+                "operation"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "expected_version": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "expected_case_version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "command_key": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "operation": {
+                  "type": "string",
+                  "enum": [
+                    "start",
+                    "choose_defect",
+                    "answer",
+                    "ask",
+                    "escalate",
+                    "resume"
+                  ]
+                },
+                "choice": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "observation": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified synthetic result",
+            "schema": {
+              "type": "object",
+              "required": [
+                "state",
+                "version",
+                "case_version",
+                "messages",
+                "choices"
+              ],
+              "properties": {
+                "case_id": {
+                  "type": "string"
+                },
+                "case_version": {
+                  "type": "integer"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "procedure_id": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "choices": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "recommendation": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "messages": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "speaker": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "sequence": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired access token"
+          },
+          "403": {
+            "description": "Role or equipment scope forbidden"
+          },
+          "409": {
+            "description": "Version or idempotency conflict"
+          },
+          "422": {
+            "description": "Invalid command or state"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "mode": "synthetic-review-only",
+  "topics": [
+    {
+      "name": "Waste Agent",
+      "trigger": "Explicit request to review scoped waste evidence",
+      "tools": [
+        "ReadWasteEvidence",
+        "ListInvestigations"
+      ],
+      "handoff": "Pass only selected case_id to Technical Agent; never infer a defect or metric."
+    },
+    {
+      "name": "Technical Agent",
+      "trigger": "Human selects investigation",
+      "tools": [
+        "ReadAgentContext",
+        "AdvanceApprovedGuidance"
+      ],
+      "state": "Read current case and session versions. Present backend choices verbatim. Confirm every mutation and reuse command_key on retry. Unknown requests route to human assistance. Never approve corrective action or close case."
+    }
+  ],
+  "forbidden": [
+    "app-only token",
+    "maker-owned shared connection",
+    "user-supplied actor or role",
+    "machine control",
+    "unapproved procedures",
+    "automatic case closure"
+  ],
+  "error_policy": {
+    "401": "Ask user to authenticate",
+    "403": "Stop; no scope fallback",
+    "409": "Reload state, obtain renewed confirmation",
+    "422": "Explain validation failure; do not invent guidance"
+  }
+}
