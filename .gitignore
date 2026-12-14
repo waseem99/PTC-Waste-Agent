@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.key
+*.xlsx
+*.xls
+*.csv
+*.parquet
+*.sqlite*
+client-data/
+node_modules/
+__pycache__/
+.venv/
+.pytest_cache/
+dist/
