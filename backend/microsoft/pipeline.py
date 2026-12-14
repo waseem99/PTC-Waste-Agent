@@ -21,7 +21,7 @@ def configuration(reader):
     return digest([source.alias,source.drive_id,source.items])
 
 def start(engine,key):
-    with write_tx(engine) as conn:
+    with write_tx(engine,purpose="ingestion") as conn:
         t=reflected(conn,"connector_state","connector_runs")
         s,r=t["connector_state"],t["connector_runs"]
         now=timestamp()
@@ -46,7 +46,7 @@ def owned(conn,key,run):
     return t
 
 def finish(engine,key,run,status,reason,checkpoint=None):
-    with write_tx(engine) as conn:
+    with write_tx(engine,purpose="ingestion") as conn:
         t=owned(conn,key,run)
         s,r=t["connector_state"],t["connector_runs"]
         now=timestamp()
@@ -63,7 +63,7 @@ def apply_item(engine,key,run,reader,row,spec,revision,payload):
     from hashlib import sha256
     kind=spec["kind"]
     external="graph:"+digest([reader.source.drive_id,row["id"]])
-    with write_tx(engine) as conn:
+    with write_tx(engine,purpose="ingestion") as conn:
         t=owned(conn,key,run)
         s,r=t["connector_state"],t["connector_runs"]
         conn.execute(s.update().where(s.c.id==key).values(lease_until=timestamp()+LEASE))

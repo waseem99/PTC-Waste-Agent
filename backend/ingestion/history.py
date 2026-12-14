@@ -32,6 +32,9 @@ def records():
     return {"quality":quality,"waste":waste,"states":states}
 
 def seed_history(url=None):
+    import os
+    if os.getenv("APP_MODE","synthetic")!="synthetic":
+        raise RuntimeError("Synthetic history disabled outside demo")
     engine=build_engine(url)
     try:
         with write_tx(engine) as conn:

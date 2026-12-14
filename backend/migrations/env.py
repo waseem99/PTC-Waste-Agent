@@ -7,6 +7,9 @@ def run():
         with context.begin_transaction():
             context.run_migrations()
     else:
+        import os
+        if os.getenv("APP_MODE")=="private-dev":
+            raise RuntimeError("Use separately approved DBA migration process")
         engine = build_engine()
         with engine.connect() as conn:
             context.configure(connection=conn)
