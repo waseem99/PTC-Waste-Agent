@@ -1,0 +1,8 @@
+# Synthetic application (WA-018, WA-020, WA-022)
+Read-only API contracts: /workspace, /equipment, /kpis, /trends, /pareto, /data-status, /evaluations, /cases and /cases/{id}. Explicit UTC reporting windows and equipment filters; paginated evaluations and case lists. Rates are serialized as decimal strings; unknowns remain null; tag counts do not represent unique rejected units. Source lineage and ingestion time are not live freshness. Recorded evaluations are historical, not current alarms.
+
+Run Docker Compose locally (loopback binding) or migrate/seed, then DEMO_WRITE_ENABLED=1 uvicorn backend.main:app --host 127.0.0.1 --port 8000 with a local frontend. The container by default is read-only unless the explicit environment flag is set. Local write routes /demo/scan, /demo/cases and /demo/cases/{id}/commands require a local Origin and custom header. Fixed demo personas are NOT authentication; do not expose the demo publicly or use real data. Real authentication and authorization integration WA-032; verified action evidence WA-019/030. No tenant access or machine control.
+
+Historical demo scan creates an invented 3% overall threshold if absent, evaluates active report windows using their last end time and a 24-hour max age. This is an explicit demo trigger, not a live scheduler. Case actions use service validation, optimistic concurrency and idempotency. Reviewer must be independent; evidence reference is a synthetic attestation only. Simulated guide is static, not Copilot (WA-024/025). UI allows refresh, manual creation, case resume, status filtering, and report lineage.
+
+Browser tests run against the container, with desktop and mobile screenshots uploaded as CI artifacts. No production deployment.

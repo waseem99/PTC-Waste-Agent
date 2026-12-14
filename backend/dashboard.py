@@ -1,0 +1,335 @@
+"""Synthetic dashboard read contracts and explicitly opt-in local demo commands."""
+import os
+from datetime import datetime, timezone, timedelta
+from decimal import Decimal
+import json
+from typing import Literal
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import select, func
+from backend.intelligence.common import reflected, window, RuleError, guard
+from backend.intelligence.kpis import summarize
+from backend.intelligence.cases import Principal, command, manual_case
+from backend.intelligence.targets import publish_target, scan_report_windows
+
+class Report(BaseModel):
+    report_id: str
+    source_id: str
+    starts_at: datetime
+    ends_at: datetime
+    production: int
+    waste: int
+    reported_rate: Decimal | None
+    computed_rate: Decimal | None
+    reported_minus_computed: Decimal | None
+    tag_total: int | None
+    tag_minus_waste: int | None
+    tags_available: bool
+
+class Pareto(BaseModel):
+    defect_id: str
+    quantity: int
+    share_of_tag_counts: Decimal | None
+    cumulative_share: Decimal | None
+    tagged_count_per_production_percent: Decimal | None
+
+class KPI(BaseModel):
+    mode: Literal["synthetic"] = "synthetic"
+    definition: str
+    equipment_id: str
+    starts_at: datetime
+    ends_at: datetime
+    complete: bool
+    valid_counts: bool
+    zero_window: bool
+    production: int | None
+    waste: int | None
+    waste_percent: Decimal | None
+    tags_complete: bool
+    pareto: list[Pareto] | None
+    warnings: list[str]
+    reports: list[Report]
+    source_ids: list[str]
+    report_ids: list[str]
+
+class Equipment(BaseModel):
+    id: str
+    code: str
+    name: str
+    first_report: datetime | None
+    last_report: datetime | None
+
+class Case(BaseModel):
+    id: str
+    equipment_id: str
+    status: str
+    owner: str | None
+    row_version: int
+    created_at: datetime
+    origin: str
+    summary: str
+    metric: str | None
+    defect_id: str | None
+    severity: str | None
+    starts_at: datetime | None
+    ends_at: datetime | None
+    recurrence_of: str | None
+
+class Evaluation(BaseModel):
+    id: str
+    case_id: str | None
+    metric: str
+    defect_id: str | None
+    target_version: int
+    threshold: Decimal
+    starts_at: datetime
+    ends_at: datetime
+    evaluated_at: datetime
+    status: str
+    reason: str
+    severity: str | None
+    value: Decimal | None
+    numerator: int | None
+    denominator: int | None
+    source_ids: list[str]
+    report_ids: list[str]
+
+class CasesPage(BaseModel):
+    items: list[Case]
+    total: int
+    offset: int
+    limit: int
+
+class EvaluationsPage(BaseModel):
+    items: list[Evaluation]
+    total: int
+    offset: int
+    limit: int
+
+class Detail(BaseModel):
+    case: Case
+    evidence: list[dict]
+    audit: list[dict]
+    actions: list[dict]
+    reviews: list[dict]
+    evaluations: list[Evaluation]
+
+class Command(BaseModel):
+    role: Literal["manager", "operator", "reviewer"]
+    expected_version: int = Field(ge=1, strict=True)
+    command_key: str = Field(min_length=1,max_length=128)
+    operation: Literal["assign","start","record_action","submit_review","approve","reject","escalate","resume"]
+    note: str | None = Field(default=None,max_length=2000)
+    owner: Literal["demo-operator","demo-manager"] | None = None
+    evidence_ref: str | None = Field(default=None,max_length=256)
+
+class Manual(BaseModel):
+    equipment_id: str
+    role: Literal["manager","operator"]
+    command_key: str = Field(min_length=1,max_length=128)
+    summary: str = Field(min_length=1,max_length=2000)
+
+class Scan(BaseModel):
+    equipment_id: str
+
+STATUSES = {"open","investigating","action_recorded","awaiting_verification","escalated","closed"}
+ACTORS = {"manager":"demo-manager","operator":"demo-operator","reviewer":"demo-reviewer"}
+
+def serialize(row):
+    """Stored naive dates represent UTC; always expose explicit UTC."""
+    return {k: v.replace(tzinfo=timezone.utc) if isinstance(v, datetime) and v.tzinfo is None else v for k,v in dict(row).items()}
+
+def fail(exc):
+    code = str(exc)
+    status = 403 if code == "forbidden" else 404 if code in {"unknown_case","unknown_equipment"} else 409 if code in {"version_conflict","idempotency_conflict","invalid_transition"} else 422
+    raise HTTPException(status_code=status,detail={"code":code}) from None
+
+def principal(role,equipment_id):
+    return Principal(ACTORS[role],role,frozenset({equipment_id}))
+
+def write_gate(request):
+    if os.getenv("DEMO_WRITE_ENABLED") != "1":
+        raise HTTPException(403,detail={"code":"demo_writes_disabled"})
+    # Not production authentication: deliberately local-only synthetic mode.
+    if request.headers.get("X-Demo-Command") != "synthetic-only":
+        raise HTTPException(403,detail={"code":"demo_header_required"})
+    origin = request.headers.get("origin")
+    if origin not in {"http://127.0.0.1:8000","http://localhost:8000","http://127.0.0.1:5173","http://localhost:5173"}:
+        raise HTTPException(403,detail={"code":"local_origin_required"})
+
+def router(engine):
+    guard(engine)
+    api = APIRouter(prefix="/api/v1")
+
+    def known(conn,equipment_id):
+        e = reflected(conn,"equipment")["equipment"]
+        if conn.execute(select(e.c.id).where(e.c.id==equipment_id)).first() is None:
+            raise RuleError("unknown_equipment")
+
+    def case_query(conn):
+        t=reflected(conn,"cases","case_context")
+        c,x=t["cases"],t["case_context"]
+        return select(c,x).join(x,x.c.case_id==c.c.id), c
+
+    def evaluation_query(conn):
+        t=reflected(conn,"target_evaluations","target_versions")
+        ev,tar=t["target_evaluations"],t["target_versions"]
+        return select(ev,tar.c.metric,tar.c.defect_id,tar.c.version.label("target_version"),tar.c.threshold).join(tar,tar.c.id==ev.c.target_id),ev,tar
+
+    def evrow(row):
+        d=serialize(row)
+        d["source_ids"]=json.loads(d["source_ids"])
+        d["report_ids"]=json.loads(d["report_ids"])
+        return d
+
+    @api.get("/workspace")
+    def workspace():
+        return {"mode":"synthetic","write_enabled":os.getenv("DEMO_WRITE_ENABLED")=="1","actors":ACTORS,"clock_policy":"historical demo only"}
+
+    @api.get("/equipment",response_model=list[Equipment])
+    def equipment():
+        with engine.connect() as conn:
+            t=reflected(conn,"equipment","waste_reports","source_heads")
+            e,w,h=t["equipment"],t["waste_reports"],t["source_heads"]
+            out=[]
+            for row in conn.execute(select(e).order_by(e.c.code)).mappings():
+                first,last=conn.execute(select(func.min(w.c.starts_at),func.max(w.c.ends_at)).join(h,h.c.source_id==w.c.source_id).where(w.c.equipment_id==row["id"],h.c.source_kind=="waste")).one()
+                out.append(serialize(dict(row,first_report=first,last_report=last)))
+            return out
+
+    @api.get("/kpis",response_model=KPI)
+    def kpis(equipment_id:str,start:datetime,end:datetime):
+        try:
+            a,b=window(start,end)
+            if b-a>timedelta(days=366):
+                raise RuleError("window_too_large")
+            with engine.connect() as conn:
+                conn.exec_driver_sql("BEGIN")
+                known(conn,equipment_id)
+                d=summarize(conn,equipment_id,a,b)
+                d.pop("raw_reports")
+                d["reports"]=[serialize(r) for r in d["reports"]]
+                return serialize(d)
+        except RuleError as exc:
+            fail(exc)
+
+    @api.get("/trends",response_model=list[Report])
+    def trends(equipment_id:str,start:datetime,end:datetime):
+        return kpis(equipment_id,start,end)["reports"]
+
+    @api.get("/pareto",response_model=list[Pareto] | None)
+    def pareto(equipment_id:str,start:datetime,end:datetime):
+        return kpis(equipment_id,start,end)["pareto"]
+
+    @api.get("/data-status")
+    def data_status(equipment_id:str):
+        with engine.connect() as conn:
+            try:
+                known(conn,equipment_id)
+            except RuleError as exc:
+                fail(exc)
+            t=reflected(conn,"waste_reports","source_heads","source_versions","ingestion_runs","ingestion_attempts")
+            w,h,v,r,a=(t[k] for k in ("waste_reports","source_heads","source_versions","ingestion_runs","ingestion_attempts"))
+            active=conn.execute(select(h.c.external_key,v.c.id,v.c.revision,r.c.finished_at,func.max(w.c.ends_at).label("last_report")).select_from(w.join(h,h.c.source_id==w.c.source_id).join(v,v.c.id==h.c.source_id).join(r,r.c.id==v.c.run_id)).where(w.c.equipment_id==equipment_id,h.c.source_kind=="waste").group_by(h.c.external_key,v.c.id,v.c.revision,r.c.finished_at)).mappings()
+            sources=[]
+            for row in active:
+                latest=conn.execute(select(r.c.status,r.c.finished_at).join(a,a.c.run_id==r.c.id).where(r.c.source_kind=="waste",a.c.external_key==row["external_key"]).order_by(r.c.started_at.desc(),r.c.id.desc()).limit(1)).mappings().first()
+                sources.append(dict(serialize(row),latest_attempt=serialize(latest) if latest else None))
+            return {"mode":"synthetic","sources":sources,"live":False}
+
+    @api.get("/cases",response_model=CasesPage)
+    def cases(equipment_id:str,status:str|None=None,offset:int=Query(0,ge=0),limit:int=Query(25,ge=1,le=100)):
+        if status is not None and status not in STATUSES:
+            fail(RuleError("invalid_status"))
+        with engine.connect() as conn:
+            try:
+                known(conn,equipment_id)
+            except RuleError as exc:
+                fail(exc)
+            q,c=case_query(conn)
+            q=q.where(c.c.equipment_id==equipment_id)
+            if status:
+                q=q.where(c.c.status==status)
+            total=conn.execute(select(func.count()).select_from(q.subquery())).scalar_one()
+            items=[serialize(x) for x in conn.execute(q.order_by(c.c.created_at.desc(),c.c.id).offset(offset).limit(limit)).mappings()]
+            return dict(items=items,total=total,offset=offset,limit=limit)
+
+    @api.get("/evaluations",response_model=EvaluationsPage)
+    def evaluations(equipment_id:str,start:datetime,end:datetime,offset:int=Query(0,ge=0),limit:int=Query(25,ge=1,le=100)):
+        try:
+            a,b=window(start,end)
+            with engine.connect() as conn:
+                known(conn,equipment_id)
+                q,ev,tar=evaluation_query(conn)
+                q=q.where(tar.c.equipment_id==equipment_id,ev.c.starts_at>=a,ev.c.ends_at<=b)
+                total=conn.execute(select(func.count()).select_from(q.subquery())).scalar_one()
+                items=[evrow(x) for x in conn.execute(q.order_by(ev.c.evaluated_at.desc(),ev.c.id).offset(offset).limit(limit)).mappings()]
+                return dict(items=items,total=total,offset=offset,limit=limit)
+        except RuleError as exc:
+            fail(exc)
+
+    @api.get("/cases/{case_id}",response_model=Detail)
+    def detail(case_id:str):
+        with engine.connect() as conn:
+            conn.exec_driver_sql("BEGIN")
+            q,c=case_query(conn)
+            row=conn.execute(q.where(c.c.id==case_id)).mappings().first()
+            if row is None:
+                fail(RuleError("unknown_case"))
+            t=reflected(conn,"case_evidence","metric_snapshots","audit_events","corrective_actions","case_reviews")
+            link,snap=t["case_evidence"],t["metric_snapshots"]
+            evidence=[serialize(x) for x in conn.execute(select(snap,link.c.kind).join(link,link.c.snapshot_id==snap.c.id).where(link.c.case_id==case_id).order_by(snap.c.starts_at,snap.c.id)).mappings()]
+            def history(name):
+                tab=t[name]
+                return [serialize(x) for x in conn.execute(select(tab).where(tab.c.case_id==case_id).order_by(tab.c.created_at,tab.c.id)).mappings()]
+            q,ev,_=evaluation_query(conn)
+            return dict(case=serialize(row),evidence=evidence,audit=history("audit_events"),actions=history("corrective_actions"),
+                reviews=history("case_reviews"),evaluations=[evrow(x) for x in conn.execute(q.where(ev.c.case_id==case_id).order_by(ev.c.evaluated_at,ev.c.id)).mappings()])
+
+    @api.post("/demo/scan")
+    def scan(body:Scan,request:Request):
+        write_gate(request)
+        # Fixed invented rule. A historical clock is intentionally not the current time.
+        try:
+            with engine.connect() as conn:
+                known(conn,body.equipment_id)
+                t=reflected(conn,"target_versions")
+                tar=t["target_versions"]
+                has=conn.execute(select(tar.c.id).where(tar.c.equipment_id==body.equipment_id,tar.c.metric=="waste_percent")).first()
+                w=reflected(conn,"waste_reports","source_heads")
+                wr,h=w["waste_reports"],w["source_heads"]
+                first,last=conn.execute(select(func.min(wr.c.starts_at),func.max(wr.c.ends_at)).join(h,h.c.source_id==wr.c.source_id).where(wr.c.equipment_id==body.equipment_id,h.c.source_kind=="waste")).one()
+            if first is None:
+                fail(RuleError("no_reports"))
+            if not has:
+                try:
+                    publish_target(engine,principal("manager",body.equipment_id),body.equipment_id,"waste_percent",3,first.replace(tzinfo=timezone.utc))
+                except RuleError as exc:
+                    if str(exc)!="target_versions_must_advance":
+                        raise
+            result=scan_report_windows(engine,principal("manager",body.equipment_id),body.equipment_id,as_of=last.replace(tzinfo=timezone.utc),max_age=timedelta(hours=24))
+            return {"mode":"synthetic","historical_as_of":last.replace(tzinfo=timezone.utc),"evaluated":len(result),"breaches":sum(x["status"]=="breach" for x in result)}
+        except RuleError as exc:
+            fail(exc)
+
+    @api.post("/demo/cases")
+    def create(body:Manual,request:Request):
+        write_gate(request)
+        try:
+            return {"case_id":manual_case(engine,principal(body.role,body.equipment_id),body.equipment_id,body.command_key,body.summary)}
+        except RuleError as exc:
+            fail(exc)
+
+    @api.post("/demo/cases/{case_id}/commands")
+    def mutate(case_id:str,body:Command,request:Request):
+        write_gate(request)
+        try:
+            with engine.connect() as conn:
+                q,c=case_query(conn)
+                row=conn.execute(q.where(c.c.id==case_id)).mappings().first()
+            if row is None:
+                raise RuleError("unknown_case")
+            return command(engine,principal(body.role,row["equipment_id"]),case_id,body.expected_version,body.command_key,body.operation,note=body.note,owner=body.owner,evidence_ref=body.evidence_ref)
+        except RuleError as exc:
+            fail(exc)
+    return api
