@@ -12,6 +12,9 @@ from backend.intelligence.kpis import summarize
 from backend.intelligence.cases import Principal, command, manual_case
 from backend.intelligence.targets import publish_target, scan_report_windows
 from backend.agents.service import read as read_agent, advance as advance_agent
+from backend.intelligence.quality import quality_metrics
+from backend.intelligence import admin
+from backend.intelligence.verification import evidence_candidates
 
 class Report(BaseModel):
     report_id: str
@@ -114,6 +117,8 @@ class Detail(BaseModel):
     actions: list[dict]
     reviews: list[dict]
     evaluations: list[Evaluation]
+    verifications: list[dict] = Field(default_factory=list)
+    verification_candidates: list[dict] = Field(default_factory=list)
 
 class Command(BaseModel):
     role: Literal["manager", "operator", "reviewer"]
@@ -123,6 +128,7 @@ class Command(BaseModel):
     note: str | None = Field(default=None,max_length=2000)
     owner: Literal["demo-operator","demo-manager"] | None = None
     evidence_ref: str | None = Field(default=None,max_length=256)
+    effective_at: datetime | None = None
 
 class Manual(BaseModel):
     equipment_id: str
@@ -163,6 +169,16 @@ class AgentView(BaseModel):
     choices: list[AgentChoice]
     recommendation: str | None
     messages: list[AgentMessage]
+
+class ConfigDraft(BaseModel):
+    equipment_id: str
+    role: Literal["manager","operator","reviewer"]
+    kind: Literal["target","defect","mapping","procedure","schedule"]
+    payload: dict
+
+class ConfigPublish(BaseModel):
+    equipment_id: str
+    role: Literal["manager","operator","reviewer"]
 
 class Scan(BaseModel):
     equipment_id: str
@@ -311,14 +327,20 @@ def router(engine):
             row=conn.execute(q.where(c.c.id==case_id)).mappings().first()
             if row is None:
                 fail(RuleError("unknown_case"))
-            t=reflected(conn,"case_evidence","metric_snapshots","audit_events","corrective_actions","case_reviews")
+            t=reflected(conn,"case_evidence","metric_snapshots","audit_events","corrective_actions","case_reviews","action_verifications")
             link,snap=t["case_evidence"],t["metric_snapshots"]
             evidence=[serialize(x) for x in conn.execute(select(snap,link.c.kind).join(link,link.c.snapshot_id==snap.c.id).where(link.c.case_id==case_id).order_by(snap.c.starts_at,snap.c.id)).mappings()]
             def history(name):
                 tab=t[name]
                 return [serialize(x) for x in conn.execute(select(tab).where(tab.c.case_id==case_id).order_by(tab.c.created_at,tab.c.id)).mappings()]
             q,ev,_=evaluation_query(conn)
-            return dict(case=serialize(row),evidence=evidence,audit=history("audit_events"),actions=history("corrective_actions"),
+            actions=history("corrective_actions")
+            # Keep UTC storage values for deterministic comparisons.
+            a=t["corrective_actions"]
+            latest=conn.execute(select(a).where(a.c.case_id==case_id).order_by(a.c.created_at.desc(),a.c.id.desc()).limit(1)).mappings().first()
+            candidates=[serialize(x) for x in evidence_candidates(conn,row,latest)] if row["status"]=="awaiting_verification" else []
+            return dict(case=serialize(row),evidence=evidence,audit=history("audit_events"),actions=actions,
+                verifications=history("action_verifications"),verification_candidates=candidates,
                 reviews=history("case_reviews"),evaluations=[evrow(x) for x in conn.execute(q.where(ev.c.case_id==case_id).order_by(ev.c.evaluated_at,ev.c.id)).mappings()])
 
     @api.post("/demo/scan")
@@ -364,7 +386,7 @@ def router(engine):
                 row=conn.execute(q.where(c.c.id==case_id)).mappings().first()
             if row is None:
                 raise RuleError("unknown_case")
-            return command(engine,principal(body.role,row["equipment_id"]),case_id,body.expected_version,body.command_key,body.operation,note=body.note,owner=body.owner,evidence_ref=body.evidence_ref)
+            return command(engine,principal(body.role,row["equipment_id"]),case_id,body.expected_version,body.command_key,body.operation,note=body.note,owner=body.owner,evidence_ref=body.evidence_ref,effective_at=body.effective_at)
         except RuleError as exc:
             fail(exc)
     def agent_principal(case_id,role):
@@ -388,6 +410,39 @@ def router(engine):
         try:
             args=body.model_dump(exclude={"role"})
             return advance_agent(engine,agent_principal(case_id,body.role),case_id,**args)
+        except RuleError as exc:
+            fail(exc)
+
+    @api.get("/quality")
+    def quality(equipment_id:str,start:datetime,end:datetime):
+        try:
+            a,b=window(start,end)
+            if b-a>timedelta(days=366):
+                raise RuleError("window_too_large")
+            return quality_metrics(engine,equipment_id,start,end)
+        except RuleError as exc:
+            fail(exc)
+
+    @api.get("/admin/configuration")
+    def configuration(equipment_id:str,role:Literal["manager","operator","reviewer"]="reviewer"):
+        try:
+            return {k:[serialize(x) for x in rows] for k,rows in admin.listing(engine,principal(role,equipment_id),equipment_id).items()}
+        except RuleError as exc:
+            fail(exc)
+
+    @api.post("/demo/admin/drafts")
+    def config_draft(body:ConfigDraft,request:Request):
+        write_gate(request)
+        try:
+            return {"id":admin.draft(engine,principal(body.role,body.equipment_id),body.equipment_id,body.kind,body.payload)}
+        except RuleError as exc:
+            fail(exc)
+
+    @api.post("/demo/admin/drafts/{config_id}/publish")
+    def config_publish(config_id:str,body:ConfigPublish,request:Request):
+        write_gate(request)
+        try:
+            return {"id":admin.publish(engine,principal(body.role,body.equipment_id),body.equipment_id,config_id)}
         except RuleError as exc:
             fail(exc)
 
