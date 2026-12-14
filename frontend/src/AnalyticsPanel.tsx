@@ -10,7 +10,7 @@ type Recurrence={case_id:string;recurrence_of:string;metric:string;defect_id:str
 type Outcomes={label:string;outcomes:Outcome[];recurrences:Recurrence[]};
 const fmt=(n:N|undefined)=>n==null?"N/A":Number(n).toLocaleString("en-US",{maximumFractionDigits:2});
 const day=(s:string)=>s.slice(0,10);
-async function get<T>(url:string):Promise<T>{const r=await fetch("/api/v1"+url);if(!r.ok)throw new Error("Analytics unavailable ("+r.status+")");return r.json();}
+import {request as get} from "./auth";
 function Plot({points,projection}:{points:Point[];projection:Projection[]}){
  const actual=points.slice(-60);const total=actual.length+projection.length;
  const values=[...actual.flatMap(p=>[p.rate,p.target]),...projection.flatMap(p=>[p.no_action,p.with_action,p.upper,p.target])].filter(x=>x!=null).map(Number);
