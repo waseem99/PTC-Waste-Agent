@@ -76,7 +76,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: az bicep install
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
       - run: az bicep build --file infra/main.bicep --outfile /tmp/waste-arm.json
+      - run: az bicep build --file infra/monitor.bicep --outfile /tmp/waste-monitor.json
+      - run: sh infra/migration-plan.sh /tmp/waste-migrations
+      - run: python -m backend.microsoft.preflight validate --config infra/private-dev.example.json
       - run: sh infra/package-functions.sh /tmp/waste-function
       - run: test -f /tmp/waste-function/backend/microsoft/pipeline.py && test -f /tmp/waste-function/function_app.py
       - uses: actions/upload-artifact@v4
@@ -84,6 +91,8 @@ jobs:
           name: microsoft-integration-build
           path: |
             /tmp/waste-arm.json
+            /tmp/waste-monitor.json
+            /tmp/waste-migrations/
             /tmp/waste-function/
   sql-compat:
     runs-on: ubuntu-24.04

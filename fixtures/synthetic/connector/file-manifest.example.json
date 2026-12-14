@@ -1,0 +1,16 @@
+{
+  "transport": "file",
+  "alias": "fixture-file",
+  "drive_id": "synthetic-drive",
+  "download_hosts": [
+    "fixture.sharepoint.com"
+  ],
+  "items": {
+    "file-one": {
+      "kind": "waste",
+      "fmt": "xlsx",
+      "start": "2020-02-01T00:00:00Z",
+      "end": "2020-02-01T08:00:00Z"
+    }
+  }
+}

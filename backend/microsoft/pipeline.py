@@ -53,8 +53,8 @@ def finish(engine,key,run,status,reason,checkpoint=None):
         conn.execute(r.update().where(r.c.id==run).values(status=status,reason=reason,finished_at=now))
         fields=dict(lease=None,lease_until=None,last_status=status)
         if status=="success":
-            fields["last_success"]=now
             if checkpoint is not None:
+                fields["last_success"]=now
                 fields["checkpoint"]=checkpoint
         conn.execute(s.update().where(s.c.id==key).values(**fields))
         return dict(conn.execute(select(r).where(r.c.id==run)).mappings().one())
@@ -141,7 +141,9 @@ def sync(engine,reader,*,backfill=None,reset=False):
     except Exception:
         return finish(engine,key,run,"failed","unexpected_connector_failure")
 
-def status(engine):
+def status(engine,*,stale_after_minutes=120,expected_keys=()):
+    if type(stale_after_minutes) is not int or not 5<=stale_after_minutes<=1440:
+        raise ValueError("invalid_staleness_threshold")
     guard(engine)
     with engine.connect() as conn:
         t=reflected(conn,"connector_state","connector_runs")
@@ -150,11 +152,12 @@ def status(engine):
         output=[]
         for row in conn.execute(select(s)).mappings():
             last=conn.execute(select(r).where(r.c.connector_id==row["id"]).order_by(r.c.started_at.desc(),r.c.id.desc()).limit(1)).mappings().first()
-            stale=row["last_success"] is None or now-row["last_success"]>timedelta(hours=2)
+            stale=row["last_success"] is None or now-row["last_success"]>timedelta(minutes=stale_after_minutes)
             alert=stale or row["last_status"]=="failed" or bool(row["lease_until"] and row["lease_until"]<=now)
             output.append(dict(connector_id=row["id"],last_success=row["last_success"],status=row["last_status"],alert=alert,
                 last_run=dict(last) if last else None))
-        return {"mode":"synthetic","alert":not output or any(x["alert"] for x in output),"connectors":output}
+        missing=len(set(expected_keys)-{x["connector_id"] for x in output})
+        return {"mode":"synthetic","alert":bool(missing) or not output or any(x["alert"] for x in output),"missing_expected_connectors":missing,"connectors":output}
 
 def reconciliation(engine,reader,start_at,end_at):
     """Compare manifest coverage and active report windows; quality absence remains unknown."""

@@ -38,9 +38,16 @@ def upgrade():
         sa.Column("code", sa.String(64), nullable=False),
         sa.Column("location", sa.String(128), nullable=False))
     conn = op.get_bind()
-    rows = conn.execute(sa.text("SELECT source_kind, external_key, COUNT(*) FROM source_versions WHERE validation_status = 'valid' GROUP BY source_kind, external_key HAVING COUNT(*) > 1")).all()
-    if rows:
-        raise RuntimeError("Ambiguous legacy versions: manual reconciliation required")
+    ambiguity = "SELECT source_kind, external_key, COUNT(*) FROM source_versions WHERE validation_status = 'valid' GROUP BY source_kind, external_key HAVING COUNT(*) > 1"
+    if op.get_context().as_sql:
+        # Offline review SQL must preserve the same guard; never silently choose a legacy head.
+        if op.get_context().dialect.name != "mssql":
+            raise RuntimeError("Offline legacy reconciliation plan supported for SQL Server only")
+        op.execute("IF EXISTS (" + ambiguity + ") BEGIN; THROW 50001, 'Ambiguous legacy versions: manual reconciliation required', 1; END")
+    else:
+        rows = conn.execute(sa.text(ambiguity)).all()
+        if rows:
+            raise RuntimeError("Ambiguous legacy versions: manual reconciliation required")
     conn.execute(sa.text("INSERT INTO source_heads (source_kind, external_key, source_id) SELECT source_kind, external_key, id FROM source_versions WHERE validation_status = 'valid'"))
     conn.execute(sa.text("UPDATE waste_reports SET tags_available = 1 WHERE id IN (SELECT report_id FROM waste_tags)"))
 
