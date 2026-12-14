@@ -1,1 +1,2 @@
+# The packaging script copies the root requirements into the deployment bundle.
 azure-functions==1.23.0

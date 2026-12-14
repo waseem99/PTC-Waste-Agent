@@ -8,7 +8,7 @@ from backend.db import build_engine
 from backend.dashboard import router as dashboard_router
 from backend.ingestion.runtime import active_count
 
-def create_app(db_url: str | None = None, static_dir: str | None = None) -> FastAPI:
+def create_app(db_url: str | None = None, static_dir: str | None = None, *, verifier=None) -> FastAPI:
     if os.getenv("APP_MODE", "synthetic") != "synthetic":
         raise RuntimeError("Only synthetic mode is implemented; live mode is disabled")
     engine = build_engine(db_url)
@@ -23,8 +23,10 @@ def create_app(db_url: str | None = None, static_dir: str | None = None) -> Fast
             raise HTTPException(status_code=503, detail="Database not ready") from None
         return {"status": "ok", "mode": "synthetic"}
 
-    @app.get("/api/v1/demo-summary")
+    @app.get("/api/v1/demo-summary",include_in_schema=verifier is None)
     def demo_summary():
+        if verifier is not None:
+            raise HTTPException(404,detail="Not available")
         try:
             with engine.connect() as conn:
                 counts = {"equipment": conn.execute(text("SELECT COUNT(*) FROM equipment")).scalar_one(),
@@ -34,6 +36,12 @@ def create_app(db_url: str | None = None, static_dir: str | None = None) -> Fast
         except SQLAlchemyError:
             raise HTTPException(status_code=503, detail="Database not ready") from None
         return {"mode": "synthetic", "counts": counts}
+
+    if verifier is not None:
+        from backend.microsoft.sandbox import router as verified_router
+        # Integration sandbox explicitly excludes all unauthenticated demo routes.
+        app.include_router(verified_router(engine,verifier))
+        return app
 
     app.include_router(dashboard_router(engine))
 
