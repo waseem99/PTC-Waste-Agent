@@ -54,7 +54,7 @@ def test_demo_write_gate(client,monkeypatch):
     assert client.post(url,json=body,headers=HEAD).json()["breaches"]==2
     page=client.get("/api/v1/cases",params={"equipment_id":"DEMO-01","limit":1}).json()
     assert page["total"]==2 and len(page["items"])==1
-    case=page["items"][0]["id"]
+    case=next(x["id"] for x in client.get("/api/v1/cases",params={"equipment_id":"DEMO-01"}).json()["items"] if x["starts_at"]==A)
     detail=client.get("/api/v1/cases/"+case).json()
     assert detail["evidence"] and detail["evaluations"] and detail["audit"]
     assert client.get("/api/v1/evaluations",params=Q).json()["total"]==2
@@ -68,8 +68,11 @@ def test_demo_write_gate(client,monkeypatch):
     assert send("operator",3,"c","record_action",note="Invented action").json()["status"]=="action_recorded"
     assert send("operator",4,"d","submit_review").json()["status"]=="awaiting_verification"
     assert send("operator",5,"e","approve",note="demo",evidence_ref="x").status_code==403
-    assert send("reviewer",5,"e","approve",note="demo",evidence_ref="x").json()["status"]=="closed"
-    assert client.get("/api/v1/cases/"+case).json()["case"]["status"]=="closed"
+    assert send("reviewer",5,"e","approve",note="demo",evidence_ref="x").status_code==422
+    candidate=client.get("/api/v1/cases/"+case).json()["verification_candidates"][0]
+    assert candidate["passed"] is False
+    assert send("reviewer",5,"e","approve",note="demo",evidence_ref=candidate["report_id"]).json()["status"]=="investigating"
+    assert client.get("/api/v1/cases/"+case).json()["verifications"][0]["passed"] is False
     manual={"equipment_id":"DEMO-01","role":"operator","command_key":"manual-one","summary":"Invented investigation"}
     first=client.post("/api/v1/demo/cases",headers=HEAD,json=manual).json()
     assert client.post("/api/v1/demo/cases",headers=HEAD,json=manual).json()==first

@@ -192,18 +192,15 @@ def test_manual_case_command_lifecycle_and_resume(db):
     command(db,OP,case,6,"c6","submit_review")
     with pytest.raises(RuleError,match="independent"):
         command(db,Principal("operator","reviewer",frozenset({EQ})),case,7,"c7","approve",note="demo",evidence_ref="ref")
-    command(db,REVIEW,case,7,"c7","reject",note="Synthetic verification failed",evidence_ref="demo-ref")
-    assert read_case(db,OP,case)["status"] == "investigating"
-    command(db,OP,case,8,"c8","record_action",note="Synthetic second observation")
-    command(db,OP,case,9,"c9","submit_review")
-    final = command(db,REVIEW,case,10,"c10","approve",note="Synthetic review accepted",evidence_ref="demo-ref-2")
-    assert final["status"] == "closed"
-    assert read_case(db,OP,case)["row_version"] == 11
-    assert scalar(db,"SELECT COUNT(*) FROM case_reviews") == 2
-    assert scalar(db,"SELECT COUNT(*) FROM corrective_actions") == 2
-    assert scalar(db,"SELECT COUNT(*) FROM audit_events WHERE case_id=:c",{"c":case}) == 11
-    with pytest.raises(RuleError,match="invalid_transition"):
-        command(db,OP,case,11,"c11","start")
+    with pytest.raises(RuleError,match="valid_post_action_report"):
+        command(db,REVIEW,case,7,"c7","approve",note="No evidence",evidence_ref="demo-ref")
+    final = command(db,REVIEW,case,7,"c8","escalate",note="Manual case has no measured target context")
+    assert final["status"] == "escalated"
+    assert read_case(db,OP,case)["row_version"] == 8
+    assert scalar(db,"SELECT COUNT(*) FROM case_reviews") == 0
+    assert scalar(db,"SELECT COUNT(*) FROM corrective_actions") == 1
+    assert scalar(db,"SELECT COUNT(*) FROM audit_events WHERE case_id=:c",{"c":case}) == 8
+
 
 def test_permissions_invalid_transition_and_guard(db,monkeypatch):
     case = manual_case(db,OP,EQ,"1","Demo")
