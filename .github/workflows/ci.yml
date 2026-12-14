@@ -56,7 +56,7 @@ jobs:
         with:
           node-version: "22"
       - run: docker build -t foundation .
-      - run: docker run -d --name demo-browser -e DEMO_WRITE_ENABLED=1 -p 127.0.0.1:8000:8000 foundation
+      - run: docker run -d --name demo-browser -e DEMO_WRITE_ENABLED=1 -e DEMO_HISTORY_ENABLED=1 -p 127.0.0.1:8000:8000 foundation
       - run: curl --fail --retry 20 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/api/v1/health
       - run: npm install --no-audit --no-fund
         working-directory: frontend

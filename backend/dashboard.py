@@ -13,6 +13,7 @@ from backend.intelligence.cases import Principal, command, manual_case
 from backend.intelligence.targets import publish_target, scan_report_windows
 from backend.agents.service import read as read_agent, advance as advance_agent
 from backend.intelligence.quality import quality_metrics
+from backend.intelligence.advanced import analytics, action_outcomes
 from backend.intelligence import admin
 from backend.intelligence.verification import evidence_candidates
 
@@ -443,6 +444,25 @@ def router(engine):
         write_gate(request)
         try:
             return {"id":admin.publish(engine,principal(body.role,body.equipment_id),body.equipment_id,config_id)}
+        except RuleError as exc:
+            fail(exc)
+
+    @api.get("/analytics")
+    def advanced(equipment_id:str,start:datetime,end:datetime,defect_id:str|None=None,horizon:int=Query(14,ge=1,le=30),reduction:float=Query(20,ge=0,le=100)):
+        try:
+            result=analytics(engine,equipment_id,start,end,horizon,reduction,defect_id)
+            result["points"]=[serialize(x) for x in result["points"]]
+            result["monthly"]=[serialize(x) for x in result["monthly"]]
+            result["forecast"]["projection"]=[serialize(x) for x in result["forecast"]["projection"]]
+            return result
+        except RuleError as exc:
+            fail(exc)
+
+    @api.get("/analytics/action-outcomes")
+    def outcomes(equipment_id:str):
+        try:
+            result=action_outcomes(engine,equipment_id)
+            return dict(result,outcomes=[serialize(x) for x in result["outcomes"]],recurrences=[serialize(x) for x in result["recurrences"]])
         except RuleError as exc:
             fail(exc)
 
