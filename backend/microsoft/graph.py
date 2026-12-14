@@ -63,7 +63,7 @@ class GraphReader:
         except (ValueError,TypeError):
             raise GraphError("untrusted_url") from None
 
-    def get(self,url,graph=True,limit=MAX_BYTES):
+    def get(self,url,graph=True,limit=MAX_BYTES,allow_download=False):
         self.check(url,graph)
         headers={"Accept":"application/json" if graph else "application/octet-stream"}
         # Build a fresh request: do not inherit default cookies or authorization from a client.
@@ -72,7 +72,7 @@ class GraphReader:
                 headers["Authorization"]="Bearer "+self.token()
             req=httpx.Request("GET",url,headers=headers)
             try:
-                res=self.client.send(req,stream=True,follow_redirects=False)
+                res=self.client.send(req,stream=True,follow_redirects=False,auth=None)
             except httpx.HTTPError:
                 if i==3:
                     raise GraphError("transport_failed") from None
@@ -90,7 +90,7 @@ class GraphReader:
                     self.wait(delay)
                     continue
                 if status in {301,302,303,307,308}:
-                    if not graph or status!=302:
+                    if not graph or not allow_download or status!=302:
                         raise GraphError("unexpected_redirect")
                     location=res.headers.get("Location","")
                     self.check(location,False)
@@ -178,7 +178,7 @@ class GraphReader:
         size=before.get("size")
         if type(size) is not int or not 0<size<=MAX_BYTES:
             raise GraphError("invalid_file_size")
-        payload=self.get(url+"/content",limit=MAX_BYTES)
+        payload=self.get(url+"/content",limit=MAX_BYTES,allow_download=True)
         after=self.document(url+"?$select=id,eTag,size,file")
         if after.get("id")!=key or after.get("eTag")!=etag or after.get("size")!=size or len(payload)!=size:
             raise GraphError("revision_changed")

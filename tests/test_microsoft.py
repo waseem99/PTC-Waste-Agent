@@ -123,7 +123,7 @@ def test_graph_pagination_throttle_and_redirect_bearer_isolation():
         if req.url.path.endswith("/content"):
             return httpx.Response(302,headers={"Location":"https://"+HOST+"/download?opaque=mock"})
         return httpx.Response(200,json=item)
-    with httpx.Client(transport=httpx.MockTransport(handler),headers={"Authorization":"Bearer default"},cookies={"private":"fixture"}) as client:
+    with httpx.Client(transport=httpx.MockTransport(handler),headers={"Authorization":"Bearer default"},cookies={"private":"fixture"},auth=("mock-user","mock-password")) as client:
         reader=GraphReader(client,lambda:"mock-token",source,[HOST],wait=pauses.append)
         rows,checkpoint=reader.delta()
         assert rows==[item] and checkpoint.endswith("checkpoint=1")
