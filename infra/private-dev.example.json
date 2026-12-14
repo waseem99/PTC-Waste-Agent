@@ -1,0 +1,19 @@
+{
+  "environment": "private-dev",
+  "approval_ref": "DEMO-REVIEW-ONLY",
+  "sql": {
+    "server": "fixture.database.windows.net",
+    "database": "synthetic",
+    "managed_identity_client_id": "00000000-0000-0000-0000-000000000001"
+  },
+  "entra": {
+    "tenant": "00000000-0000-0000-0000-000000000002",
+    "api": "00000000-0000-0000-0000-000000000003",
+    "spa": "00000000-0000-0000-0000-000000000004",
+    "connector": "00000000-0000-0000-0000-000000000005"
+  },
+  "api_host": "api.example.invalid",
+  "monitor": {
+    "stale_after_minutes": 120
+  }
+}
