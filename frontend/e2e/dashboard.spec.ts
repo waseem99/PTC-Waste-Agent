@@ -81,3 +81,27 @@ test("interactive synthetic dashboard and complete investigation workflow",async
   await expect(page.getByText("Tag breakdown unavailable.")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("five-month historical analytics and interactive forecast",async({page})=>{
+  await page.setViewportSize({width:1440,height:1000});
+  await page.goto("/");
+  await expect(page.getByText("4.67%",{exact:true})).toBeVisible();
+  await page.getByLabel("Equipment",{exact:true}).selectOption("DEMO-02");
+  await page.getByRole("button",{name:"Predictive analytics",exact:true}).click();
+  await expect(page.getByText("152 historical reports · 152 contiguous daily observations")).toBeVisible({timeout:30000});
+  await expect(page.getByRole("img",{name:"Historical waste, target and illustrative forecast chart"})).toBeVisible();
+  await expect(page.getByText("Directional forecast",{exact:true})).toBeVisible();
+  await page.getByLabel("Forecast horizon").selectOption("7");
+  await expect(page.getByText(/Horizon 7:.*backtest origins/)).toBeVisible();
+  await page.getByLabel("Assumed relative reduction (%)").fill("35");
+  await expect(page.getByText(/35% relative reduction from no-action baseline/)).toBeVisible();
+  await page.getByLabel("Historical report").selectOption({index:1});
+  await expect(page.getByText(/Source revision 1 · Ingested/)).toBeVisible();
+  await page.screenshot({path:"test-results/screenshots/predictive-desktop.png",fullPage:true});
+  await page.getByLabel("Metric",{exact:true}).selectOption("D-A");
+  await expect(page.getByText(/152 historical reports/)).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  await expect(page.getByRole("heading",{name:"Advanced analytics & predictive intelligence"})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  await page.screenshot({path:"test-results/screenshots/predictive-mobile.png",fullPage:true});
+});
