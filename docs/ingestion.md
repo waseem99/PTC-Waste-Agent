@@ -1,0 +1,14 @@
+# G1 synthetic ingestion contract (WA-007–010)
+
+Proposed for review. No production files, field mappings or tenant connectivity.
+
+- Quality: JSON array or Quality XLSX sheet with id, equipment, defect, timestamp, quantity; optional product.
+- Waste: XLSX Reports sheet (id, equipment, start, end, production, waste, optional reported_rate); optional Tags sheet (report_id, defect, quantity, optional channel). Numeric percent values are percentage points, not Excel percent-formatted fractions. Denominator stored once per report, channel rows preserved and aggregated by defect. Absent Tags = unavailable rather than zero. Rate difference over 0.01 percentage points and tag-sum mismatch produce synthetic reconciliation warnings, not production formula decisions.
+- States: JSON array or States XLSX sheet (id, equipment, start, end, state; optional duration_seconds). Configurable mappings. Gaps and explicit unknown states flagged; overlaps and duration mismatches rejected. No inferred uptime or MTBF yet.
+- Complete nonempty snapshots per stable logical source key. UTC half-open intervals; require ISO offset strings, store naive UTC. Unknown fields warned; unknown identifiers, malformed records and cross-source duplicates/overlap reject candidate. Limits: 5 MB, 40 MB expanded workbook, 10,000 rows, 32 columns; macros and formula cells in parsed sheets rejected.
+
+Each attempt records run, parser version, key/revision, SHA-256 and status. Exact accepted revision replay is a no-op even after replacement. Changed bytes under same revision reject. New revision requires expected predecessor; stale updates cannot overwrite current data. Invalid revisions immutable; correct with a new revision. Candidate facts and head pointer commit atomically; rejected data retain last valid version. Historical facts retained for evidence; always join source_heads for current metrics. Quarantine stores error codes and row locations plus hash, not raw source payloads. Original payload must be retained separately in approved storage for reproduction. SQLite BEGIN IMMEDIATE serializes writes with bounded lock retries; SQL Server strategy deferred. DB outage preventing commit cannot persist a run; caller must retry and monitor.
+
+Local: migrate with alembic upgrade head; python -m backend.seed; python -m backend.ingestion quality invented.json --key synthetic-quality --revision 2 --previous 1 --format json. CLI exit 2 means rejected. Seed only fills absent heads. Run python -m pytest -q. Downgrade 0002 only on empty/disposable data; backup/restore otherwise. No production writes or deployment.
+
+Later gates: source layouts, polling, identity/replacement rules, mappings, formulas and state definitions require approval. Graph WA-011; KPI/MTBF WA-012/014; Azure Functions invocation and Azure SQL concurrency/migration unverified.
