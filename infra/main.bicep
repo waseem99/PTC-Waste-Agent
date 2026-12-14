@@ -16,6 +16,8 @@ param sqlAdminDisplayName string
 param tenantId string = tenant().tenantId
 param appSku string = 'B1'
 param sqlSku string = 'GP_S_Gen5_1'
+@description('For private-dev, use an approved waste_dev_ database name; never target production.')
+param databaseName string = 'waste'
 param functionSku string = 'EP1'
 @description('Optional existing delegated App Service integration subnet; reviewed by IT.')
 param integrationSubnetId string = ''
@@ -155,7 +157,7 @@ resource sql 'Microsoft.Sql/servers@2023-08-01' = {
 }
 resource db 'Microsoft.Sql/servers/databases@2023-08-01' = {
   parent: sql
-  name: 'waste'
+  name: databaseName
   location: location
   tags: tags
   sku: {

@@ -163,3 +163,10 @@ def test_private_connector_has_no_mutation_or_guidance(private):
     doc=connector(data,"copilot/connector.swagger.json",read_only=True)
     assert set(doc["paths"])=={"/kpis","/copilot/cases"}
     assert all(set(ops)=={"get"} for ops in doc["paths"].values())
+
+
+def test_mock_poll_cannot_use_private_database(private,monkeypatch):
+    from functions.function_app import run_poll
+    monkeypatch.setenv("CONNECTOR_MODE","mock")
+    with pytest.raises(RuntimeError,match="restricted to synthetic"):
+        run_poll()

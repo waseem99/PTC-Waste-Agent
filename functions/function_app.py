@@ -11,6 +11,8 @@ def run_poll():
         return private_poll()
     if os.getenv("CONNECTOR_MODE")!="mock":
         return {"status":"disabled","mode":"not_live"}
+    if os.getenv("APP_MODE","synthetic")!="synthetic":
+        raise RuntimeError("Mock polling is restricted to synthetic mode")
     from backend.db import build_engine
     from backend.microsoft.mock import FixtureReader
     from backend.microsoft.pipeline import sync
@@ -30,7 +32,7 @@ def foundation_health(req:func.HttpRequest)->func.HttpResponse:
             return func.HttpResponse(json.dumps(result),mimetype="application/json",status_code=503 if result["alert"] else 200)
         except Exception:
             return func.HttpResponse('{"status":"blocked"}',mimetype="application/json",status_code=503)
-    if os.getenv("CONNECTOR_MODE")!="mock":
+    if os.getenv("CONNECTOR_MODE")!="mock" or os.getenv("APP_MODE","synthetic")!="synthetic":
         return func.HttpResponse('{"status":"disabled","mode":"not_live"}',mimetype="application/json",status_code=503)
     from backend.db import build_engine
     from backend.microsoft.pipeline import status
