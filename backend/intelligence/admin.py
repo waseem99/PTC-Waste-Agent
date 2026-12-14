@@ -118,12 +118,14 @@ def publish(engine,principal,equipment_id,config_id):
             if conn.execute(select(c.c.id).where(c.c.kind=="mapping",c.c.config_key==row["config_key"],c.c.equipment_id!=equipment_id,c.c.status=="published")).first():
                 raise RuleError("mapping_scope_conflict")
         elif kind=="schedule":
-            s=t["schedules"];a,b=utc(dt(payload["start"])),utc(dt(payload["end"]))
+            s=t["schedules"]
+            a,b=utc(dt(payload["start"])),utc(dt(payload["end"]))
             if conn.execute(select(s.c.id).where(s.c.equipment_id==equipment_id,s.c.kind=="VI",s.c.starts_at<b,s.c.ends_at>a)).first():
                 raise RuleError("overlapping_schedule")
             conn.execute(s.insert().values(id=uid(),equipment_id=equipment_id,starts_at=a,ends_at=b,kind="VI"))
         else:
-            defect=payload["defect_id"];known(conn,"defects",defect)
+            defect=payload["defect_id"]
+            known(conn,"defects",defect)
             p,s=t["procedure_versions"],t["procedure_steps"]
             version=(conn.execute(select(func.max(p.c.version)).where(p.c.equipment_id==equipment_id,p.c.defect_id==defect)).scalar() or 0)+1
             pid=uid()
@@ -139,11 +141,13 @@ def publish(engine,principal,equipment_id,config_id):
         return config_id
 
 def listing(engine,principal,equipment_id):
-    guard(engine);authorize(principal,equipment_id,{"manager","operator","reviewer"})
+    guard(engine)
+    authorize(principal,equipment_id,{"manager","operator","reviewer"})
     with engine.connect() as conn:
         known(conn,"equipment",equipment_id)
         t=reflected(conn,"configuration_versions","defects","target_versions","procedure_versions","schedules")
-        c=t["configuration_versions"];out={}
+        c=t["configuration_versions"]
+        out={}
         out["versions"]=[dict(x,payload=json.loads(x["payload"])) for x in conn.execute(select(c).where(c.c.equipment_id==equipment_id).order_by(c.c.created_at.desc())).mappings()]
         out["defects"]=[dict(x) for x in conn.execute(select(t["defects"]).order_by(t["defects"].c.code)).mappings()]
         for key,table in (("targets","target_versions"),("procedures","procedure_versions"),("schedules","schedules")):
