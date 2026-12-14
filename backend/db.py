@@ -9,8 +9,8 @@ def build_engine(url: str | None = None):
     if os.getenv("APP_MODE")=="private-dev":
         if url is not None:
             raise RuntimeError("Private development database override blocked")
-        from backend.microsoft.activation import engine
-        return engine()
+        from backend.microsoft.activation import engine as private_engine
+        return private_engine()
     if os.getenv("APP_MODE","synthetic")!="synthetic":
         raise RuntimeError("Production runtime disabled")
     parsed=make_url(url or database_url())

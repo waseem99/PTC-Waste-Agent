@@ -19,8 +19,11 @@ def load(role=None):
         selected=os.environ["PRIVATE_DEV_ROLE"]
         if selected not in ROLES or (role is not None and selected!=role):
             raise ValueError()
-        path=Path(os.environ["PRIVATE_DEV_CONFIG"]).resolve()
-        if not path.is_absolute() or path.is_relative_to(Path.cwd().resolve()):
+        path=Path(os.environ["PRIVATE_DEV_CONFIG"])
+        if not path.is_absolute():
+            raise ValueError()
+        path=path.resolve()
+        if path.is_relative_to(Path.cwd().resolve()):
             raise ValueError()
         raw=path.read_bytes()
         if len(raw)>65536 or sha256(raw).hexdigest()!=os.environ["PRIVATE_DEV_CONFIG_SHA256"]:

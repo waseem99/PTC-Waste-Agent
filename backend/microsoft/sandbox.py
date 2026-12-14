@@ -77,12 +77,12 @@ def router(engine,verifier,*,private_dev=False):
             fail(exc)
     @api.get("/me",operation_id="GetIdentity")
     def me(p=Depends(identity)):
-        return {"actor":p.actor,"role":p.role,"equipment_ids":sorted(p.equipment_ids),"mode":"synthetic-auth-sandbox"}
+        return {"actor":p.actor,"role":p.role,"equipment_ids":sorted(p.equipment_ids),"mode":"private-dev" if private_dev else "synthetic-auth-sandbox"}
     @api.get("/workspace")
     def workspace(p=Depends(identity)):
         owners=[{"oid":oid,"actor":verifier.tenant+":"+oid,"equipment_ids":sorted(grant.equipment_ids & p.equipment_ids)}
             for oid,grant in verifier.grants.items() if p.role=="manager" and grant.role in {"manager","operator"} and grant.equipment_ids & p.equipment_ids]
-        return {"mode":"synthetic","authenticated":True,"role":p.role,"actors":{p.role:p.actor},"owners":owners,"write_enabled":not private_dev}
+        return {"mode":"private-dev" if private_dev else "synthetic","authenticated":True,"role":p.role,"actors":{p.role:p.actor},"owners":owners,"write_enabled":not private_dev}
     @api.get("/equipment")
     def equipment(p=Depends(identity)):
         return [row for row in reads["equipment"]() if row["id"] in p.equipment_ids]

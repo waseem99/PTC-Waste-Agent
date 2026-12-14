@@ -1,6 +1,7 @@
 """Explicit manifest-based multi-source polling, independently recoverable sources."""
 from hashlib import sha256
 import json
+import logging
 from pathlib import Path
 import os
 import httpx
@@ -53,7 +54,10 @@ def poll_sources(engine,client,token,manifests,*,stale_after_minutes=120,**optio
 
 def private_manifests():
     try:
-        path=Path(os.environ["PRIVATE_DEV_SOURCE_MANIFEST"]).resolve()
+        path=Path(os.environ["PRIVATE_DEV_SOURCE_MANIFEST"])
+        if not path.is_absolute():
+            raise ValueError()
+        path=path.resolve()
         if path.is_relative_to(Path.cwd().resolve()):
             raise ValueError()
         raw=path.read_bytes()
@@ -69,6 +73,9 @@ def private_poll():
     if os.getenv("CONNECTOR_MODE")!="private-dev":
         raise RuntimeError("Private development polling disabled")
     manifests=private_manifests()
+    # Graph URLs may carry opaque cursor/preauthenticated download values.
+    for name in ("httpx","httpcore","azure","azure.core.pipeline.policies.http_logging_policy"):
+        logging.getLogger(name).setLevel(logging.CRITICAL)
     # Validate all scope before obtaining any token or opening database.
     with httpx.Client(timeout=httpx.Timeout(20,connect=5),trust_env=False,follow_redirects=False) as client:
         readers(client,lambda:"not_requested",manifests)

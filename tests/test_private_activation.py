@@ -155,3 +155,11 @@ def test_multi_source_poll_partial_failure_recovery_and_replay(db):
         duplicate=dict(batch[1],alias="other",start="2020-01-31T00:00:00Z")
         with pytest.raises(GraphError,match="duplicate_list_item"):
             readers(client,lambda:"invented",[batch[1],duplicate])
+
+
+def test_private_connector_has_no_mutation_or_guidance(private):
+    from backend.microsoft.preflight import connector
+    data,_=private
+    doc=connector(data,"copilot/connector.swagger.json",read_only=True)
+    assert set(doc["paths"])=={"/kpis","/copilot/cases"}
+    assert all(set(ops)=={"get"} for ops in doc["paths"].values())
