@@ -1,4 +1,5 @@
 {
+  "transport": "list",
   "site_id": "fixture.sharepoint.com,synthetic-site,synthetic-web",
   "list_id": "synthetic-list",
   "alias": "fixture-list",

@@ -149,3 +149,14 @@ def test_sql_read_only_probe_and_redaction():
     report=sql_probe(sample(),factory)
     assert report["reason"]=="sql_connection_or_probe_failed"
     assert "sensitive" not in json.dumps(report)
+
+
+def test_manifest_factory_accepts_only_approved_shapes():
+    from backend.microsoft.source_config import reader_from_manifest
+    from backend.microsoft.graph import GraphReader
+    with httpx.Client(transport=httpx.MockTransport(lambda req:httpx.Response(500))) as client:
+        for name,cls in (("list",ListReader),("file",GraphReader)):
+            manifest=json.loads(Path("fixtures/synthetic/connector/"+name+"-manifest.example.json").read_text())
+            assert isinstance(reader_from_manifest(client,lambda:"mock",manifest),cls)
+            with pytest.raises(GraphError,match="invalid_source_manifest"):
+                reader_from_manifest(client,lambda:"mock",dict(manifest,unexpected="field"))
