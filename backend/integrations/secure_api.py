@@ -9,6 +9,7 @@ from backend.intelligence.common import reflected,RuleError
 from backend.intelligence.cases import Principal,command,read_case,manual_case
 from backend.intelligence.kpis import waste_kpis
 from backend.agents.service import read,advance
+from backend.integrations import copilot,library_api
 
 class CaseCommand(BaseModel):
     expected_version:int=Field(ge=1,strict=True)
@@ -79,4 +80,6 @@ def router(engine,verifier):
         with engine.connect() as conn:
             e=reflected(conn,"equipment")["equipment"]
             return [dict(row) for row in conn.execute(select(e).where(e.c.id.in_(principal.equipment_ids))).mappings()]
+    copilot.register(api,engine,identity,invoke)
+    library_api.register(api,engine,identity,invoke)
     return api

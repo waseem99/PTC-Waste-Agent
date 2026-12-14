@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic",
+  "defect_id": "D-A",
+  "title": "Synthetic imported evidence review",
+  "source_ref": "DEMO-LIBRARY-001",
+  "edges": {
+    "review_evidence": {
+      "yes": "record_observation",
+      "no": "collect_evidence",
+      "unknown": "human_review"
+    },
+    "record_observation": {
+      "yes": "document_action",
+      "no": "collect_evidence",
+      "unknown": "human_review"
+    }
+  }
+}

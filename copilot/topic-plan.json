@@ -1,0 +1,72 @@
+{
+  "format": "design-contract-not-solution-export",
+  "mode": "synthetic",
+  "authentication": "end-user-delegated",
+  "orchestration": "explicit-topics-only",
+  "environment_variables": [
+    "WasteApiHost",
+    "WasteTenantId",
+    "WasteApiApplicationId",
+    "WasteConnectorClientId"
+  ],
+  "connection_reference": "WasteEndUserConnection",
+  "topics": [
+    {
+      "name": "ExplainWaste",
+      "agent": "Waste Agent",
+      "tool": "ReadWasteEvidence",
+      "inputs": [
+        "case_id"
+      ],
+      "outputs": [
+        "evaluation_id",
+        "evaluation_status",
+        "value",
+        "threshold",
+        "source_ids",
+        "report_ids"
+      ],
+      "next": "TechnicalHandoff",
+      "policy": "Explain only recorded status and figures. Missing or corrected evidence means human review."
+    },
+    {
+      "name": "TechnicalHandoff",
+      "agent": "Technical Agent",
+      "tool": "ReadTechnicalGuidance",
+      "inputs": [
+        "case_id"
+      ],
+      "policy": "Retain same scoped case ID, do not trust conversation identity. Render only current_prompt and choices."
+    },
+    {
+      "name": "ConfirmGuidance",
+      "agent": "Technical Agent",
+      "tool": "AdvanceTechnicalGuidance",
+      "inputs": [
+        "case_id",
+        "expected_version",
+        "expected_case_version",
+        "command_key",
+        "operation",
+        "confirmed",
+        "choice",
+        "observation"
+      ],
+      "policy": "Read guidance; display operation and ask for an explicit user yes/no. No: do nothing. Yes: submit the exact operation with a stable command key. On conflict refresh and reconfirm. Never call in generative orchestration."
+    },
+    {
+      "name": "HumanAssistance",
+      "agent": "Technical Agent",
+      "tool": "ReadTechnicalGuidance",
+      "policy": "No approved procedure, unknown question, withdrawn guidance or unavailable evidence means human assistance. Escalation requires explicit confirmation and reason; if the tool cannot transition, refer to human dashboard."
+    }
+  ],
+  "excluded": [
+    "case approval",
+    "procedure publishing",
+    "equipment control",
+    "product release",
+    "automatic corrective actions",
+    "maker-provided credentials"
+  ]
+}
