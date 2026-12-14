@@ -182,6 +182,7 @@ def test_superseded_source_stops_guidance_even_on_replay(db):
     stopped=step(db,cid,1,"answer",choice="yes")
     assert stopped["state"]=="needs_human"
     assert scalar(db,"SELECT COUNT(*) FROM case_responses")==0
+    assert step(db,cid,0,"start")["state"]=="needs_human"
     assert step(db,cid,2,"escalate",observation="Evidence changed")["case_status"]=="escalated"
 
 def test_operator_cannot_escalate_another_owners_case(db):

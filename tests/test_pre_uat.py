@@ -81,3 +81,16 @@ def test_no_accidental_demo_mutations_and_unknown_window(db,monkeypatch):
         data=c.get("/api/v1/analytics",params=params).json()
         assert data["forecast"]["projection"]==[]
         assert c.get("/api/v1/kpis",params=dict(params,start="2020-01-01")).status_code==422
+
+
+def test_security_headers_and_request_body_limit(db):
+    with TestClient(create_app(db[1],"no-ui")) as c:
+        res=c.get("/api/v1/workspace")
+        assert res.headers["cache-control"]=="no-store"
+        assert res.headers["x-content-type-options"]=="nosniff"
+        assert res.headers["x-frame-options"]=="DENY"
+        assert c.post("/api/v1/demo/cases",json={"summary":"x"*70000}).status_code==413
+        def chunks():
+            yield b"x"*40000
+            yield b"x"*40000
+        assert c.post("/api/v1/demo/cases",content=chunks()).status_code==413

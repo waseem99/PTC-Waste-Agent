@@ -100,10 +100,11 @@ def view(conn,t,case,s):
     choices=[]
     recommendation=None
     reason=blocked(conn,t,case,s)
+    active=case["status"]=="investigating"
     if s:
-        if not reason and s["state"]=="choose_defect":
+        if active and not reason and s["state"]=="choose_defect":
             choices=[{"id":p["defect_id"],"label":p["defect_id"]} for p in available(conn,case["equipment_id"])]
-        elif not reason and s["state"] in {"question","recommendation"}:
+        elif active and not reason and s["state"] in {"question","recommendation"}:
             try:
                 _,steps=graph(conn,s["procedure_id"],case["equipment_id"],s["defect_id"])
                 step=steps[s["step_key"]]
@@ -170,9 +171,10 @@ def advance(engine,principal,case_id,*,expected_version,expected_case_version,co
             if replay:
                 if replay["fingerprint"]!=fp:
                     raise RuleError("idempotency_conflict")
-                if blocked(conn,t,case,s):
+                stored=json.loads(replay["result_json"])
+                if blocked(conn,t,case,s) or stored["version"]!=s["version"] or stored["case_version"]!=case["row_version"]:
                     return view(conn,t,case,s)
-                return json.loads(replay["result_json"])
+                return stored
         if case["row_version"]!=expected_case_version or (s["version"] if s else 0)!=expected_version:
             raise RuleError("version_conflict")
         if case["status"]!="investigating":
