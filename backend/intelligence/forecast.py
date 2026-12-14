@@ -11,12 +11,16 @@ MAX_HORIZON=30
 def clamp(x):
     return min(100.0,max(0.0,x))
 
-def linear(values,h):
+def coefficients(values):
     n=len(values)
     xbar=(n-1)/2
     ybar=mean(values)
     slope=sum((i-xbar)*(y-ybar) for i,y in enumerate(values))/sum((i-xbar)**2 for i in range(n))
-    return clamp(ybar+slope*(n-1+h-xbar))
+    return ybar+slope*(n-1-xbar),slope
+
+def linear(values,h):
+    intercept,slope=coefficients(values)
+    return clamp(intercept+slope*h)
 
 def rolling(values):
     return mean(values[-7:])
@@ -45,16 +49,18 @@ def forecast(points,horizon,reduction):
     values=[float(x["rate"]) for x in days]
     # Walk-forward: at each origin only observations strictly before the predicted day.
     training=values[-MAX_TRAIN:]
+    intercept,slope=coefficients(training)
+    origins={i:(*coefficients(values[max(0,i-MAX_TRAIN):i]),rolling(values[max(0,i-MAX_TRAIN):i])) for i in range(MIN_TRAIN,len(values))}
     for h in range(1,horizon+1):
         errors=[]
         baseline_errors=[]
         for i in range(MIN_TRAIN,len(values)-h+1):
-            train=values[max(0,i-MAX_TRAIN):i]
+            base,trend,rolling_value=origins[i]
             actual=values[i+h-1]
-            errors.append(abs(linear(train,h)-actual))
-            baseline_errors.append(abs(rolling(train)-actual))
+            errors.append(abs(clamp(base+trend*h)-actual))
+            baseline_errors.append(abs(rolling_value-actual))
         quantile=sorted(errors)[ceil(.9*len(errors))-1] if len(errors)>=MIN_ERRORS else None
-        baseline=linear(training,h)
+        baseline=clamp(intercept+slope*h)
         out["backtest"].append({"horizon":h,"samples":len(errors),"linear_mae_pp":round(mean(errors),6) if errors else None,
             "rolling_mae_pp":round(mean(baseline_errors),6) if errors else None,"p90_abs_error_pp":round(quantile,6) if quantile is not None else None})
         a=days[-1]["ends_at"]+timedelta(days=h-1)

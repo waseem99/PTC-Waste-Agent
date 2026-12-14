@@ -116,3 +116,48 @@ jobs:
           export SQL_COMPAT_TEST=1 APP_MODE=synthetic
           export DATABASE_URL=$(python -c 'import sys; from sqlalchemy.engine import URL; print(URL.create("mssql+pyodbc",username="sa",password=sys.argv[1],host="127.0.0.1",port=1433,database="waste_compat",query={"driver":"ODBC Driver 18 for SQL Server","Encrypt":"yes","TrustServerCertificate":"yes"}).render_as_string(hide_password=False))' "$password")
           python -m pytest -q tests/test_sql_compat.py
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r requirements.txt -r requirements-sql.txt pip-audit==2.9.0
+      - name: Python dependency audit
+        run: pip-audit --local --format json --output python-audit.json
+      - name: Node dependency audit
+        if: always()
+        working-directory: frontend
+        run: |
+          npm install --no-audit --no-fund
+          npm audit --audit-level=high --json > ../node-audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-audit-evidence
+          path: |
+            python-audit.json
+            node-audit.json
+  performance:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install httpx==0.28.1
+      - run: docker build -t foundation .
+      - run: docker run -d --name qa-load -e DEMO_HISTORY_ENABLED=1 -p 127.0.0.1:8000:8000 foundation
+      - run: curl --fail --retry 20 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/api/v1/health
+      - run: python qa/load_test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-performance-evidence
+          path: qa-results/
+      - if: always()
+        run: docker logs qa-load; docker rm -f qa-load

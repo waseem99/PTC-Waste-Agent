@@ -164,6 +164,7 @@ class AgentView(BaseModel):
     session_id: str | None
     version: int
     state: str
+    blocked_reason: str | None = None
     procedure_id: str | None
     defect_id: str | None
     step_key: str | None

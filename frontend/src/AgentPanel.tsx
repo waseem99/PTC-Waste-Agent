@@ -2,7 +2,7 @@ import {useEffect,useState} from "react";
 
 type Role="manager"|"operator"|"reviewer";
 type Message={sequence:number;speaker:"waste"|"technical"|"human";text:string;metadata:Record<string,unknown>};
-type View={case_id:string;case_version:number;case_status:string;session_id:string|null;version:number;state:string;procedure_id:string|null;defect_id:string|null;choices:{id:string;label:string}[];recommendation:string|null;messages:Message[]};
+type View={case_id:string;case_version:number;case_status:string;session_id:string|null;version:number;state:string;blocked_reason?:string|null;procedure_id:string|null;defect_id:string|null;choices:{id:string;label:string}[];recommendation:string|null;messages:Message[]};
 type Props={caseId:string;caseVersion:number;caseStatus:string;role:Role;owner:string|null;actor:string|undefined;writeEnabled:boolean;onCaseChange:()=>void;onRecommendation:(value:string)=>void};
 const speaker={waste:"Waste Agent",technical:"Technical Agent",human:"Human operator"};
 const words=(s:string)=>s.replaceAll("_"," ");
@@ -29,8 +29,8 @@ export default function AgentPanel({caseId,caseVersion,caseStatus,role,owner,act
     <div className="heading"><div><h3>Waste Agent &amp; Technical Agent</h3><p className="muted">Synthetic decision-tree simulation · no connected Copilot or operational advice.</p></div>{view&&<span className="state">{words(view.state)}</span>}</div>
     {error&&<p role="alert" className="alert">{error} <button className="secondary" onClick={()=>setReload(n=>n+1)}>Reload guidance</button></p>}
     {!view&&!error&&<p role="status">Loading agent history…</p>}
-    {view&&<><div className="agent-history" aria-live="polite">{view.messages.length?view.messages.map(m=><div key={m.sequence} className={"agent-message "+m.speaker}><b>{speaker[m.speaker]}</b><p>{m.text}</p>{m.metadata.evaluation_id!=null&&<small>Evaluation: {String(m.metadata.evaluation_id)}</small>}{m.metadata.procedure_id!=null&&<small>Procedure: {String(m.metadata.procedure_id)}</small>}{m.speaker==="human"&&m.metadata.observation!=null&&<small>Observation: {String(m.metadata.observation)}</small>}</div>):<p>Start guidance once the case is assigned and investigating.</p>}</div>
-    {view.procedure_id&&<p className="muted">Pinned procedure: {view.procedure_id} · historical conversation retained.</p>}
+    {view&&<>{view.blocked_reason&&<p role="alert" className="alert">Guidance stopped: {words(view.blocked_reason)}. Historical messages are retained for audit only; request human assistance.</p>}<div className="agent-history" aria-live="polite">{view.messages.length?view.messages.map(m=><div key={m.sequence} className={"agent-message "+m.speaker}><b>{speaker[m.speaker]}</b><p>{m.text}</p>{m.metadata.evaluation_id!=null&&<small>Evaluation: {String(m.metadata.evaluation_id)}</small>}{m.metadata.procedure_id!=null&&<small>Procedure: {String(m.metadata.procedure_id)}</small>}{m.speaker==="human"&&m.metadata.observation!=null&&<small>Observation: {String(m.metadata.observation)}</small>}</div>):<p>Start guidance once the case is assigned and investigating.</p>}</div>
+    {view.procedure_id&&<p className="muted">Pinned procedure: {view.procedure_id} · historical conversation retained; not current instructions.</p>}
     {canAct&&<div className="agent-controls">
       {view.state==="not_started"&&<button disabled={busy} onClick={()=>run("start")}>Start agent guidance</button>}
       {view.state==="escalated"&&role==="manager"&&<button disabled={busy} onClick={()=>run("resume")}>Resume agent guidance</button>}

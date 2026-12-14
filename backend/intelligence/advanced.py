@@ -1,5 +1,6 @@
 """Historical drilldowns and comparison of measured, traceable action outcomes."""
 from datetime import timedelta
+from collections import defaultdict
 from sqlalchemy import select
 from backend.intelligence.common import reflected,guard,window,rounded,pct,RuleError, begin_read
 from backend.intelligence.kpis import load_reports
@@ -29,6 +30,14 @@ def analytics(engine,equipment_id,start,end,horizon,reduction,defect_id=None):
         rows=load_reports(conn,equipment_id,a,b)
         points=[]
         invalid={}
+        channels_by_report=defaultdict(list)
+        lineage_by_source={}
+        tag,ch=t["waste_tags"],t["waste_tag_channels"]
+        ids=[row["id"] for row in rows]
+        for i in range(0,len(ids),500):
+            for item in conn.execute(select(tag.c.report_id,tag.c.defect_id,ch.c.channel,ch.c.quantity).join(tag,ch.c.tag_id==tag.c.id).where(tag.c.report_id.in_(ids[i:i+500])).order_by(tag.c.report_id,tag.c.defect_id,ch.c.channel)).mappings():
+                channels_by_report[item["report_id"]].append({k:item[k] for k in ("defect_id","channel","quantity")})
+        v,r=t["source_versions"],t["ingestion_runs"]
         for row in rows:
             if row["starts_at"]<a or row["ends_at"]>b:
                 continue
@@ -39,10 +48,10 @@ def analytics(engine,equipment_id,start,end,horizon,reduction,defect_id=None):
             d=row["production"]
             valid=not invalid[sid] and n is not None and n<=d and row["waste"]<=d and d>0
             target=target_at(targets,row["starts_at"],row["ends_at"])
-            tag,ch=t["waste_tags"],t["waste_tag_channels"]
-            channels=list(conn.execute(select(tag.c.defect_id,ch.c.channel,ch.c.quantity).join(tag,ch.c.tag_id==tag.c.id).where(tag.c.report_id==row["id"])).mappings())
-            v,r=t["source_versions"],t["ingestion_runs"]
-            lineage=conn.execute(select(v.c.revision,r.c.finished_at).join(r,r.c.id==v.c.run_id).where(v.c.id==sid)).mappings().one()
+            channels=channels_by_report[row["id"]]
+            if sid not in lineage_by_source:
+                lineage_by_source[sid]=conn.execute(select(v.c.revision,r.c.finished_at).join(r,r.c.id==v.c.run_id).where(v.c.id==sid)).mappings().one()
+            lineage=lineage_by_source[sid]
             points.append(dict(starts_at=row["starts_at"],ends_at=row["ends_at"],rate=rounded(pct(n,d)) if valid else None,
                 production=d,numerator=n,reported_rate=row["reported_rate"],source_id=sid,report_id=row["id"],
                 target=target["threshold"] if target else None,target_id=target["id"] if target else None,

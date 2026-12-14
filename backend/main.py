@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
+from backend.security import SecurityMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from backend.db import build_engine
@@ -16,6 +17,8 @@ def create_app(db_url: str | None = None, static_dir: str | None = None, *, veri
         verifier,auth_config=settings()
     engine = build_engine(db_url)
     app = FastAPI(title="Waste analytics foundation", version="0.1.0")
+
+    app.add_middleware(SecurityMiddleware)
 
     @app.get("/api/v1/auth/config")
     def authentication_config():
