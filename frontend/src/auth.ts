@@ -2,7 +2,7 @@ import {PublicClientApplication,InteractionRequiredAuthError} from "@azure/msal-
 type Config={mode:"demo"|"verified";tenant?:string;client_id?:string;scope?:string};
 let config:Config|null=null;
 let client:PublicClientApplication|null=null;
-let account:Awaited<ReturnType<PublicClientApplication["loginPopup"]>>["account"]=null;
+let account:Awaited<ReturnType<PublicClientApplication["loginPopup"]>>["account"]|null=null;
 export const verified=()=>config?.mode==="verified";
 export async function initialize(){
  const response=await fetch("/api/v1/auth/config",{cache:"no-store"});
