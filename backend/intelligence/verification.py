@@ -1,0 +1,37 @@
+"""Post-action evidence is resolved from active facts, never an arbitrary reference."""
+from sqlalchemy import select
+from backend.intelligence.common import reflected,RuleError,pct,rounded
+from backend.ingestion.runtime import active_facts
+from backend.intelligence.targets import source_is_rejected
+
+def evidence_candidates(conn,case,action):
+    if not action or action["effective_at"] is None or case["target_id"] is None:
+        return []
+    t=reflected(conn,"waste_reports","waste_tags","source_heads","target_versions")
+    w,tag,tar=t["waste_reports"],t["waste_tags"],t["target_versions"]
+    target=conn.execute(select(tar).where(tar.c.id==case["target_id"])).mappings().first()
+    if not target:
+        return []
+    output=[]
+    for row in conn.execute(active_facts(t,"waste").where(w.c.equipment_id==case["equipment_id"],w.c.starts_at>=action["effective_at"]).order_by(w.c.starts_at)).mappings():
+        if row["production"]<=0 or row["waste"]>row["production"] or source_is_rejected(conn,row["source_id"]):
+            continue
+        n=row["waste"]
+        if target["defect_id"] is not None:
+            if not row["tags_available"]:
+                continue
+            n=conn.execute(select(tag.c.quantity).where(tag.c.report_id==row["id"],tag.c.defect_id==target["defect_id"])).scalar()
+            if n is None:
+                continue
+        d=row["production"]
+        if n>d:
+            continue
+        output.append(dict(report_id=row["id"],source_id=row["source_id"],target_id=target["id"],starts_at=row["starts_at"],ends_at=row["ends_at"],
+            numerator=n,denominator=d,value=rounded(pct(n,d)),threshold=target["threshold"],passed=n*100<=target["threshold"]*d))
+    return output
+
+def resolve(conn,case,action,report_id):
+    for row in evidence_candidates(conn,case,action):
+        if row["report_id"]==report_id:
+            return row
+    raise RuleError("valid_post_action_report_required")
