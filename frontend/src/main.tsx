@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./style.css";
 import AgentPanel from "./AgentPanel";
 import AdminPanel from "./AdminPanel";
+import AnalyticsPanel from "./AnalyticsPanel";
 
 type Num = string | number | null;
 type Equipment = {id:string;code:string;name:string;first_report:string|null;last_report:string|null};
@@ -30,7 +31,7 @@ function App(){
   const [workspace,setWorkspace]=useState<Workspace|null>(null),[equipment,setEquipment]=useState<Equipment[]>([]),[selected,setSelected]=useState("");
   const [start,setStart]=useState(""),[end,setEnd]=useState(""),[range,setRange]=useState<{start:string;end:string}|null>(null);
   const [kpi,setKpi]=useState<KPI|null>(null),[sources,setSources]=useState<Source[]>([]),[evaluations,setEvaluations]=useState<Page<Evaluation>|null>(null);
-  const [cases,setCases]=useState<Page<Case>|null>(null),[filter,setFilter]=useState(""),[offset,setOffset]=useState(0),[evalOffset,setEvalOffset]=useState(0),[tab,setTab]=useState<"overview"|"cases"|"admin">("overview");
+  const [cases,setCases]=useState<Page<Case>|null>(null),[filter,setFilter]=useState(""),[offset,setOffset]=useState(0),[evalOffset,setEvalOffset]=useState(0),[tab,setTab]=useState<"overview"|"cases"|"admin"|"analytics">("overview");
   const [caseId,setCaseId]=useState(""),[detail,setDetail]=useState<Detail|null>(null),[role,setRole]=useState<Role>("manager");
   const [note,setNote]=useState(""),[evidenceRef,setEvidenceRef]=useState(""),[summary,setSummary]=useState(""),[owner,setOwner]=useState("demo-operator");
   const [error,setError]=useState(""),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[refresh,setRefresh]=useState(0);
@@ -70,8 +71,9 @@ function App(){
     <main><section className="intro"><div><p className="eyebrow">QUALITY INTELLIGENCE / LOCAL DEMO</p><h1>Waste overview</h1><p>Monitor reported waste, compare defect-tag contributions and review investigations.</p></div><div className="role"><label htmlFor="role">Demo persona</label><select id="role" value={role} onChange={e=>setRole(e.target.value as Role)}><option value="manager">Manager</option><option value="operator">Operator</option><option value="reviewer">Reviewer</option></select><small>{canWrite?"Local demo writes enabled":"Read-only mode"} · Not authenticated</small></div></section>
     <div className="filter"><label>Equipment<select value={selected} onChange={e=>choose(e.target.value)}>{equipment.map(e=><option key={e.id} value={e.id}>{e.code} — {e.name}</option>)}</select></label><label>From (UTC)<input type="datetime-local" value={start} onChange={e=>setStart(e.target.value)}/></label><label>To (UTC)<input type="datetime-local" value={end} onChange={e=>setEnd(e.target.value)}/></label><button onClick={apply} disabled={!selected}>Apply filters</button><button className="secondary" onClick={()=>{if(!workspace)setBoot(n=>n+1);else setRefresh(n=>n+1);}}>Refresh</button></div>
     {error&&<p role="alert" className="alert">{error}</p>}{notice&&<p role="status" className="notice">{notice}</p>}
-    <nav aria-label="Workspace"><button className={tab==="overview"?"active":""} aria-pressed={tab==="overview"} onClick={()=>setTab("overview")}>Overview</button><button className={tab==="cases"?"active":""} aria-pressed={tab==="cases"} onClick={()=>setTab("cases")}>Investigations {cases? "("+cases.total+")":""}</button><button className={tab==="admin"?"active":""} aria-pressed={tab==="admin"} onClick={()=>setTab("admin")}>Administration</button></nav>
+    <nav aria-label="Workspace"><button className={tab==="overview"?"active":""} aria-pressed={tab==="overview"} onClick={()=>setTab("overview")}>Overview</button><button className={tab==="cases"?"active":""} aria-pressed={tab==="cases"} onClick={()=>setTab("cases")}>Investigations {cases? "("+cases.total+")":""}</button><button className={tab==="admin"?"active":""} aria-pressed={tab==="admin"} onClick={()=>setTab("admin")}>Administration</button><button className={tab==="analytics"?"active":""} aria-pressed={tab==="analytics"} onClick={()=>setTab("analytics")}>Predictive analytics</button></nav>
     {!workspace&&!error&&<p role="status">Connecting…</p>}{workspace&&!equipment.length&&<p>No equipment configured.</p>}
+    {tab==="analytics"&&<AnalyticsPanel equipment={selected} range={range} refresh={refresh} onCase={open}/>}
     {tab==="admin"&&<AdminPanel equipment={selected} role={role} enabled={canWrite} onChange={()=>setRefresh(r=>r+1)}/>}
     {tab==="overview"&&<>{loading?<p role="status">Loading reporting data…</p>:kpi?<><div className="cards"><article><h2>Production units</h2><strong>{fmt(kpi.production)}</strong><small>{kpi.complete?"Complete window":"Included reports only"}</small></article><article><h2>Reported waste units</h2><strong>{fmt(kpi.waste)}</strong><small>Active revisions only</small></article><article><h2>Weighted waste rate</h2><strong>{fmt(kpi.waste_percent,true)}</strong><small>Waste / production</small></article><article><h2>Reports</h2><strong>{kpi.reports.length}</strong><small>{kpi.source_ids.length} active source version(s)</small></article></div>
     {!!kpi.warnings.length&&<section className="panel"><h2>Data quality</h2><p>{kpi.warnings.map(words).join(" · ")}</p></section>}

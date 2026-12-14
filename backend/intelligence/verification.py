@@ -7,13 +7,23 @@ from backend.intelligence.targets import source_is_rejected
 def evidence_candidates(conn,case,action):
     if not action or action["effective_at"] is None or case["target_id"] is None:
         return []
-    t=reflected(conn,"waste_reports","waste_tags","source_heads","target_versions")
+    t=reflected(conn,"waste_reports","waste_tags","source_heads","target_versions","case_context","target_evaluations")
     w,tag,tar=t["waste_reports"],t["waste_tags"],t["target_versions"]
     target=conn.execute(select(tar).where(tar.c.id==case["target_id"])).mappings().first()
     if not target:
         return []
+    ctx=t["case_context"]
+    scope=conn.execute(select(ctx).where(ctx.c.case_id==case["id"])).mappings().first()
+    if not scope or scope["starts_at"] is None or scope["ends_at"] is None or action["effective_at"]<scope["ends_at"]:
+        return []
+    ev=t["target_evaluations"]
+    if not conn.execute(select(ev.c.id).where(ev.c.case_id==case["id"],ev.c.target_id==target["id"],ev.c.status=="breach",ev.c.starts_at==scope["starts_at"],ev.c.ends_at==scope["ends_at"],ev.c.denominator>0)).first():
+        return []
     output=[]
-    for row in conn.execute(active_facts(t,"waste").where(w.c.equipment_id==case["equipment_id"],w.c.starts_at>=action["effective_at"]).order_by(w.c.starts_at)).mappings():
+    # First full report after action; never cherry-pick a later favorable outcome.
+    for row in conn.execute(active_facts(t,"waste").where(w.c.equipment_id==case["equipment_id"],w.c.starts_at>=action["effective_at"]).order_by(w.c.starts_at).limit(1)).mappings():
+        if row["ends_at"]-row["starts_at"]!=scope["ends_at"]-scope["starts_at"]:
+            return []
         if row["production"]<=0 or row["waste"]>row["production"] or source_is_rejected(conn,row["source_id"]):
             continue
         n=row["waste"]
