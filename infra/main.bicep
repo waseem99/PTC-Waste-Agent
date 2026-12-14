@@ -18,6 +18,10 @@ param appSku string = 'B1'
 param sqlSku string = 'GP_S_Gen5_1'
 @description('For private-dev, use an approved waste_dev_ database name; never target production.')
 param databaseName string = 'waste'
+@description('Optional reviewed private ACR image reference path with digest, e.g. repo@sha256:...; runtime stays disabled.')
+param apiImageDigestPath string = ''
+@description('Optional reviewed private ACR Functions custom image path with digest; timer stays disabled.')
+param functionsImageDigestPath string = ''
 param functionSku string = 'EP1'
 @description('Optional existing delegated App Service integration subnet; reviewed by IT.')
 param integrationSubnetId string = ''
@@ -61,6 +65,15 @@ resource apiPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   scope: registry
   properties: {
     principalId: apiIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
+  }
+}
+resource ingestPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(registry.id, ingestIdentity.id, 'acr-pull')
+  scope: registry
+  properties: {
+    principalId: ingestIdentity.properties.principalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
   }
@@ -242,6 +255,7 @@ resource web 'Microsoft.Web/sites@2023-12-01' = {
       minTlsVersion: '1.2'
       ftpsState: 'Disabled'
       http20Enabled: true
+      linuxFxVersion: empty(apiImageDigestPath) ? null : 'DOCKER|${registry.properties.loginServer}/${apiImageDigestPath}'
       acrUseManagedIdentityCreds: true
       acrUserManagedIdentityID: apiIdentity.properties.clientId
       appSettings: [
@@ -256,7 +270,7 @@ resource web 'Microsoft.Web/sites@2023-12-01' = {
 resource fn 'Microsoft.Web/sites@2023-12-01' = {
   name: '${name}-fn'
   location: location
-  kind: 'functionapp,linux'
+  kind: empty(functionsImageDigestPath) ? 'functionapp,linux' : 'functionapp,linux,container'
   tags: tags
   identity: {
     type: 'UserAssigned'
@@ -271,7 +285,9 @@ resource fn 'Microsoft.Web/sites@2023-12-01' = {
     httpsOnly: true
     publicNetworkAccess: 'Disabled'
     siteConfig: {
-      linuxFxVersion: 'Python|3.12'
+      linuxFxVersion: empty(functionsImageDigestPath) ? 'Python|3.12' : 'DOCKER|${registry.properties.loginServer}/${functionsImageDigestPath}'
+      acrUseManagedIdentityCreds: true
+      acrUserManagedIdentityID: ingestIdentity.properties.clientId
       minTlsVersion: '1.2'
       ftpsState: 'Disabled'
       appSettings: [
@@ -291,6 +307,7 @@ resource fn 'Microsoft.Web/sites@2023-12-01' = {
   }
   dependsOn: [
     hostStorage
+    ingestPull
   ]
 }
 
