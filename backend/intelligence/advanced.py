@@ -19,7 +19,9 @@ def analytics(engine,equipment_id,start,end,horizon,reduction,defect_id=None):
         raise RuleError("window_too_large")
     with engine.connect() as conn:
         begin_read(conn)
-        t=reflected(conn,"equipment","defects","target_versions","waste_tags","waste_tag_channels","source_versions","ingestion_runs")
+        t=reflected(conn,"equipment","defects","target_versions","waste_tags","waste_tag_channels",
+            "source_versions","ingestion_runs","ingestion_attempts","waste_reports","source_heads",
+            "quality_observations","machine_intervals","schedules")
         if not conn.execute(select(t["equipment"].c.id).where(t["equipment"].c.id==equipment_id)).first():
             raise RuleError("unknown_equipment")
         if defect_id is not None and not conn.execute(select(t["defects"].c.id).where(t["defects"].c.id==defect_id)).first():
@@ -27,7 +29,7 @@ def analytics(engine,equipment_id,start,end,horizon,reduction,defect_id=None):
         tar=t["target_versions"]
         metric="waste_percent" if defect_id is None else "defect_tag_percent"
         targets=list(conn.execute(select(tar).where(tar.c.equipment_id==equipment_id,tar.c.metric==metric,tar.c.defect_id==defect_id)).mappings())
-        rows=load_reports(conn,equipment_id,a,b)
+        rows=load_reports(conn,equipment_id,a,b,tables=t)
         points=[]
         invalid={}
         channels_by_report=defaultdict(list)
@@ -43,7 +45,7 @@ def analytics(engine,equipment_id,start,end,horizon,reduction,defect_id=None):
                 continue
             sid=row["source_id"]
             if sid not in invalid:
-                invalid[sid]=source_is_rejected(conn,sid)
+                invalid[sid]=source_is_rejected(conn,sid,tables=t)
             n=row["waste"] if defect_id is None else row["tags"].get(defect_id) if row["tags_available"] else None
             d=row["production"]
             valid=not invalid[sid] and n is not None and n<=d and row["waste"]<=d and d>0
@@ -72,7 +74,7 @@ def analytics(engine,equipment_id,start,end,horizon,reduction,defect_id=None):
         while cursor<b:
             nxt=(cursor.replace(day=28,hour=0,minute=0,second=0,microsecond=0)+timedelta(days=4)).replace(day=1)
             stop=min(b,nxt)
-            q=quality_metrics_in_tx(conn,equipment_id,cursor,stop)
+            q=quality_metrics_in_tx(conn,equipment_id,cursor,stop,tables=t)
             months.append(dict(starts_at=cursor,ends_at=stop,**q))
             cursor=stop
         return dict(mode="synthetic",metric=metric,defect_id=defect_id,points=points,monthly=months,forecast=projection)

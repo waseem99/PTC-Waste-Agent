@@ -5,8 +5,8 @@ from sqlalchemy import select
 from backend.ingestion.runtime import active_facts
 from backend.intelligence.common import reflected, guard, window, pct, rounded, DEFINITION, RuleError, begin_read
 
-def load_reports(conn, equipment_id, start, end):
-    t = reflected(conn, "waste_reports", "source_heads", "source_versions", "waste_tags")
+def load_reports(conn, equipment_id, start, end, *, tables=None):
+    t = tables if tables is not None else reflected(conn, "waste_reports", "source_heads", "source_versions", "waste_tags")
     w = t["waste_reports"]
     reports = [dict(x) for x in conn.execute(active_facts(t, "waste").where(
         w.c.equipment_id == equipment_id, w.c.starts_at < end, w.c.ends_at > start
