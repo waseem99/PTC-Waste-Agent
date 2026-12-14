@@ -1,7 +1,7 @@
 """Historical drilldowns and comparison of measured, traceable action outcomes."""
 from datetime import timedelta
 from sqlalchemy import select
-from backend.intelligence.common import reflected,guard,window,rounded,pct,RuleError
+from backend.intelligence.common import reflected,guard,window,rounded,pct,RuleError, begin_read
 from backend.intelligence.kpis import load_reports
 from backend.intelligence.targets import source_is_rejected
 from backend.intelligence.forecast import forecast
@@ -17,7 +17,7 @@ def analytics(engine,equipment_id,start,end,horizon,reduction,defect_id=None):
     if b-a>timedelta(days=366):
         raise RuleError("window_too_large")
     with engine.connect() as conn:
-        conn.exec_driver_sql("BEGIN")
+        begin_read(conn)
         t=reflected(conn,"equipment","defects","target_versions","waste_tags","waste_tag_channels","source_versions","ingestion_runs")
         if not conn.execute(select(t["equipment"].c.id).where(t["equipment"].c.id==equipment_id)).first():
             raise RuleError("unknown_equipment")
@@ -71,7 +71,7 @@ def analytics(engine,equipment_id,start,end,horizon,reduction,defect_id=None):
 def action_outcomes(engine,equipment_id):
     guard(engine)
     with engine.connect() as conn:
-        conn.exec_driver_sql("BEGIN")
+        begin_read(conn)
         t=reflected(conn,"equipment","cases","case_context","action_verifications","corrective_actions","case_reviews","target_evaluations","waste_reports","source_heads")
         if not conn.execute(select(t["equipment"].c.id).where(t["equipment"].c.id==equipment_id)).first():
             raise RuleError("unknown_equipment")

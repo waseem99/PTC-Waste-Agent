@@ -1,7 +1,7 @@
 """Resumable bounded import into synthetic SQLite; no live tenant runner."""
 from datetime import timedelta,timezone
 from sqlalchemy import select
-from backend.intelligence.common import reflected,write_tx,guard,uid,timestamp,digest,window
+from backend.intelligence.common import reflected,write_tx,guard,uid,timestamp,digest,window, begin_read
 from backend.intelligence.admin import published_mapping
 from backend.ingestion.runtime import attempt,head_for,tables as ingestion_tables
 from backend.ingestion.adapters import parse,Invalid
@@ -162,7 +162,7 @@ def reconciliation(engine,reader,start_at,end_at):
     a,b=window(start_at,end_at)
     output=[]
     with engine.connect() as conn:
-        conn.exec_driver_sql("BEGIN")
+        begin_read(conn)
         it=ingestion_tables(conn)
         for item,spec in reader.source.items.items():
             x,y=window(stamp(spec["start"]),stamp(spec["end"]))

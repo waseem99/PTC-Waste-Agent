@@ -3,10 +3,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
 import logging
-import os
 import time
 from uuid import uuid4
-from sqlalchemy import MetaData, Table, select, and_, func
+from sqlalchemy import select, and_, func
+from backend.intelligence.common import guard, begin_write, reflected
 from sqlalchemy.exc import IntegrityError, OperationalError
 from backend.ingestion.adapters import Diagnostic, Invalid, label, parse, MAX_COUNT
 
@@ -29,10 +29,9 @@ class Result:
     diagnostics: tuple[Diagnostic, ...]
 
 def tables(conn):
-    md = MetaData()
     names = ("equipment", "defects", "ingestion_runs", "source_versions", "source_heads", "ingestion_attempts",
              "ingestion_diagnostics", "quality_observations", "waste_reports", "waste_tags", "waste_tag_channels", "machine_intervals")
-    return {name: Table(name, md, autoload_with=conn) for name in names}
+    return reflected(conn,*names)
 
 def active_facts(t, kind):
     fact, heads = t[FACTS[kind]], t["source_heads"]
@@ -152,8 +151,7 @@ def attempt(conn, kind, key, revision, expected_previous, digest, payload, fmt, 
     return Result(run_id, status, source_id, record_count, tuple(diagnostics))
 
 def ingest(engine, *, kind, external_key, revision, payload, fmt, expected_previous=None, mapping=None, retries=3):
-    if os.getenv("APP_MODE", "synthetic") != "synthetic" or engine.dialect.name != "sqlite":
-        raise RuntimeError("Ingestion enabled only for local synthetic SQLite")
+    guard(engine)
     if kind not in FACTS:
         raise Invalid("unsupported_source")
     key, rev = label(external_key, "source", 256), label(revision, "source")
@@ -167,7 +165,7 @@ def ingest(engine, *, kind, external_key, revision, payload, fmt, expected_previ
     for i in range(retries):
         try:
             with engine.connect() as conn:
-                conn.exec_driver_sql("BEGIN IMMEDIATE")
+                begin_write(conn)
                 try:
                     from backend.intelligence.admin import published_mapping
                     result = attempt(conn, kind, key, rev, expected_previous, digest, payload, fmt, mapping if mapping is not None else published_mapping(conn, kind))

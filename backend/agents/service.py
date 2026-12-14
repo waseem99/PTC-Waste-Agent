@@ -4,7 +4,7 @@ All writes are explicitly human-invoked under the existing local demo gate.
 """
 from sqlalchemy import select, func, and_
 import json
-from backend.intelligence.common import reflected, guard, write_tx, uid, timestamp, encoded, digest, RuleError, identifier
+from backend.intelligence.common import reflected, guard, write_tx, uid, timestamp, encoded, digest, RuleError, identifier, begin_read
 from backend.intelligence.cases import authorize, audit
 from backend.agents.library import available, graph
 
@@ -92,7 +92,7 @@ def view(conn,t,case,s):
 def read(engine,principal,case_id):
     guard(engine)
     with engine.connect() as conn:
-        conn.exec_driver_sql("BEGIN")
+        begin_read(conn)
         t=tables(conn)
         case,_=context(conn,t,case_id,principal)
         return view(conn,t,case,session(conn,t,case_id))
