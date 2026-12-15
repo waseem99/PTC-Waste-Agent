@@ -4,6 +4,8 @@ FROM ${FUNCTIONS_BASE}
 USER root
 COPY infra/install-odbc.sh /tmp/install-odbc.sh
 RUN sh /tmp/install-odbc.sh && rm /tmp/install-odbc.sh
+COPY infra/patch-runtime.sh /tmp/patch-runtime.sh
+RUN sh /tmp/patch-runtime.sh && rm /tmp/patch-runtime.sh
 WORKDIR /home/site/wwwroot
 COPY requirements-sql.lock /tmp/requirements-sql.lock
 RUN python -m pip install --no-cache-dir --target /home/site/wwwroot/.python_packages/lib/site-packages -r /tmp/requirements-sql.lock
@@ -11,7 +13,7 @@ ENV PYTHONPATH=/home/site/wwwroot/.python_packages/lib/site-packages:/home/site/
     AzureWebJobsScriptRoot=/home/site/wwwroot \
     AzureFunctionsJobHost__Logging__Console__IsEnabled=true \
     FUNCTIONS_WORKER_RUNTIME=python \
-    APP_MODE=disabled CONNECTOR_MODE=disabled \
+    PYTHONDONTWRITEBYTECODE=1 APP_MODE=disabled CONNECTOR_MODE=disabled \
     AzureWebJobs.poll.Disabled=true \
     INGEST_SCHEDULE="0 */30 * * * *"
 COPY backend backend

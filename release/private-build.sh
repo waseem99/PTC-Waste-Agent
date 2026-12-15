@@ -42,7 +42,7 @@ fn_image="waste-private-functions:rc-${commit:0:12}"
 docker build -f "$root/context/Dockerfile.api.locked" -t "$api_image" "$root/context"
 docker build -f "$root/context/Dockerfile.functions.locked" -t "$fn_image" "$root/context"
 # Run only isolated inspection: never start an Azure host or connect to external services.
-docker run --rm --network none --entrypoint python "$api_image" -c 'import os,pyodbc; assert os.getuid()==10001; assert "ODBC Driver 18 for SQL Server" in pyodbc.drivers(); assert not os.path.exists("/app/fixtures"); assert os.environ["APP_MODE"]=="disabled"'
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$api_image" -c 'import os,pyodbc; assert os.getuid()==10001; assert not os.access("/app/backend", os.W_OK); assert "ODBC Driver 18 for SQL Server" in pyodbc.drivers(); assert not os.path.exists("/app/fixtures"); assert os.environ["APP_MODE"]=="disabled"'
 docker run --rm --network none --entrypoint python "$api_image" -m pip check
 docker run --rm --network none --entrypoint python "$api_image" -m pip freeze | sort > "$root/api.lock"
 sort "$out/requirements-sql.lock" > "$root/expected.lock"

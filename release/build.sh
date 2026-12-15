@@ -46,6 +46,7 @@ cp "$root/context/Dockerfile.locked" "$out/Dockerfile.locked"
 image="waste-release:rc-${commit:0:12}"
 docker build -f "$root/context/Dockerfile.locked" -t "$image" "$root/context"
 id="$(docker image inspect "$image" --format '{{.Id}}')"
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$image" -c 'import os; assert os.getuid()==10001; assert not os.access("/app/backend", os.W_OK); assert os.access("/data", os.W_OK)'
 docker run --rm --entrypoint python "$image" -m pip check
 docker run --rm --entrypoint python "$image" -m pip freeze | sort > "$root/image.lock"
 sort "$out/requirements.lock" > "$root/expected.lock"
@@ -59,7 +60,7 @@ cp "$out/requirements.lock" "$root/functions-bundle/requirements.txt"
 (cd "$root/functions-bundle"; zip -q -r "$out/functions.zip" .)
 "$root/runtime/bin/python" -m release.rehearse > "$out/rollback.json"
 # Smoke the exact release image, loopback only. No tenant access.
-docker run -d --name release-candidate -p 127.0.0.1:8000:8000 "$image"
+docker run -d --name release-candidate --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:8000:8000 "$image"
 trap 'docker rm -f release-candidate >/dev/null 2>&1 || true; rm -rf "$root"' EXIT
 curl --fail --retry 20 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/api/v1/health > "$out/health.json"
 curl --fail http://127.0.0.1:8000/api/v1/demo-summary > "$out/demo-summary.json"
