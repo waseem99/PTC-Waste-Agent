@@ -10,14 +10,15 @@ WORKDIR /app
 # ODBC installation is reviewed separately from synthetic image; no deployment in CI.
 COPY infra/install-odbc.sh /tmp/install-odbc.sh
 RUN sh /tmp/install-odbc.sh && rm /tmp/install-odbc.sh
+COPY infra/patch-runtime.sh /tmp/patch-runtime.sh
+RUN sh /tmp/patch-runtime.sh && rm /tmp/patch-runtime.sh
 COPY requirements.txt requirements-sql.txt ./
 RUN pip install --no-cache-dir -r requirements.txt -r requirements-sql.txt
 COPY backend backend
 COPY alembic.ini .
 COPY --from=ui /ui/dist frontend/dist
-RUN chown -R 10001:10001 /app
 USER 10001
-ENV APP_MODE=disabled
+ENV PYTHONDONTWRITEBYTECODE=1 APP_MODE=disabled
 EXPOSE 8000
 # No fixtures, no seed and no auto-migration. Disabled unless IT explicitly enables private-dev.
 CMD ["uvicorn","backend.main:app","--host","0.0.0.0","--port","8000","--no-access-log"]
