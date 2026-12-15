@@ -2,6 +2,8 @@
 # Local-only Azure Functions host smoke. No real Azure account, token or tenant config.
 set -euo pipefail
 image="${1:?verified local Functions image ID required}"
+report="${2:?output report path required}"
+test ! -e "$report"
 [[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]]
 test "$(docker image inspect "$image" --format '{{.Id}}')" = "$image"
 suffix="$(openssl rand -hex 5)"
@@ -59,4 +61,4 @@ boot() {
 boot
 docker rm -f "$host" >/dev/null
 boot
-printf '%s\n' '{"mode":"local_azurite_disabled_host","first_boot":true,"restart":true,"authorized_health_disabled":true,"anonymous_denied":true,"production_authorized":false,"live_azure_validated":false}'
+printf '%s\n' '{"mode":"local_azurite_disabled_host","first_boot":true,"restart":true,"authorized_health_disabled":true,"anonymous_denied":true,"production_authorized":false,"live_azure_validated":false}' > "$report"
