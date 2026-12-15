@@ -380,3 +380,25 @@ def test_withdraw_latest_does_not_offer_previous_version(db,identity):
         conn.execute(text("UPDATE procedure_versions SET status='withdrawn' WHERE equipment_id=:e AND defect_id='D-A' AND version=2"),{"e":EQ})
         assert available(conn,EQ,"D-A")==[]
         assert available(conn,EQ,"D-B")[0]["version"]==1
+
+
+def test_verified_read_scope_and_malformed_bearer_matrix(db, identity):
+    verifier, token = identity
+    from backend.microsoft.sandbox import router
+    from fastapi import FastAPI
+
+    app = FastAPI()
+    app.include_router(router(db[0], verifier, private_dev=True))
+    params = {"equipment_id": EQ, "start": A.isoformat(), "end": B.isoformat()}
+    headers = {"Authorization": token()}
+    outsider = {"Authorization": token(OUT, "Waste.Operator")}
+    with TestClient(app) as client:
+        base = "/api/v1/verified/"
+        for route in ("kpis", "trends", "pareto", "quality", "analytics", "evaluations", "cases", "data-status"):
+            assert client.get(base + route, params=params).status_code == 401
+            assert client.get(base + route, params=params, headers=outsider).status_code == 403
+        assert client.get(base + "kpis", params=params, headers=headers).status_code == 200
+        for malformed in ("Bearer", "Bearer x.y.z", "Basic Zm9v", token(aud=CLIENT), token(idtyp="app")):
+            assert client.get(base + "me", headers={"Authorization": malformed}).status_code == 401
+        assert client.post(base + "cases", headers=headers, json={"equipment_id": EQ, "summary": "invented", "command_key": "test"}).status_code == 405
+        assert client.get("/api/v1/demo-summary", headers=headers).status_code == 404

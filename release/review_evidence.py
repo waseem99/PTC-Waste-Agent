@@ -8,12 +8,17 @@ JOBS = frozenset({
     "python", "frontend", "container", "secret-scan", "browser",
     "infrastructure", "sql-compat", "dependency-audit", "performance",
     "release-candidate", "private-image", "release-gate",
+    "image-security (synthetic-release-candidate, application-image.tar.gz, synthetic-api)",
+    "image-security (private-dev-deployment-review, api-image.tar.gz, private-api)",
+    "image-security (private-dev-deployment-review, functions-image.tar.gz, private-functions)",
 })
 ARTIFACTS = frozenset({
     "synthetic-release-candidate", "private-dev-deployment-review",
     "dependency-audit-evidence", "synthetic-browser-evidence",
     "synthetic-performance-evidence", "microsoft-integration-build",
     "paired-candidate-validation",
+    "candidate-security-synthetic-api", "candidate-security-private-api",
+    "candidate-security-private-functions",
 })
 
 

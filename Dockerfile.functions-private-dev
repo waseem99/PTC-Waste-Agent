@@ -2,8 +2,8 @@
 ARG FUNCTIONS_BASE=mcr.microsoft.com/azure-functions/python:4-python3.12
 FROM ${FUNCTIONS_BASE}
 USER root
-COPY infra/install-odbc.sh /tmp/install-odbc.sh
-RUN sh /tmp/install-odbc.sh && rm /tmp/install-odbc.sh
+COPY infra/install-odbc.sh infra/security-refresh.sh /tmp/
+RUN sh /tmp/security-refresh.sh && sh /tmp/install-odbc.sh && sh /tmp/security-refresh.sh && rm /tmp/install-odbc.sh /tmp/security-refresh.sh
 WORKDIR /home/site/wwwroot
 COPY requirements-sql.lock /tmp/requirements-sql.lock
 RUN python -m pip install --no-cache-dir --target /home/site/wwwroot/.python_packages/lib/site-packages -r /tmp/requirements-sql.lock

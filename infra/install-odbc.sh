@@ -11,6 +11,15 @@ case "$VERSION_ID" in
 esac
 apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
 if ! dpkg-query -W -f='${Status}' msodbcsql18 2>/dev/null | grep -q '^install ok installed$'; then
+    # API only: purge installer tools introduced by this step, never vendor host packages.
+    temporary=""
+    if [ "${WASTE_ODBC_EPHEMERAL_TOOLS:-0}" = 1 ]; then
+        for package in curl gnupg; do
+            if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q '^install ok installed$'; then
+                temporary="$temporary $package"
+            fi
+        done
+    fi
     apt-get install -y --no-install-recommends ca-certificates curl gnupg
     tmp="$(mktemp -d)"
     trap 'rm -rf "$tmp"' EXIT
@@ -29,6 +38,10 @@ if ! dpkg-query -W -f='${Status}' msodbcsql18 2>/dev/null | grep -q '^install ok
     fi
     apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
     ACCEPT_EULA=Y apt-get -o Acquire::Retries=3 install -y --no-install-recommends msodbcsql18 unixodbc
+    if [ -n "$temporary" ]; then
+        # No autoremove: preserve installed runtime dependencies.
+        apt-get purge -y $temporary
+    fi
 fi
 odbcinst -q -d -n "ODBC Driver 18 for SQL Server"
 rm -rf /var/lib/apt/lists/*

@@ -6,13 +6,15 @@ COPY frontend/ ./
 RUN npm run build
 FROM python:3.12-slim
 WORKDIR /app
+COPY infra/security-refresh.sh /tmp/security-refresh.sh
+RUN sh /tmp/security-refresh.sh && rm /tmp/security-refresh.sh
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend backend
 COPY alembic.ini .
 COPY fixtures fixtures
 COPY --from=ui /ui/dist frontend/dist
-RUN mkdir /data && chown -R 10001:10001 /data /app
+RUN mkdir /data && chown 10001:10001 /data && chmod -R a-w /app
 USER 10001
 ENV APP_MODE=synthetic DATABASE_URL=sqlite:////data/demo.db
 EXPOSE 8000
