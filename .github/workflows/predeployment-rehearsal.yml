@@ -59,6 +59,11 @@ jobs:
         with:
           ref: ${{ env.FROZEN_SHA }}
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: rehearsal
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: ${{ matrix.artifact }}
@@ -111,6 +116,8 @@ jobs:
           Path("scan-evidence/summary.json").write_text(json.dumps(report, indent=2))
           print(json.dumps(report, indent=2))
           PY
+      - name: Generate actionable vulnerability triage
+        run: python rehearsal/qa/security_triage.py scan-evidence/findings.json scan-evidence/triage.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
