@@ -127,3 +127,77 @@ def test_agent_restart_escalation_and_duplicate_command(db):
             assert count(conn, "corrective_actions") == 0
     finally:
         reopened.dispose()
+
+
+def test_concurrent_ingestion_reads_and_agent_idempotency(db):
+    from concurrent.futures import ThreadPoolExecutor
+
+    engine, url = db
+    seed(url)
+    eq = "DEMO-01"
+    a, b = START, START + timedelta(hours=8)
+    manager = Principal("sim-manager", "manager", frozenset({eq}))
+    operator = Principal("sim-operator", "operator", frozenset({eq}))
+    publish_target(engine, manager, eq, "defect_tag_percent", 2, a, defect_id="D-A")
+    cid = evaluate_window(engine, manager, eq, a, b, as_of=b, max_age=timedelta(days=1))[0]["case_id"]
+    command(engine, manager, cid, 1, "assign", "assign", owner=operator.actor)
+    command(engine, operator, cid, 2, "start", "start")
+    c = START + timedelta(days=3)
+    d = c + timedelta(hours=8)
+    payload = waste_workbook([dict(id="concurrent-new", equipment=eq, start=c.isoformat(),
+                                   end=d.isoformat(), production=100, waste=4,
+                                   reported_rate=4, tags={"D-A": 4})])
+
+    def replay():
+        return ingest(engine, kind="waste", external_key="sim-concurrent", revision="1",
+                      payload=payload, fmt="xlsx").status
+
+    def read_kpi():
+        return waste_kpis(engine, eq, a, b)["waste_percent"]
+
+    def start_agent():
+        return advance(engine, operator, cid, expected_version=0, expected_case_version=3,
+                       command_key="same-command", operation="start")
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        work = [pool.submit(fn) for fn in
+                (replay, read_kpi, start_agent, replay, read_kpi, start_agent)]
+        one, kpi1, agent1, two, kpi2, agent2 = [f.result() for f in work]
+    assert sorted((one, two)) == ["accepted", "duplicate"]
+    assert kpi1 == kpi2 == Decimal("4.000000")
+    assert agent1 == agent2 and agent1["state"] == "question"
+    assert waste_kpis(engine, eq, c, d)["waste_percent"] == Decimal("4.000000")
+    with engine.connect() as conn:
+        assert count(conn, "agent_sessions") == 1
+        assert count(conn, "waste_reports") == 3
+
+
+def test_interrupted_connector_lease_recovery(db):
+    from backend.microsoft.graph import GraphError
+    from backend.microsoft.pipeline import start, finish, status
+
+    engine, url = db
+    key = "synthetic-interrupted-connector"
+    first, checkpoint = start(engine, key)
+    assert checkpoint is None
+    with pytest.raises(GraphError, match="connector_busy"):
+        start(engine, key)
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE connector_state SET lease_until=:past WHERE id=:key"),
+                     {"past": START.replace(tzinfo=None), "key": key})
+    engine.dispose()
+    reopened = build_engine(url)
+    try:
+        assert status(reopened, expected_keys=[key])["alert"]
+        second, checkpoint = start(reopened, key)
+        assert first != second and checkpoint is None
+        with pytest.raises(GraphError, match="lease_lost"):
+            finish(reopened, key, first, "success", None, "stale-cursor")
+        assert finish(reopened, key, second, "success", None, "new-cursor")["status"] == "success"
+        with reopened.connect() as conn:
+            rows = dict(conn.execute(text("SELECT id,status FROM connector_runs")).all())
+            assert rows == {first: "interrupted", second: "success"}
+            assert conn.execute(text("SELECT checkpoint FROM connector_state")).scalar_one() == "new-cursor"
+        assert not status(reopened, expected_keys=[key])["alert"]
+    finally:
+        reopened.dispose()
