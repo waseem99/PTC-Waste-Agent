@@ -11,8 +11,8 @@ host="functions-$suffix"
 key="$(openssl rand -base64 64 | tr -d '\n')"
 master="$(openssl rand -hex 32)"
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
-  echo "::add-mask::$key"
-  echo "::add-mask::$master"
+  echo "::add-mask::$key" >&2
+  echo "::add-mask::$master" >&2
 fi
 root="$(mktemp -d)"
 cleanup() {
@@ -32,7 +32,7 @@ docker run -d --name "$storage" --network "$network" \
   mcr.microsoft.com/azure-storage/azurite:3.33.0 azurite \
   --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0 --skipApiVersionCheck >/dev/null
 connection="DefaultEndpointsProtocol=http;AccountName=rehearsal;AccountKey=$key;BlobEndpoint=http://$storage:10000/rehearsal;QueueEndpoint=http://$storage:10001/rehearsal;TableEndpoint=http://$storage:10002/rehearsal;"
-if [[ "${GITHUB_ACTIONS:-}" == true ]]; then echo "::add-mask::$connection"; fi
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then echo "::add-mask::$connection" >&2; fi
 boot() {
   docker run -d --name "$host" --network "$network" -p 127.0.0.1::80 \
     -e "AzureWebJobsStorage=$connection" -e AzureWebJobsSecretStorageType=files \
