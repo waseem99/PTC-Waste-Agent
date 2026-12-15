@@ -315,7 +315,16 @@ jobs:
           PY
       - name: Rehearse exact Functions image with local Azurite
         if: matrix.role == 'private-functions'
-        run: bash qa/rehearse_functions.sh "$(cat expected-image.txt)" > security-evidence/host.json
+        run: |
+          bash qa/rehearse_functions.sh "$(cat expected-image.txt)" security-evidence/host.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          result = json.loads(Path("security-evidence/host.json").read_text())
+          assert result == {"mode":"local_azurite_disabled_host","first_boot":True,"restart":True,
+                            "authorized_health_disabled":True,"anonymous_denied":True,
+                            "production_authorized":False,"live_azure_validated":False}
+          PY
       - name: Enforce image security hold
         run: |
           python - <<'PY'
