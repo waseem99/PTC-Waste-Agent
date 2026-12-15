@@ -29,7 +29,7 @@ From reviewed candidate checkout, offline only:
 git rev-parse HEAD
 python -m release.verify reviewed-synthetic
 python -m release.private_bundle verify reviewed-private
-python -m release.validate_candidate reviewed-synthetic reviewed-private "$CANDIDATE_SHA"
+python -m release.validate_candidate reviewed-synthetic reviewed-private "$CANDIDATE_SHA" > candidate-validation.json
 python -m release.final_gate candidate-validation.json reviewed-performance/load.json "$CANDIDATE_SHA"
 sha256sum reviewed-synthetic/manifest.json reviewed-private/manifest.json
 ```
