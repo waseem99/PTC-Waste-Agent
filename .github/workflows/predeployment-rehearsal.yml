@@ -124,3 +124,46 @@ jobs:
           name: frozen-scan-${{ matrix.role }}
           path: scan-evidence/
           if-no-files-found: error
+
+  local-functions-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FROZEN_SHA }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: rehearsal
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: private-dev-deployment-review
+          run-id: 49293007758
+          github-token: ${{ github.token }}
+          path: frozen-bundle
+      - name: Verify and load exact Functions image
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from release.private_bundle import verify
+          m = verify("frozen-bundle")
+          assert m["commit"] == os.environ["FROZEN_SHA"]
+          Path("expected-functions.txt").write_text(m["images"]["functions"])
+          PY
+          docker load -i frozen-bundle/functions-image.tar.gz
+          test "$(docker image inspect "$(cat expected-functions.txt)" --format '{{.Id}}')" = "$(cat expected-functions.txt)"
+      - name: Disabled host startup and restart on local storage
+        run: |
+          mkdir -p host-evidence
+          bash rehearsal/qa/rehearse_functions.sh "$(cat expected-functions.txt)" > host-evidence/host.json
+          cat host-evidence/host.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frozen-functions-host
+          path: host-evidence/
+          if-no-files-found: error
