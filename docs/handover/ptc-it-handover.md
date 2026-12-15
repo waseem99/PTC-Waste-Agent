@@ -3,7 +3,7 @@
 
 ## 1. Release identity and decision
 - Frozen baseline: PR #60, c4ee74145e2f31be36e5c6f9713fe68dec64e34b. Engineering CI passed; container security findings remain.
-- Remediation candidate: PR #63, a31a94a8c588af084631dacfff796eab1f104655, Foundation CI run [49464615240](https://github.com/waseem99/PTC-Waste-Agent/actions/runs/49464615240). At preparation time CI was still running; no new security clearance or production freeze.
+- Remediation candidate: PR #63, a31a94a8c588af084631dacfff796eab1f104655, Foundation CI run [49464615240](https://github.com/waseem99/PTC-Waste-Agent/actions/runs/49464615240). CI has now completed with security-policy failure; see section 7 for verified results. No security clearance or production freeze.
 - Earlier rehearsal: run 49459621965 (32 tests passed; local Azurite Functions startup/restart and anonymous denial passed). Earlier hardened build run 49463933972: 173 Python, four additional operational and two SQL tests passed; 150 HTTP requests, zero errors, p95 2.20s. Private image packaging failed; corrected in current candidate; fresh results required.
 - **NO-GO** for activation. This documentation branch is not an application release or a merge request. Preserve exact candidate SHA while CI completes. No risk acceptance, production deployment or actual PTC access is recorded.
 - Full production domain writes and technical guidance are intentionally disabled. The private-dev candidate is for approved integration only, not production-ready agent activation.
@@ -71,3 +71,24 @@ Approval and evidence records must be stored privately. No waiver, automatic dep
 On incorrect metric, security scope breach, missing data, unsafe guidance or failed smoke: disable timer, connector, channel and affected runtime; preserve redacted evidence. Notify IT/security, DBA and business owner. Restore prior reviewed image/config/solution only on approved compatible version; DBA restore into separate DB if required, reconcile subsequent transactions/checkpoints before switch, no destructive downgrade. Repeat smoke, verify source lineage and restore decision privately.
 
 Reference: [release acceptance](../release/acceptance.md), [deployment runbook](../release/deployment.md), [operations](operations.md), [training](training.md), [security hardening](../release/security-hardening.md), [readiness](../release/final-readiness.md). No new contractual support commitments or dates established.
+
+
+## 7. Verified engineering and security decision — 15 December 2026
+Run [49464615240](https://github.com/waseem99/PTC-Waste-Agent/actions/runs/49464615240) completed with failure for exact commit a31a94a8c588af084631dacfff796eab1f104655. All 11 pre-security jobs passed, including private-image packaging. Python 174 passed (1 opt-in skipped), operational 4 passed, SQL 2 passed; 150 requests, zero errors, p95 3074.23 ms. Three exact-image security jobs failed by policy; aggregate release-gate skipped. No paired-candidate-validation artifact. No production approval.
+
+| Image | Baseline critical/high | Current critical/high | Fixed version available among remaining matches | SBOM components |
+|---|---:|---:|---:|---:|
+| Synthetic API | 0/89 | 0/58 | 0 | 2885 |
+| Private API | 19/122 | 11/83 | 0 | 3690 |
+| Private Functions | 26/195 | 26/191 | 5 | 17441 |
+
+Total high/critical matches 451 → 369 (82 fewer, 18.18%). Counts are scanner matches, not unique CVEs, and count change is not proof of individual remediation. Private API 29 unknown-severity and Functions 40 unknown-severity matches require review. Grype version 0.110.0. Exact verified image IDs and SBOM/report SHA-256 are in each gate.json; scanner reports and nonempty SBOMs generated. No independent package-level applicability or complete SBOM audit claimed.
+
+Evidence inventory (run 49464615240):
+- Synthetic image bundle 16844870994; expires 29 Dec 2026 04:40:39 UTC.
+- Private image bundle 16843854524; expires 29 Dec 2026 04:43:35 UTC.
+- Security artifacts: synthetic API 16844836960, private API 16843538439, Functions 16844458621; all expire 15 Mar 2027 04:38:19 UTC.
+- Performance 16843353229; browser 16843094644; dependency audit 16844244658; infrastructure 16844271783.
+- Preserve approved evidence privately before expiry; these artifacts are review-only and not approved for activation.
+
+Required next action: security reviewer opens exact Functions triage.json, identifies the five reported fixed-version matches, checks vendor-supported remediation and actual package provenance, reruns exact-image regression/scans if change approved. Remaining 364 matches have no fixed version listed by this scanner; verify applicability and upstream advisories rather than assuming no fix exists. No blind OS upgrades, forced vendor host substitutions, suppressed findings or self-approved exceptions. Existing policy remains strict. Production-capable release and PTC infrastructure/access/licensing, live integrations, named owners, UAT and authorized change window are still unconfirmed. Preserve candidate for review, not as security-cleared release. No new application change in this decision.
