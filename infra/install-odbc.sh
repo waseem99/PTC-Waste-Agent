@@ -11,37 +11,11 @@ case "$VERSION_ID" in
 esac
 apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
 if ! dpkg-query -W -f='${Status}' msodbcsql18 2>/dev/null | grep -q '^install ok installed$'; then
-    # API only: remove temporary installer tools that were not present in the base.
-    # Never remove vendor Functions host packages.
+    # API only: purge installer tools introduced by this step, never vendor host packages.
     temporary=""
     if [ "${WASTE_ODBC_EPHEMERAL_TOOLS:-0}" = 1 ]; then
         for package in curl gnupg; do
-            if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q '^install ok installed
-    tmp="$(mktemp -d)"
-    trap 'rm -rf "$tmp"' EXIT
-    chmod 700 "$tmp"
-    # Prefer existing vendor configuration. Otherwise use the documented repository
-    # with the distribution-specific signing key, whose fingerprint is pinned.
-    if ! dpkg-query -W -f='${Status}' packages-microsoft-prod 2>/dev/null | grep -q '^install ok installed$'; then
-        curl --fail --silent --show-error --location --retry 3 --retry-all-errors --retry-delay 2 -o "$tmp/key.asc" "https://packages.microsoft.com/keys/$key"
-        gpg --homedir "$tmp" --batch --show-keys --with-colons "$tmp/key.asc" > "$tmp/keys.txt"
-        test "$(awk -F: '$1=="pub"{n++} END{print n+0}' "$tmp/keys.txt")" = 1
-        test "$(awk -F: '$1=="fpr"{print $10;exit}' "$tmp/keys.txt")" = "$fingerprint"
-        mkdir -p /usr/share/keyrings
-        gpg --homedir "$tmp" --batch --dearmor -o /usr/share/keyrings/waste-microsoft.gpg "$tmp/key.asc"
-        chmod 644 /usr/share/keyrings/waste-microsoft.gpg
-        printf 'deb [arch=amd64 signed-by=/usr/share/keyrings/waste-microsoft.gpg] https://packages.microsoft.com/debian/%s/prod %s main\n' "$VERSION_ID" "$VERSION_CODENAME" > /etc/apt/sources.list.d/waste-microsoft.list
-    fi
-    apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
-    ACCEPT_EULA=Y apt-get -o Acquire::Retries=3 install -y --no-install-recommends msodbcsql18 unixodbc
-    if [ -n "$temporary" ]; then
-        # Remove only installer packages; no autoremove of vendor dependencies.
-        apt-get purge -y $temporary
-    fi
-fi
-odbcinst -q -d -n "ODBC Driver 18 for SQL Server"
-rm -rf /var/lib/apt/lists/*
-; then
+            if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q '^install ok installed$'; then
                 temporary="$temporary $package"
             fi
         done
@@ -64,6 +38,10 @@ rm -rf /var/lib/apt/lists/*
     fi
     apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
     ACCEPT_EULA=Y apt-get -o Acquire::Retries=3 install -y --no-install-recommends msodbcsql18 unixodbc
+    if [ -n "$temporary" ]; then
+        # No autoremove: preserve installed runtime dependencies.
+        apt-get purge -y $temporary
+    fi
 fi
 odbcinst -q -d -n "ODBC Driver 18 for SQL Server"
 rm -rf /var/lib/apt/lists/*
