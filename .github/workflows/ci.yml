@@ -19,6 +19,7 @@ jobs:
       - run: ruff check backend functions tests release
       - run: mypy --ignore-missing-imports backend/db.py backend/main.py
       - run: python -m pytest -q
+      - run: python -m pytest -q qa/test_deployment_rehearsal.py
       - run: python -m compileall -q backend functions
   frontend:
     runs-on: ubuntu-latest
@@ -231,8 +232,86 @@ jobs:
           retention-days: 14
           if-no-files-found: error
           compression-level: 0
+  image-security:
+    needs: [release-candidate, private-image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - artifact: synthetic-release-candidate
+            archive: application-image.tar.gz
+            role: synthetic-api
+          - artifact: private-dev-deployment-review
+            archive: api-image.tar.gz
+            role: private-api
+          - artifact: private-dev-deployment-review
+            archive: functions-image.tar.gz
+            role: private-functions
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: reviewed-bundle
+      - name: Verify and load exact candidate image
+        env:
+          ROLE: ${{ matrix.role }}
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          python - <<'PY'
+          import os, subprocess
+          from pathlib import Path
+          from release.verify import verify
+          from release.private_bundle import verify as verify_private
+          role = os.environ["ROLE"]
+          manifest = verify("reviewed-bundle") if role == "synthetic-api" else verify_private("reviewed-bundle")
+          assert manifest["commit"] == subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          image = manifest["image_id"] if role == "synthetic-api" else manifest["images"]["api" if role == "private-api" else "functions"]
+          Path("expected-image.txt").write_text(image)
+          PY
+          docker load -i "reviewed-bundle/$ARCHIVE"
+          test "$(docker image inspect "$(cat expected-image.txt)" --format '{{.Id}}')" = "$(cat expected-image.txt)"
+          docker tag "$(cat expected-image.txt)" candidate-security:local
+          mkdir -p security-evidence
+      - name: SBOM for verified image
+        uses: anchore/sbom-action@v0
+        with:
+          image: candidate-security:local
+          format: cyclonedx-json
+          output-file: security-evidence/sbom.cdx.json
+          upload-artifact: false
+      - name: Scan verified image
+        uses: anchore/scan-action@v7
+        id: scan
+        with:
+          image: candidate-security:local
+          output-format: json
+          fail-build: false
+      - name: Exact Functions host startup and restart
+        if: matrix.role == 'private-functions'
+        run: bash qa/rehearse_functions.sh "$(cat expected-image.txt)" > security-evidence/host.json
+      - name: Enforce security policy
+        if: always() && steps.scan.outcome == 'success'
+        env:
+          SCAN: ${{ steps.scan.outputs.json }}
+          ROLE: ${{ matrix.role }}
+        run: |
+          cp "$SCAN" security-evidence/findings.json
+          python qa/security_triage.py security-evidence/findings.json security-evidence/triage.json
+          python -m release.image_security security-evidence/findings.json security-evidence/sbom.cdx.json "$(git rev-parse HEAD)" "$(cat expected-image.txt)" "$ROLE" security-evidence/gate.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-security-${{ matrix.role }}
+          path: security-evidence/
+          if-no-files-found: error
   release-gate:
-    needs: [python, frontend, container, secret-scan, browser, infrastructure, sql-compat, dependency-audit, performance, release-candidate, private-image]
+    needs: [python, frontend, container, secret-scan, browser, infrastructure, sql-compat, dependency-audit, performance, release-candidate, private-image, image-security]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
