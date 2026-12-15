@@ -8,14 +8,14 @@ RUN npm run build
 FROM python:3.12-slim-bookworm
 WORKDIR /app
 # ODBC installation is reviewed separately from synthetic image; no deployment in CI.
-COPY infra/install-odbc.sh /tmp/install-odbc.sh
-RUN sh /tmp/install-odbc.sh && rm /tmp/install-odbc.sh
+COPY infra/install-odbc.sh infra/security-refresh.sh /tmp/
+RUN sh /tmp/security-refresh.sh && WASTE_ODBC_EPHEMERAL_TOOLS=1 sh /tmp/install-odbc.sh && sh /tmp/security-refresh.sh && rm /tmp/install-odbc.sh /tmp/security-refresh.sh
 COPY requirements.txt requirements-sql.txt ./
 RUN pip install --no-cache-dir -r requirements.txt -r requirements-sql.txt
 COPY backend backend
 COPY alembic.ini .
 COPY --from=ui /ui/dist frontend/dist
-RUN chown -R 10001:10001 /app
+RUN chmod -R a-w /app
 USER 10001
 ENV APP_MODE=disabled
 EXPOSE 8000
