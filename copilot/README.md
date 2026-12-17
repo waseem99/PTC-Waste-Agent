@@ -16,3 +16,6 @@ Use only the four paths in the Swagger file. The Copilot queue excludes arbitrar
 
 ## Private-development read-only boundary
 In APP_MODE=private-dev, only the evidence and investigation queue tools are enabled. The preflight connector CLI defaults to removing both guidance operations from the private-dev connector copy; no agent guidance or mutations until a later approved release. Retain the full connector template for synthetic regression only. Actual solution import/export, private API connectivity and delegated user identity propagation require authorized Power Platform tenant testing. See docs/integration/private-activation.md.
+
+## Native evidence
+ReadNativeWasteEvidence is a verified, equipment-scoped, bounded read-only operation for native waste and machine-state evidence. It reports coverage, denominators and recorded state durations without treating flags as MTBF, catalogue entries as events or partial tags as whole rejects. The model view does not include raw tag labels or notes. Do not use the legacy metrics/action topics for native equipment. No deployed connector or agent is claimed.

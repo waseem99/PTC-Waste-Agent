@@ -10,7 +10,7 @@ The existing SQL Server compatibility suite exercises disposable SQL Server migr
 ```sh
 sh infra/migration-plan.sh /tmp/waste-migrations
 ```
-Scripts contain full initial DDL and 0006→0007 upgrade SQL, not a deployment instruction. Review schema, Unicode/collation, timezone, constraints, indexes, transaction locks, deadlock/retry behavior, separate migration/runtime roles and backup/restore. Actual schema and migration path must be verified; never run initial DDL on an existing database. No live migration executor is provided.
+Scripts contain full initial DDL, 0006→0008 and 0007→0008 upgrade SQL, not a deployment instruction. Review schema, Unicode/collation, timezone, constraints, indexes, transaction locks, deadlock/retry behavior, separate migration/runtime roles and backup/restore. Actual schema and migration path must be verified; never run initial DDL on an existing database. No live migration executor is provided.
 
 Copy infra/private-dev.example.json to an approved private location; fill the approved dev SQL endpoint, database, managed identity client ID, Entra app IDs, host and change reference. From the authorized App Service/managed-identity environment with ODBC Driver 18 and requirements-sql.txt installed, validate config offline first:
 ```sh
@@ -20,7 +20,7 @@ Only with explicit authorization, run the separate read-only probe:
 ```sh
 python -m backend.microsoft.preflight sql-probe --config /private/approved.json --authorized-private-dev
 ```
-It checks Azure SQL engine edition, the tested binary UTF-8 collation and one current Alembic revision (0007), returns redacted readiness flags and never runs DDL or enables the application. An empty or old schema is blocked pending DBA review. Entra managed identity with strict TLS and certificate verification; no SQL password or trust-server-certificate override. It is not permitted in CI. Actual network and managed identity grants must be verified by IT. The tested collation is a provisional compatibility requirement, not an approved PTC standard.
+It checks Azure SQL engine edition, the tested binary UTF-8 collation and one current Alembic revision (0008), returns redacted readiness flags and never runs DDL or enables the application. An empty or old schema is blocked pending DBA review. Entra managed identity with strict TLS and certificate verification; no SQL password or trust-server-certificate override. It is not permitted in CI. Actual network and managed identity grants must be verified by IT. The tested collation is a provisional compatibility requirement, not an approved PTC standard.
 
 Reference: Microsoft ODBC Entra authentication https://learn.microsoft.com/en-us/sql/connect/odbc/using-azure-active-directory .
 
@@ -43,3 +43,5 @@ Reference: Azure Monitor scheduled query rule schema https://learn.microsoft.com
 
 ## 6. Go/no-go
 Complete authorized SQL/Graph/Entra/Copilot private-dev smoke, actual source mapping and reconciliation, SME approval, production runtime implementation, network/identity/security and restore tests, UAT and written deployment authorization. No live production path or migration, no client acceptance, no production SLA claimed. See [release assessment](../audit/release-readiness.md).
+
+Native operational evidence now has an isolated schema and read-only verified routes; follow [native operational integration](native-operational.md) for the reviewed, explicitly authorized private-dev import. Historical limitations above do not authorize a live deployment.

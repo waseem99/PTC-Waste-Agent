@@ -46,7 +46,7 @@ def run():
             checksum=sha256(copy.read_bytes()).hexdigest()
             command.upgrade(Config("alembic.ini"),"head")
             after=snapshot(live)
-            assert after["schema"]=="0007" and before["schema"]=="0006"
+            assert after["schema"]=="0008" and before["schema"]=="0006"
             assert {k:v for k,v in before.items() if k!="schema"}=={k:v for k,v in after.items() if k!="schema"}
             with closing(sqlite3.connect(live)) as conn:
                 conn.execute("UPDATE equipment SET name='synthetic changed after migration'")

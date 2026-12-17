@@ -99,7 +99,7 @@ def test_master_plan_insert_only_and_escaped_literals():
     manifest["equipment"][0]["name"]="Reviewer's equipment"
     sql=render(config,manifest)
     assert "Reviewer's equipment" not in sql and "Reviewer''s equipment" in sql
-    assert "DB_NAME()" in sql and "version_num='0007'" in sql
+    assert "DB_NAME()" in sql and "version_num='0008'" in sql
     assert "INSERT dbo.equipment" in sql and "INSERT dbo.defects" in sql and "no overwrite" in sql
     assert "ROLLBACK TRANSACTION" in sql and "UPDATE dbo." not in sql and "DELETE FROM" not in sql
     manifest["equipment"].append(dict(manifest["equipment"][0]))

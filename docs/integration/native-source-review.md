@@ -104,3 +104,6 @@ It does not add a route to the live app, publish data, mutate cases or run promp
    separate from passing these offline tests.
 
 See WA-008, WA-010, WA-012, WA-014 and WA-016. No issue is closed by an offline pass.
+
+## Follow-up implementation
+The typed native operational schema (0008), private-dev ingestion bridge, dashboard and read-only Copilot evidence route are implemented in the next slice. See [native operational integration](native-operational.md). The staging procedure above remains offline; the original gates still apply to tenant activation and production import.

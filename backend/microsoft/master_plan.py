@@ -24,7 +24,7 @@ def render(config,manifest):
         "IF DB_NAME() <> "+literal(url.database)+" THROW 50002, 'Wrong database', 1;",
         "IF CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS nvarchar(128)) <> N'Latin1_General_100_BIN2_UTF8' THROW 50002, 'Wrong collation', 1;",
         "IF OBJECT_ID('dbo.alembic_version','U') IS NULL THROW 50002, 'Missing reviewed schema', 1;",
-        "IF (SELECT COUNT(*) FROM dbo.alembic_version) <> 1 OR NOT EXISTS (SELECT 1 FROM dbo.alembic_version WHERE version_num='0007') THROW 50002, 'Wrong schema', 1;",
+        "IF (SELECT COUNT(*) FROM dbo.alembic_version) <> 1 OR NOT EXISTS (SELECT 1 FROM dbo.alembic_version WHERE version_num='0008') THROW 50002, 'Wrong schema', 1;",
         "BEGIN TRY","BEGIN TRANSACTION;"]
     for table in ("equipment","defects"):
         rows=manifest[table]

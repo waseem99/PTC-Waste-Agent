@@ -11,6 +11,7 @@ from backend.agents import imports
 from backend.dashboard import router as dashboard_router, AgentView, Detail, KPI, CasesPage, EvaluationsPage, serialize
 from backend.intelligence import admin
 from backend.microsoft import copilot
+from backend.intelligence import native_operational as native
 
 class Strict(BaseModel):
     model_config={"extra":"forbid"}
@@ -72,6 +73,8 @@ def router(engine,verifier,*,private_dev=False):
     def call(p,equipment,name,*args):
         try:
             scoped(p,equipment)
+            if name in {"kpis","trends","pareto","quality","advanced","evaluations","data_status","outcomes"} and native.bounds(engine,{equipment}):
+                raise RuleError("native_evidence_required")
             return reads[name](equipment,*args)
         except RuleError as exc:
             fail(exc)
@@ -85,7 +88,22 @@ def router(engine,verifier,*,private_dev=False):
         return {"mode":"private-dev" if private_dev else "synthetic","authenticated":True,"role":p.role,"actors":{p.role:p.actor},"owners":owners,"write_enabled":not private_dev}
     @api.get("/equipment")
     def equipment(p=Depends(identity)):
-        return [row for row in reads["equipment"]() if row["id"] in p.equipment_ids]
+        rows=[row for row in reads["equipment"]() if row["id"] in p.equipment_ids]
+        ranges=native.bounds(engine,{row["id"] for row in rows})
+        return [dict(row,first_report=ranges[row["id"]][0],last_report=ranges[row["id"]][1],native_available=True)
+                if row["id"] in ranges else row for row in rows]
+    @api.get("/native/evidence",operation_id="ReadNativeDashboardEvidence")
+    def native_dashboard(equipment_id:str,start:datetime,end:datetime,p=Depends(identity)):
+        try:
+            return native.evidence(engine,p,equipment_id,start,end)
+        except RuleError as exc:
+            fail(exc)
+    @api.get("/copilot/native-evidence",operation_id="ReadNativeWasteEvidence")
+    def native_copilot(equipment_id:str,start:datetime,end:datetime,p=Depends(identity)):
+        try:
+            return native.evidence(engine,p,equipment_id,start,end,model=True)
+        except RuleError as exc:
+            fail(exc)
     @api.get("/kpis",response_model=KPI,operation_id="ReadWasteEvidence")
     def kpis(equipment_id:str,start:datetime,end:datetime,p=Depends(identity)):
         return call(p,equipment_id,"kpis",start,end)
@@ -123,6 +141,9 @@ def router(engine,verifier,*,private_dev=False):
     @api.post("/cases",operation_id="CreateInvestigation")
     def create(body:ManualTool,p=Depends(identity)):
         try:
+            scoped(p,body.equipment_id)
+            if native.bounds(engine,{body.equipment_id}):
+                raise RuleError("native_evidence_read_only")
             return {"case_id":manual_case(engine,p,body.equipment_id,body.command_key,body.summary)}
         except RuleError as exc:
             fail(exc)

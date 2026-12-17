@@ -7,7 +7,7 @@ from pathlib import Path
 
 REQUIRED={"api-image.tar.gz","functions-image.tar.gz","requirements-sql.lock","package-lock.json","base-images.txt",
           "Dockerfile.api.locked","Dockerfile.functions.locked","api-os.txt","functions-os.txt","arm.json","network.json","monitor.json",
-          "migrations/initial.sql","migrations/upgrade-0006-0007.sql","source.tar.gz","smoke.json","python-audit.json","node-audit.json"}
+          "migrations/initial.sql","migrations/upgrade-0006-0008.sql","migrations/upgrade-0007-0008.sql","source.tar.gz","smoke.json","python-audit.json","node-audit.json"}
 
 def inventory(root):
     root=Path(root).resolve()
@@ -29,13 +29,13 @@ def identifiers(manifest):
         raise ValueError("invalid_commit")
     if set(manifest.get("images",{}))!={"api","functions"} or not all(re.fullmatch(r"sha256:[0-9a-f]{64}",v) for v in manifest["images"].values()):
         raise ValueError("invalid_image_ids")
-    if manifest.get("schema")!="0007":
+    if manifest.get("schema")!="0008":
         raise ValueError("invalid_schema")
 
 def build(root,commit,api,functions):
     root=Path(root).resolve()
     data={"mode":"private_dev_review_only","production_authorized":False,"deployment_authorized":False,
-          "commit":commit,"schema":"0007","images":{"api":api,"functions":functions},"files":inventory(root)}
+          "commit":commit,"schema":"0008","images":{"api":api,"functions":functions},"files":inventory(root)}
     identifiers(data)
     with (root/"manifest.json").open("x") as out:
         json.dump(data,out,indent=2)

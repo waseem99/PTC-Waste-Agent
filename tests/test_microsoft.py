@@ -322,7 +322,7 @@ def test_copilot_contract_matches_scoped_routes_and_decimal_strings(db,identity)
     verifier,token=identity
     swagger=json.loads(Path("copilot/connector.swagger.json").read_text())
     assert swagger["basePath"]=="/api/v1/verified"
-    assert set(swagger["paths"])=={"/kpis","/copilot/cases","/copilot/cases/{case_id}/guidance"}
+    assert set(swagger["paths"])=={"/kpis","/copilot/cases","/copilot/cases/{case_id}/guidance","/copilot/native-evidence"}
     with TestClient(create_app(db[1],"no-ui",verifier=verifier)) as c:
         spec=c.get("/openapi.json").json()
         for path,methods in swagger["paths"].items():
