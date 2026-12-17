@@ -37,6 +37,9 @@ def fixture(tmp_path, *, bad_audit=False, wrong_source=False):
     put(p, "smoke.json", dict.fromkeys(("api_odbc", "api_disabled_startup", "functions_odbc",
         "functions_binding_index", "poll_disabled", "locks_verified"), True)
         | {"live_host_validated": False, "production_authorized": False})
+    put(p, "odbc-connection-smoke.json", {"mode":"isolated_disposable_sql_server",
+        "api_image_id":IMAGE,"functions_image_id":IMAGE,"api_connection_passed":True,
+        "functions_connection_passed":True,"azure_validated":False,"production_authorized":False})
     if wrong_source:
         put(p, "source.tar.gz", "other source")
     files = {x.relative_to(s).as_posix(): hashlib.sha256(x.read_bytes()).hexdigest()
@@ -68,3 +71,30 @@ def test_pair_rejects_security_findings(tmp_path):
 def test_pair_rejects_different_source(tmp_path):
     with pytest.raises(ValueError, match="source mismatch"):
         validate(*fixture(tmp_path, wrong_source=True), SHA)
+
+
+@pytest.mark.parametrize("patch", [
+    {"api_connection_passed": False},
+    {"functions_connection_passed": False},
+    {"api_image_id": "sha256:" + "c" * 64},
+    {"azure_validated": True},
+    {"production_authorized": True},
+])
+def test_pair_rejects_invalid_exact_image_odbc_receipt(tmp_path, patch):
+    s, p = fixture(tmp_path)
+    path = p / "odbc-connection-smoke.json"
+    value = json.loads(path.read_text())
+    value.update(patch)
+    put(p, "odbc-connection-smoke.json", value)
+    (p / "manifest.json").unlink()
+    build(p, SHA, IMAGE, IMAGE)
+    with pytest.raises(ValueError, match="ODBC connection evidence"):
+        validate(s, p, SHA)
+
+
+def test_private_bundle_requires_exact_odbc_receipt(tmp_path):
+    _, p = fixture(tmp_path)
+    (p / "manifest.json").unlink()
+    (p / "odbc-connection-smoke.json").unlink()
+    with pytest.raises(ValueError, match="incomplete_private_bundle"):
+        build(p, SHA, IMAGE, IMAGE)

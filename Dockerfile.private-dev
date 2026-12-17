@@ -5,11 +5,17 @@ RUN npm install --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
+# Curl/GnuPG and their dependencies stay in this disposable key stage.
+FROM python:3.12-slim-trixie AS odbc-key
+COPY infra/prepare-odbc-key.sh /tmp/prepare-odbc-key.sh
+RUN sh /tmp/prepare-odbc-key.sh /prepared
+
 FROM python:3.12-slim-trixie
 WORKDIR /app
 # ODBC installation is reviewed separately from synthetic image; no deployment in CI.
 COPY infra/install-odbc.sh infra/security-refresh.sh /tmp/
-RUN sh /tmp/security-refresh.sh && WASTE_ODBC_EPHEMERAL_TOOLS=1 sh /tmp/install-odbc.sh && sh /tmp/security-refresh.sh && rm /tmp/install-odbc.sh /tmp/security-refresh.sh
+COPY --from=odbc-key /prepared /tmp/odbc-key
+RUN sh /tmp/security-refresh.sh && sh /tmp/install-odbc.sh /tmp/odbc-key && sh /tmp/security-refresh.sh && rm -rf /tmp/odbc-key /tmp/install-odbc.sh /tmp/security-refresh.sh
 COPY requirements.txt requirements-sql.txt ./
 RUN pip install --no-cache-dir -r requirements.txt -r requirements-sql.txt
 COPY backend backend

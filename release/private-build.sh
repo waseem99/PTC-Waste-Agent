@@ -42,7 +42,7 @@ fn_image="waste-private-functions:rc-${commit:0:12}"
 docker build -f "$root/context/Dockerfile.api.locked" -t "$api_image" "$root/context"
 docker build -f "$root/context/Dockerfile.functions.locked" -t "$fn_image" "$root/context"
 # Run only isolated inspection: never start an Azure host or connect to external services.
-docker run --rm --network none --entrypoint python "$api_image" -c 'import os,pyodbc; assert os.getuid()==10001; assert "ODBC Driver 18 for SQL Server" in pyodbc.drivers(); assert not os.path.exists("/app/fixtures"); assert os.environ["APP_MODE"]=="disabled"'
+docker run --rm --network none --entrypoint python "$api_image" -c 'import os,pyodbc,shutil; assert os.getuid()==10001; assert all(shutil.which(tool) is None for tool in ("curl","gpg","dirmngr")); assert "ODBC Driver 18 for SQL Server" in pyodbc.drivers(); assert not os.path.exists("/app/fixtures"); assert os.environ["APP_MODE"]=="disabled"'
 docker run --rm --network none --entrypoint python "$api_image" -m pip check
 docker run --rm --network none --entrypoint python "$api_image" -m pip freeze | sort > "$root/api.lock"
 sort "$out/requirements-sql.lock" > "$root/expected.lock"
@@ -52,12 +52,13 @@ docker run --rm --network none --entrypoint python "$fn_image" -c 'import os,pyo
 docker run --rm --network none --entrypoint python "$fn_image" -m pip list --path /home/site/wwwroot/.python_packages/lib/site-packages --format freeze | tr '[:upper:]' '[:lower:]' | sort > "$root/fn.lock"
 tr '[:upper:]' '[:lower:]' < "$out/requirements-sql.lock" | sort > "$root/expected-fn.lock"
 diff -u "$root/expected-fn.lock" "$root/fn.lock"
+api_id="$(docker image inspect "$api_image" --format '{{.Id}}')"
+fn_id="$(docker image inspect "$fn_image" --format '{{.Id}}')"
+bash qa/rehearse_private_odbc.sh "$api_id" "$fn_id" > "$out/odbc-connection-smoke.json"
 docker run --rm --network none --entrypoint dpkg-query "$api_image" -W > "$out/api-os.txt"
 docker run --rm --network none --entrypoint dpkg-query "$fn_image" -W > "$out/functions-os.txt"
 docker save "$api_image" | gzip -n > "$out/api-image.tar.gz"
 docker save "$fn_image" | gzip -n > "$out/functions-image.tar.gz"
-api_id="$(docker image inspect "$api_image" --format '{{.Id}}')"
-fn_id="$(docker image inspect "$fn_image" --format '{{.Id}}')"
 git archive --format=tar HEAD | gzip -n > "$out/source.tar.gz"
 az bicep build --file infra/main.bicep --outfile "$out/arm.json"
 az bicep build --file infra/private-network.bicep --outfile "$out/network.json"
