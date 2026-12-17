@@ -181,3 +181,31 @@ def test_empty_native_schema_downgrades_and_reupgrades(db):
     assert scalar(db,"SELECT version_num FROM alembic_version")=="0007"
     migration.upgrade(Config("alembic.ini"),"head")
     assert scalar(db,"SELECT version_num FROM alembic_version")=="0008"
+
+
+def test_native_equipment_blocks_legacy_case_admin_and_guidance(db,staged,identity):  # noqa: F811
+    """Prior synthetic cases and configuration must not become native evidence."""
+    from backend.intelligence.cases import manual_case
+    verifier,token=identity
+    principal=verifier.authenticate(token())
+    case_id=manual_case(db[0],principal,EQ,"prior-native-case","Invented prior case")
+    run(db,staged)
+    with TestClient(create_app(db[1],"no-ui",verifier=verifier)) as c:
+        root="/api/v1/verified"
+        h={"Authorization":token()}
+        for route,params in [
+            ("/cases",{"equipment_id":EQ}),
+            ("/copilot/cases",{"equipment_id":EQ}),
+            (f"/cases/{case_id}",None),
+            (f"/cases/{case_id}/agent",None),
+            (f"/copilot/cases/{case_id}/guidance",None),
+            ("/admin/configuration",{"equipment_id":EQ}),
+            ("/library/imports",{"equipment_id":EQ}),
+        ]:
+            r=c.get(root+route,params=params,headers=h)
+            assert r.status_code==422 and r.json()["detail"]["code"]=="native_evidence_required",route
+        r=c.post(root+f"/cases/{case_id}/commands",headers=h,json={"expected_version":1,"command_key":"mutate-old-case","operation":"assign"})
+        assert r.status_code==422 and r.json()["detail"]["code"]=="native_evidence_required"
+        r=c.post(root+"/admin/drafts",headers=h,json={"equipment_id":EQ,"kind":"target","payload":{}})
+        assert r.status_code==422 and r.json()["detail"]["code"]=="native_evidence_required"
+        assert scalar(db,"SELECT COUNT(*) FROM cases")==1

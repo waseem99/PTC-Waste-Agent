@@ -21,7 +21,7 @@ python -m venv "$root/audit"
 "$root/audit/bin/pip" install pip-audit==2.9.0
 "$root/audit/bin/pip-audit" -r "$out/requirements-sql.lock" --no-deps --disable-pip --format json --output "$out/python-audit.json"
 node=node:22-bookworm-slim
-api=python:3.12-slim-bookworm
+api=python:3.12-slim-trixie
 fn=mcr.microsoft.com/azure-functions/python:4-python3.12
 for image in "$node" "$api" "$fn"; do docker pull "$image"; done
 node_base="$(docker image inspect "$node" --format '{{index .RepoDigests 0}}')"
@@ -29,7 +29,7 @@ api_base="$(docker image inspect "$api" --format '{{index .RepoDigests 0}}')"
 fn_base="$(docker image inspect "$fn" --format '{{index .RepoDigests 0}}')"
 printf '%s\n%s\n%s\n' "$node_base" "$api_base" "$fn_base" > "$out/base-images.txt"
 sed -e "s|FROM node:22-bookworm-slim|FROM $node_base|" \
-    -e "s|FROM python:3.12-slim-bookworm|FROM $api_base|" \
+    -e "s|FROM python:3.12-slim-trixie|FROM $api_base|" \
     -e 's|COPY frontend/package.json ./|COPY frontend/package.json frontend/package-lock.json ./|' \
     -e 's|npm install --no-audit --no-fund|npm ci --no-audit --no-fund|' \
     -e 's|COPY requirements.txt requirements-sql.txt ./|COPY requirements-sql.lock ./|' \
