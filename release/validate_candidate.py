@@ -55,6 +55,14 @@ def validate(synthetic, private, commit):
             raise ValueError("Private image check missing")
     if smoke.get("live_host_validated") is not False or smoke.get("production_authorized") is not False:
         raise ValueError("Unexpected live claim")
+    odbc = read(private, "odbc-connection-smoke.json")
+    expected = {"mode": "isolated_disposable_sql_server",
+                "api_image_id": p["images"]["api"], "functions_image_id": p["images"]["functions"],
+                "api_connection_passed": True, "functions_connection_passed": True,
+                "azure_validated": False, "production_authorized": False}
+    if set(odbc) != set(expected) or any(
+            type(odbc[key]) is not type(value) or odbc[key] != value for key, value in expected.items()):
+        raise ValueError("ODBC connection evidence mismatch")
     return {"commit": commit, "status": "verified_engineering_bundles",
             "manifest_sha256": {name: hashlib.sha256((root / "manifest.json").read_bytes()).hexdigest()
                                 for name, root in (("synthetic", synthetic), ("private", private))},

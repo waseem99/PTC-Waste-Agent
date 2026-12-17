@@ -18,8 +18,9 @@ jobs:
       - name: Validate shell script syntax before packaging
         run: |
           sh -n infra/install-odbc.sh
+          sh -n infra/prepare-odbc-key.sh
           sh -n infra/security-refresh.sh
-          bash -n release/build.sh release/private-build.sh qa/rehearse_functions.sh
+          bash -n release/build.sh release/private-build.sh qa/rehearse_functions.sh qa/rehearse_private_odbc.sh
       - run: pip install -r requirements-dev.txt
       - run: ruff check backend functions tests release
       - run: mypy --ignore-missing-imports backend/db.py backend/main.py
