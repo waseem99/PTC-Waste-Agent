@@ -70,11 +70,17 @@ def router(engine,verifier,*,private_dev=False):
         raise HTTPException(403 if code=="forbidden" else 404 if code in {"unknown_case","unknown_equipment","unknown_import"} else 409 if code in {"version_conflict","idempotency_conflict","invalid_transition"} else 422,detail={"code":code}) from None
     def scoped(p,equipment):
         authorize(p,equipment,{"manager","operator","reviewer"})
+    def legacy_scope(p,equipment):
+        scoped(p,equipment)
+        if native.bounds(engine,{equipment}):
+            raise RuleError("native_evidence_required")
+    def legacy_case(p,case_id):
+        row=read_case(engine,p,case_id)
+        legacy_scope(p,row["equipment_id"])
+        return row
     def call(p,equipment,name,*args):
         try:
-            scoped(p,equipment)
-            if name in {"kpis","trends","pareto","quality","advanced","evaluations","data_status","outcomes"} and native.bounds(engine,{equipment}):
-                raise RuleError("native_evidence_required")
+            legacy_scope(p,equipment)
             return reads[name](equipment,*args)
         except RuleError as exc:
             fail(exc)
@@ -134,7 +140,7 @@ def router(engine,verifier,*,private_dev=False):
     @api.get("/cases/{case_id}",response_model=Detail,operation_id="ReadInvestigation")
     def case(case_id:str,p=Depends(identity)):
         try:
-            read_case(engine,p,case_id)
+            legacy_case(p,case_id)
             return reads["detail"](case_id)
         except RuleError as exc:
             fail(exc)
@@ -150,7 +156,7 @@ def router(engine,verifier,*,private_dev=False):
     @api.post("/cases/{case_id}/commands",operation_id="ApplyHumanCaseCommand")
     def mutate(case_id:str,body:VerifiedCommand,p=Depends(identity)):
         try:
-            row=read_case(engine,p,case_id)
+            row=legacy_case(p,case_id)
             owner=verifier.owner(body.owner_oid,row["equipment_id"]) if body.owner_oid else None
             return command(engine,p,case_id,owner=owner,**body.model_dump(exclude={"owner_oid"}))
         except IdentityError:
@@ -160,12 +166,14 @@ def router(engine,verifier,*,private_dev=False):
     @api.get("/cases/{case_id}/agent",response_model=AgentView,operation_id="ReadDashboardAgentContext")
     def agent(case_id:str,p=Depends(identity)):
         try:
+            legacy_case(p,case_id)
             return read_agent(engine,p,case_id)
         except RuleError as exc:
             fail(exc)
     @api.post("/cases/{case_id}/agent/commands",response_model=AgentView,operation_id="AdvanceDashboardGuidance")
     def agent_command(case_id:str,body:AgentTool,p=Depends(identity)):
         try:
+            legacy_case(p,case_id)
             return advance_agent(engine,p,case_id,**body.model_dump())
         except RuleError as exc:
             fail(exc)
@@ -176,30 +184,35 @@ def router(engine,verifier,*,private_dev=False):
     @api.get("/copilot/cases/{case_id}/guidance",response_model=copilot.Guidance,operation_id="ReadAgentContext")
     def copilot_guidance(case_id:str,p=Depends(identity)):
         try:
+            legacy_case(p,case_id)
             return copilot.guidance(engine,p,case_id)
         except RuleError as exc:
             fail(exc)
     @api.post("/copilot/cases/{case_id}/guidance",response_model=copilot.Guidance,operation_id="AdvanceApprovedGuidance")
     def copilot_advance(case_id:str,body:copilot.CopilotCommand,p=Depends(identity)):
         try:
+            legacy_case(p,case_id)
             return copilot.execute(engine,p,case_id,body)
         except RuleError as exc:
             fail(exc)
     @api.get("/admin/configuration")
     def configuration(equipment_id:str,p=Depends(identity)):
         try:
+            legacy_scope(p,equipment_id)
             return {k:[serialize(x) for x in rows] for k,rows in admin.listing(engine,p,equipment_id).items()}
         except RuleError as exc:
             fail(exc)
     @api.post("/admin/drafts")
     def draft(body:DraftTool,p=Depends(identity)):
         try:
+            legacy_scope(p,body.equipment_id)
             return {"id":admin.draft(engine,p,body.equipment_id,body.kind,body.payload)}
         except RuleError as exc:
             fail(exc)
     @api.post("/admin/drafts/{config_id}/publish")
     def publish(config_id:str,body:PublishTool,p=Depends(identity)):
         try:
+            legacy_scope(p,body.equipment_id)
             # A legacy synthetic procedure draft must not bypass independent review.
             rows=admin.listing(engine,p,body.equipment_id)["versions"]
             if any(x["id"]==config_id and x["kind"]=="procedure" for x in rows):
@@ -210,18 +223,21 @@ def router(engine,verifier,*,private_dev=False):
     @api.get("/library/imports")
     def library(equipment_id:str,p=Depends(identity)):
         try:
+            legacy_scope(p,equipment_id)
             return [serialize(x) for x in imports.listing(engine,p,equipment_id)]
         except RuleError as exc:
             fail(exc)
     @api.post("/library/imports")
     def submit(body:LibraryTool,p=Depends(identity)):
         try:
+            legacy_scope(p,body.equipment_id)
             return serialize(imports.submit(engine,p,body.equipment_id,body.manifest))
         except RuleError as exc:
             fail(exc)
     @api.post("/library/imports/{import_id}/commands")
     def review(import_id:str,body:LibraryTransition,p=Depends(identity)):
         try:
+            legacy_scope(p,body.equipment_id)
             return serialize(imports.transition(engine,p,body.equipment_id,import_id,body.operation,body.expected_hash,body.note))
         except RuleError as exc:
             fail(exc)
