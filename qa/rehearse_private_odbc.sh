@@ -32,6 +32,7 @@ for _ in $(seq 1 60); do
 done
 test "$ready" = true
 for image in "$api" "$fn"; do
+  echo "Testing ODBC SQL connectivity for exact image $image" >&2
   # Disabled production app settings are left unchanged. Only ephemeral driver
   # connection and a constant read query; self-signed local test certificate.
   ODBC_TEST_PASSWORD="$password" docker run --rm -i --network "$network" --entrypoint python \
@@ -47,5 +48,6 @@ try:
 finally:
     conn.close()
 PY
+  echo "ODBC SQL connectivity passed for exact image $image" >&2
 done
 printf '{"mode":"isolated_disposable_sql_server","api_image_id":"%s","functions_image_id":"%s","api_connection_passed":true,"functions_connection_passed":true,"azure_validated":false,"production_authorized":false}\n' "$api" "$fn"
