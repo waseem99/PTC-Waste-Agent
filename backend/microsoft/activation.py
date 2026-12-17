@@ -46,7 +46,7 @@ def engine(role=None,factory=create_engine):
         with result.connect() as conn:
             info=conn.execute(text("SELECT CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS nvarchar(128)) AS collation, CAST(SERVERPROPERTY('EngineEdition') AS int) AS edition")).mappings().one()
             versions=conn.execute(text("SELECT version_num FROM dbo.alembic_version")).scalars().all()
-            if info["edition"]!=5 or info["collation"]!="Latin1_General_100_BIN2_UTF8" or versions!=["0007"]:
+            if info["edition"]!=5 or info["collation"]!="Latin1_General_100_BIN2_UTF8" or versions!=["0008"]:
                 raise RuntimeError("Private development database requires reviewed schema")
         result._waste_private_role=selected
         return result

@@ -1,8 +1,8 @@
 {
   "swagger": "2.0",
   "info": {
-    "title": "Waste Intelligence — Synthetic Verified Tools",
-    "version": "1.0",
+    "title": "Waste Intelligence \u2014 Verified Review Tools",
+    "version": "1.1",
     "description": "Review-only connector definition. User-delegated access only. Not deployed."
   },
   "host": "api.example.invalid",
@@ -439,6 +439,284 @@
           },
           "422": {
             "description": "Invalid command or state"
+          }
+        }
+      }
+    },
+    "/copilot/native-evidence": {
+      "get": {
+        "operationId": "ReadNativeWasteEvidence",
+        "summary": "Read scoped native production-day waste and machine evidence",
+        "description": "Read-only, maximum 31-day interval. Use this action for native evidence. Percentages are decimal strings or null. Partial tag counts are not whole-machine waste. No free-text labels, recommendations, quality events or inferred MTBF. Never use legacy synthetic evidence for native equipment.",
+        "parameters": [
+          {
+            "name": "equipment_id",
+            "in": "query",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "format": "date-time"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Native review evidence, source IDs and explicit unavailable fields",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "definition": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "equipment_id": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "start": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "end": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "range_totals_reason": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "forecast_status": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "target_status": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "quality_events": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "recommendations": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "waste_window_complete": {
+                  "type": "boolean"
+                },
+                "machine_window_complete": {
+                  "type": "boolean"
+                },
+                "range_totals": {
+                  "type": "object",
+                  "x-nullable": true,
+                  "properties": {
+                    "good_production": {
+                      "type": "integer",
+                      "format": "int64",
+                      "x-nullable": true
+                    },
+                    "whole_waste": {
+                      "type": "integer",
+                      "format": "int64",
+                      "x-nullable": true
+                    },
+                    "partial_waste": {
+                      "type": "integer",
+                      "format": "int64",
+                      "x-nullable": true
+                    },
+                    "unit": {
+                      "type": "string",
+                      "x-nullable": true
+                    },
+                    "whole_rate": {
+                      "type": "string",
+                      "x-nullable": true
+                    },
+                    "partial_rate": {
+                      "type": "string",
+                      "x-nullable": true
+                    }
+                  }
+                },
+                "days": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "production_day": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "start": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "end": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "waste": {
+                        "type": "object",
+                        "x-nullable": true,
+                        "properties": {
+                          "good_production": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "whole_waste": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "partial_waste": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "whole_denominator": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "partial_denominator": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "whole_rate": {
+                            "type": "string",
+                            "x-nullable": true
+                          },
+                          "partial_rate": {
+                            "type": "string",
+                            "x-nullable": true
+                          },
+                          "unit": {
+                            "type": "string",
+                            "x-nullable": true
+                          },
+                          "report_id": {
+                            "type": "string",
+                            "x-nullable": true
+                          },
+                          "source_id": {
+                            "type": "string",
+                            "x-nullable": true
+                          },
+                          "partial_exceeds_whole": {
+                            "type": "boolean"
+                          },
+                          "pareto": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "tag_id": {
+                                  "type": "string"
+                                },
+                                "quantity": {
+                                  "type": "integer",
+                                  "format": "int64",
+                                  "x-nullable": true
+                                },
+                                "share_percent": {
+                                  "type": "string",
+                                  "x-nullable": true
+                                },
+                                "cumulative_percent": {
+                                  "type": "string",
+                                  "x-nullable": true
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "machine": {
+                        "type": "object",
+                        "x-nullable": true,
+                        "properties": {
+                          "interval_count": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "covered_seconds": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "running_seconds": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "planned_stop_seconds": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "unplanned_stop_seconds": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "process_failure_flagged_intervals": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "coverage_complete": {
+                            "type": "boolean"
+                          },
+                          "mtbf_hours": {
+                            "type": "string",
+                            "x-nullable": true
+                          },
+                          "mtbf_reason": {
+                            "type": "string",
+                            "x-nullable": true
+                          },
+                          "source_ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Equipment scope denied"
+          },
+          "422": {
+            "description": "Invalid range or evidence validation failure"
           }
         }
       }

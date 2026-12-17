@@ -30,7 +30,7 @@ def fixture(tmp_path, *, bad_audit=False, wrong_source=False):
         put(root, "python-audit.json", {"dependencies": [{"name": "fixture", "vulns": []}]})
         put(root, "node-audit.json", {"metadata": {"vulnerabilities": {
             "high": int(bad_audit and root == p), "critical": 0}}})
-    before, after = {"schema": "0006"}, {"schema": "0007"}
+    before, after = {"schema": "0006"}, {"schema": "0008"}
     put(s, "rollback.json", {"status": "passed", "mode": "synthetic_local_sqlite",
         "before": before, "upgraded": after, "restored": before, "reupgraded": after,
         "production_restore_validated": False})
@@ -41,7 +41,7 @@ def fixture(tmp_path, *, bad_audit=False, wrong_source=False):
         put(p, "source.tar.gz", "other source")
     files = {x.relative_to(s).as_posix(): hashlib.sha256(x.read_bytes()).hexdigest()
              for x in s.rglob("*") if x.is_file()}
-    put(s, "manifest.json", {"commit": SHA, "schema": "0007", "image_id": IMAGE,
+    put(s, "manifest.json", {"commit": SHA, "schema": "0008", "image_id": IMAGE,
                              "mode": "synthetic_only", "production_authorized": False, "files": files})
     build(p, SHA, IMAGE, IMAGE)
     return s, p

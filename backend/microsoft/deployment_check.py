@@ -11,8 +11,9 @@ from backend.microsoft.activation import identity_matches
 from backend.microsoft.orchestrator import private_manifests,readers,silence_transport_logs
 
 INGEST_WRITE={"ingestion_runs","source_versions","source_heads","ingestion_attempts","ingestion_diagnostics",
-              "quality_observations","waste_reports","waste_tags","waste_tag_channels","machine_intervals","connector_state","connector_runs"}
-INGEST_UPDATE={"ingestion_runs","source_heads","connector_state","connector_runs"}
+              "quality_observations","waste_reports","waste_tags","waste_tag_channels","machine_intervals","connector_state","connector_runs",
+              "native_source_versions","native_source_heads","native_waste_reports","native_waste_tags","native_machine_intervals","native_defect_catalogue"}
+INGEST_UPDATE={"ingestion_runs","source_heads","connector_state","connector_runs","native_source_heads"}
 INGEST_READ=INGEST_WRITE|{"equipment","defects","configuration_versions","alembic_version"}
 ALL=INGEST_READ|{"source_mappings","schedules","target_versions","metric_snapshots","procedure_versions","procedure_steps","cases",
                 "case_evidence","case_responses","corrective_actions","case_reviews","audit_events","target_evaluations","case_context",
@@ -56,7 +57,7 @@ def preflight():
 
 READ_ONLY_PATHS={"/api/v1/"+p for p in ("auth/config","health")}|{"/api/v1/verified/"+p for p in (
     "me","workspace","equipment","kpis","trends","pareto","data-status","quality","analytics","analytics/action-outcomes",
-    "cases","evaluations","cases/{case_id}","copilot/cases","admin/configuration","library/imports")}
+    "cases","evaluations","cases/{case_id}","copilot/cases","admin/configuration","library/imports","native/evidence","copilot/native-evidence")}
 
 def smoke(client,token,allowed,denied):
     if not isinstance(token,str) or not 1<=len(token)<=16000 or any(c.isspace() for c in token) or not allowed or not denied or allowed==denied:
@@ -68,6 +69,9 @@ def smoke(client,token,allowed,denied):
     me=get("/api/v1/verified/me",auth=True)
     deny=get("/api/v1/verified/cases",auth=True,params={"equipment_id":denied})
     allow=get("/api/v1/verified/cases",auth=True,params={"equipment_id":allowed})
+    native_params={"equipment_id":allowed,"start":"2020-01-01T00:00:00Z","end":"2020-01-02T00:00:00Z"}
+    native_allow=get("/api/v1/verified/copilot/native-evidence",auth=True,params=native_params)
+    native_deny=get("/api/v1/verified/copilot/native-evidence",auth=True,params=dict(native_params,equipment_id=denied))
     anon=get("/api/v1/verified/me")
     demo=get("/api/v1/demo-summary")
     schema=get("/openapi.json")
@@ -78,6 +82,7 @@ def smoke(client,token,allowed,denied):
     checks={"private_health":health.status_code==200 and health.json().get("mode")=="private-dev",
             "verified_read_only":ws.get("mode")=="private-dev" and ws.get("write_enabled") is False and ws.get("authenticated") is True,
             "equipment_scope":allow.status_code==200 and deny.status_code==403 and allowed in ident.get("equipment_ids",[]) and denied not in ident.get("equipment_ids",[]),
+            "native_equipment_scope":native_allow.status_code==200 and native_deny.status_code==403,
             "anonymous_denied":anon.status_code==401,"demo_denied":demo.status_code==404,
             "read_only_contract":set(paths)==READ_ONLY_PATHS and all(set(v)=={"get"} for v in paths.values())}
     return {"status":"passed" if all(checks.values()) else "blocked","checks":checks,"production_authorized":False}

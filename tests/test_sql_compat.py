@@ -75,3 +75,39 @@ def test_sql_server_migration_and_domain_workflow():
             assert conn.execute(text("SELECT COUNT(*) FROM action_verifications")).scalar_one()==1
     finally:
         engine.dispose()
+
+
+@pytest.mark.skipif(os.getenv("SQL_COMPAT_TEST")!="1",reason="Disposable SQL Server test only")
+def test_sql_server_native_evidence_bridge():
+    """Exercise 0008 types, revision insert/replay and scoped reads on disposable SQL Server."""
+    import test_native_review as fixture_module
+    from backend.ingestion.native_operational import import_review,hash_file
+    from backend.intelligence.native_operational import evidence
+    url=os.environ["DATABASE_URL"]
+    parsed=make_url(url)
+    assert parsed.host in {"127.0.0.1","localhost"} and parsed.database=="waste_compat"
+    assert os.getenv("APP_MODE")=="synthetic"
+    migration.upgrade(Config("alembic.ini"),"head")
+    engine=build_engine(url)
+    sample=fixture_module.NativeReviewTest()
+    sample.setUp()
+    eq="DEMO-NATIVE-SQL"
+    try:
+        sample.run_stage()
+        with write_tx(engine) as conn:
+            t=reflected(conn,"equipment")["equipment"]
+            conn.execute(t.insert().values(id=eq,code=eq,name="Invented native SQL fixture"))
+        first=import_review(engine,sample.db,hash_file(sample.db),{"DEMO-01":eq})
+        assert first["run"]=={"accepted":3}
+        assert first["records"]=={"native_waste_reports":1,"native_waste_tags":1,"native_machine_intervals":2,"native_defect_catalogue":2}
+        assert import_review(engine,sample.db,hash_file(sample.db),{"DEMO-01":eq})["run"]=={"replayed":3}
+        p=Principal("sql-review","reviewer",frozenset({eq}))
+        a=datetime(2025,1,1,7,tzinfo=timezone.utc)
+        result=evidence(engine,p,eq,a,a+timedelta(days=1),model=True)
+        assert result["days"][0]["waste"]["whole_rate"]=="4.761905"
+        assert result["days"][0]["waste"]["partial_rate"]=="7.407407"
+        assert result["days"][0]["machine"]["running_seconds"]==32400
+        assert result["days"][0]["machine"]["mtbf_hours"] is None
+    finally:
+        sample.tearDown()
+        engine.dispose()

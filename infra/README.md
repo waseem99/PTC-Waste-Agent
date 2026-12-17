@@ -13,3 +13,6 @@ Functions bundle: sh infra/package-functions.sh /tmp/waste-function. The root Py
 4. Grant Graph application identity selected site read-only access; allow exact approved SharePoint download host(s). Approve manifest, source format and cadence. No Graph write permission.
 5. Implement and validate Azure SQL transaction, migration, concurrency and backup/restore behavior; do not disable SQLite guard.
 6. Validate private connectivity, application identity, role grants, telemetry and recovery. Set alerts with approved recipients and action groups; no live alerts configured here.
+
+## Native operational schema
+The current reviewed migration head is 0008. Use the schema-specific generated DDL, not the initial script on an existing database. Native evidence requires separate least-privilege grants (API SELECT; ingestion SELECT/INSERT and UPDATE only on native_source_heads), verified by the private deployment checker. Migration/restore is a DBA responsibility. See [native operational integration](../docs/integration/native-operational.md).

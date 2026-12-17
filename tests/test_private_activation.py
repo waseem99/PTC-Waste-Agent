@@ -58,7 +58,7 @@ def fake_engine():
     obj=MagicMock()
     conn=obj.connect.return_value.__enter__.return_value
     conn.execute.return_value.mappings.return_value.one.return_value={"edition":5,"collation":"Latin1_General_100_BIN2_UTF8"}
-    conn.execute.return_value.scalars.return_value.all.return_value=["0007"]
+    conn.execute.return_value.scalars.return_value.all.return_value=["0008"]
     obj.dialect.name="mssql"
     obj.url=load()[1]
     return obj,conn
@@ -161,7 +161,7 @@ def test_private_connector_has_no_mutation_or_guidance(private):
     from backend.microsoft.preflight import connector
     data,_=private
     doc=connector(data,"copilot/connector.swagger.json",read_only=True)
-    assert set(doc["paths"])=={"/kpis","/copilot/cases"}
+    assert set(doc["paths"])=={"/kpis","/copilot/cases","/copilot/native-evidence"}
     assert all(set(ops)=={"get"} for ops in doc["paths"].values())
 
 

@@ -54,8 +54,8 @@ def sql_probe(data,engine_factory=create_engine):
                     return {"status":"blocked","reason":"unexpected_migration_heads","live_runtime_enabled":False}
                 version=versions[0]
             # No DDL or writes. Runtime is deliberately not enabled by success.
-            ready=row["edition"]==5 and row["collation"]=="Latin1_General_100_BIN2_UTF8" and version=="0007"
-            return {"status":"ready_for_review" if ready else "blocked","schema_current":version=="0007","azure_sql_database":row["edition"]==5,
+            ready=row["edition"]==5 and row["collation"]=="Latin1_General_100_BIN2_UTF8" and version=="0008"
+            return {"status":"ready_for_review" if ready else "blocked","schema_current":version=="0008","azure_sql_database":row["edition"]==5,
                 "tested_collation":row["collation"]=="Latin1_General_100_BIN2_UTF8","live_runtime_enabled":False}
     except (SQLAlchemyError,ImportError):
         return {"status":"blocked","reason":"sql_connection_or_probe_failed","live_runtime_enabled":False}
@@ -67,7 +67,7 @@ def connector(data,template,*,read_only=False):
     _,ids,host=validate(data)
     # Operate on trusted repository template; preserve only canonical tool allowlist.
     document=json.loads(Path(template).read_text())
-    if document.get("basePath")!="/api/v1/verified" or set(document.get("paths",{}))!={"/kpis","/copilot/cases","/copilot/cases/{case_id}/guidance"}:
+    if document.get("basePath")!="/api/v1/verified" or set(document.get("paths",{}))!={"/kpis","/copilot/cases","/copilot/cases/{case_id}/guidance","/copilot/native-evidence"}:
         raise ValueError("invalid_connector_template")
     if read_only:
         document["paths"].pop("/copilot/cases/{case_id}/guidance")

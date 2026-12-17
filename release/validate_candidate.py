@@ -34,7 +34,7 @@ def validate(synthetic, private, commit):
     s, p = verify_synthetic(synthetic), verify_private(private)
     if s["commit"] != commit or p["commit"] != commit:
         raise ValueError("Candidate commit mismatch")
-    if s.get("schema") != "0007" or not re.fullmatch(r"sha256:[0-9a-f]{64}", s.get("image_id", "")):
+    if s.get("schema") != "0008" or not re.fullmatch(r"sha256:[0-9a-f]{64}", s.get("image_id", "")):
         raise ValueError("Invalid synthetic schema or image")
     if s["files"]["source.tar.gz"] != p["files"]["source.tar.gz"]:
         raise ValueError("Candidate source mismatch")
@@ -44,7 +44,7 @@ def validate(synthetic, private, commit):
     if (rollback.get("status") != "passed" or rollback.get("mode") != "synthetic_local_sqlite"
             or rollback.get("production_restore_validated") is not False
             or rollback.get("before", {}).get("schema") != "0006"
-            or rollback.get("upgraded", {}).get("schema") != "0007"
+            or rollback.get("upgraded", {}).get("schema") != "0008"
             or rollback.get("restored") != rollback["before"]
             or rollback.get("reupgraded") != rollback["upgraded"]):
         raise ValueError("Rollback evidence mismatch")

@@ -126,7 +126,7 @@ def test_private_configuration_and_connector_preparation():
     assert ids["tenant"] in doc["securityDefinitions"]["entra"]["authorizationUrl"]
     assert ids["api"] in next(iter(doc["securityDefinitions"]["entra"]["scopes"]))
     assert "REPLACE-" not in json.dumps(doc)
-    assert len(doc["paths"])==3
+    assert len(doc["paths"])==4
     with pytest.raises(ValueError):
         validate(dict(data,environment="production"))
     with pytest.raises(ValueError):
@@ -138,7 +138,7 @@ def test_sql_read_only_probe_and_redaction():
     engine=MagicMock()
     conn=engine.connect.return_value.__enter__.return_value
     conn.execute.return_value.mappings.return_value.one.return_value={"collation":"Latin1_General_100_BIN2_UTF8","edition":5,"has_version":1}
-    conn.execute.return_value.scalars.return_value.all.return_value=["0007"]
+    conn.execute.return_value.scalars.return_value.all.return_value=["0008"]
     factory=MagicMock(return_value=engine)
     assert sql_probe(sample(),factory)["status"]=="ready_for_review"
     assert all(str(c.args[0]).startswith("SELECT") for c in conn.execute.call_args_list)
