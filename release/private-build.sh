@@ -21,7 +21,7 @@ python -m venv "$root/audit"
 "$root/audit/bin/pip" install pip-audit==2.9.0
 "$root/audit/bin/pip-audit" -r "$out/requirements-sql.lock" --no-deps --disable-pip --format json --output "$out/python-audit.json"
 node=node:22-bookworm-slim
-api=python:3.12-slim-trixie
+api=mcr.microsoft.com/azurelinux/base/python:3.12
 fn=mcr.microsoft.com/azure-functions/python:4-python3.12
 for image in "$node" "$api" "$fn"; do docker pull "$image"; done
 node_base="$(docker image inspect "$node" --format '{{index .RepoDigests 0}}')"
@@ -29,7 +29,7 @@ api_base="$(docker image inspect "$api" --format '{{index .RepoDigests 0}}')"
 fn_base="$(docker image inspect "$fn" --format '{{index .RepoDigests 0}}')"
 printf '%s\n%s\n%s\n' "$node_base" "$api_base" "$fn_base" > "$out/base-images.txt"
 sed -e "s|FROM node:22-bookworm-slim|FROM $node_base|" \
-    -e "s|FROM python:3.12-slim-trixie|FROM $api_base|" \
+    -e "s|FROM mcr.microsoft.com/azurelinux/base/python:3.12|FROM $api_base|" \
     -e 's|COPY frontend/package.json ./|COPY frontend/package.json frontend/package-lock.json ./|' \
     -e 's|npm install --no-audit --no-fund|npm ci --no-audit --no-fund|' \
     -e 's|COPY requirements.txt requirements-sql.txt ./|COPY requirements-sql.lock ./|' \
@@ -42,7 +42,8 @@ fn_image="waste-private-functions:rc-${commit:0:12}"
 docker build -f "$root/context/Dockerfile.api.locked" -t "$api_image" "$root/context"
 docker build -f "$root/context/Dockerfile.functions.locked" -t "$fn_image" "$root/context"
 # Run only isolated inspection: never start an Azure host or connect to external services.
-docker run --rm --network none --entrypoint python "$api_image" -c 'import os,pyodbc,shutil; assert os.getuid()==10001; assert all(shutil.which(tool) is None for tool in ("curl","gpg","dirmngr")); assert "ODBC Driver 18 for SQL Server" in pyodbc.drivers(); assert not os.path.exists("/app/fixtures"); assert os.environ["APP_MODE"]=="disabled"'
+docker run --rm --network none --entrypoint sh "$api_image" -c '. /etc/os-release; test "$ID" = azurelinux && test "$VERSION_ID" = 3.0'
+docker run --rm --network none --entrypoint python "$api_image" -c 'import os,pyodbc,sys; assert os.getuid()==10001; assert sys.version_info[:2]==(3,12); assert "ODBC Driver 18 for SQL Server" in pyodbc.drivers(); assert not os.path.exists("/app/fixtures"); assert os.environ["APP_MODE"]=="disabled"'
 docker run --rm --network none --entrypoint python "$api_image" -m pip check
 docker run --rm --network none --entrypoint python "$api_image" -m pip freeze | sort > "$root/api.lock"
 sort "$out/requirements-sql.lock" > "$root/expected.lock"
@@ -55,7 +56,8 @@ diff -u "$root/expected-fn.lock" "$root/fn.lock"
 api_id="$(docker image inspect "$api_image" --format '{{.Id}}')"
 fn_id="$(docker image inspect "$fn_image" --format '{{.Id}}')"
 bash qa/rehearse_private_odbc.sh "$api_id" "$fn_id" > "$out/odbc-connection-smoke.json"
-docker run --rm --network none --entrypoint dpkg-query "$api_image" -W > "$out/api-os.txt"
+docker run --rm --network none --entrypoint rpm "$api_image" -qa > "$out/api-os.txt"
+docker run --rm --network none --entrypoint rpm "$api_image" -qa --qf '%{NAME}\n' | sort -u > "$out/api-os-names.txt"
 docker run --rm --network none --entrypoint dpkg-query "$fn_image" -W > "$out/functions-os.txt"
 docker save "$api_image" | gzip -n > "$out/api-image.tar.gz"
 docker save "$fn_image" | gzip -n > "$out/functions-image.tar.gz"

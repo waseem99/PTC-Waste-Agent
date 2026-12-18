@@ -15,7 +15,7 @@ def verify(root):
     if any(p.is_symlink() for p in root.rglob("*")):
         raise ValueError("Unsafe release path")
     files=manifest["files"]
-    required={"application-image.tar.gz","requirements.lock","requirements-sql.lock","package-lock.json","source.tar.gz","rollback.json","arm.json","functions.zip","python-audit.json","node-audit.json"}
+    required={"application-image.tar.gz","api-os-names.txt","requirements.lock","requirements-sql.lock","package-lock.json","source.tar.gz","rollback.json","arm.json","functions.zip","python-audit.json","node-audit.json"}
     if not required<=files.keys():
         raise ValueError("Incomplete bundle")
     actual={p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file() and p.name!="manifest.json"}

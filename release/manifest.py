@@ -18,7 +18,7 @@ def main():
         if p.is_file() and p.name!="manifest.json":
             with p.open("rb") as f:
                 files[p.relative_to(root).as_posix()]=hashlib.file_digest(f,"sha256").hexdigest()
-    required={"application-image.tar.gz","requirements.lock","requirements-sql.lock","package-lock.json","source.tar.gz","rollback.json","arm.json","functions.zip"}
+    required={"application-image.tar.gz","api-os-names.txt","requirements.lock","requirements-sql.lock","package-lock.json","source.tar.gz","rollback.json","arm.json","functions.zip"}
     if not required<=files.keys():
         raise ValueError("Incomplete bundle")
     manifest={"version":"0.1.0-rc."+sha[:12],"commit":sha,"image_id":image,"schema":"0008","mode":"synthetic_only","production_authorized":False,"files":files}

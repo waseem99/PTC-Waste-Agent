@@ -11,7 +11,7 @@ SHA="1"*40
 def bundle(tmp_path):
     root=tmp_path/"bundle"
     root.mkdir()
-    names=("application-image.tar.gz","requirements.lock","requirements-sql.lock","package-lock.json","source.tar.gz","rollback.json","arm.json","functions.zip","python-audit.json","node-audit.json")
+    names=("application-image.tar.gz","api-os-names.txt","requirements.lock","requirements-sql.lock","package-lock.json","source.tar.gz","rollback.json","arm.json","functions.zip","python-audit.json","node-audit.json")
     for name in names:
         (root/name).write_text("synthetic "+name)
     files={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir()}

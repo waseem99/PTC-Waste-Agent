@@ -5,17 +5,19 @@ RUN npm install --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
-# Curl/GnuPG and their dependencies stay in this disposable key stage.
-FROM python:3.12-slim-trixie AS odbc-key
-COPY infra/prepare-odbc-key.sh /tmp/prepare-odbc-key.sh
-RUN sh /tmp/prepare-odbc-key.sh /prepared
-
-FROM python:3.12-slim-trixie
+FROM mcr.microsoft.com/azurelinux/base/python:3.12
+ENTRYPOINT []
+USER root
 WORKDIR /app
-# ODBC installation is reviewed separately from synthetic image; no deployment in CI.
-COPY infra/install-odbc.sh infra/security-refresh.sh /tmp/
-COPY --from=odbc-key /prepared /tmp/odbc-key
-RUN sh /tmp/security-refresh.sh && sh /tmp/install-odbc.sh /tmp/odbc-key && sh /tmp/security-refresh.sh && rm -rf /tmp/odbc-key /tmp/install-odbc.sh /tmp/security-refresh.sh
+# Azure Linux uses the official, signed distribution repository for ODBC 18.
+RUN . /etc/os-release && test "$ID" = azurelinux && test "$VERSION_ID" = 3.0 && \
+    tdnf upgrade -y && tdnf clean all
+RUN python3 -m venv /opt/venv && /opt/venv/bin/python -m pip --version
+ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN ACCEPT_EULA=Y tdnf install -y msodbcsql18 unixODBC && tdnf clean all && \
+    driver="$(odbcinst -q -d -n 'ODBC Driver 18 for SQL Server' | sed -n 's/^Driver=//p')" && \
+    test -f "$driver" && links="$(ldd "$driver")" && printf '%s\n' "$links" && \
+    ! printf '%s\n' "$links" | grep -q 'not found'
 COPY requirements.txt requirements-sql.txt ./
 RUN pip install --no-cache-dir -r requirements.txt -r requirements-sql.txt
 COPY backend backend

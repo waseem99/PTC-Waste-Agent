@@ -21,7 +21,7 @@ def fixture(tmp_path, *, bad_audit=False, wrong_source=False):
     s, p = tmp_path / "synthetic", tmp_path / "private"
     s.mkdir()
     p.mkdir()
-    for root, names in ((s, {"application-image.tar.gz", "requirements.lock",
+    for root, names in ((s, {"application-image.tar.gz", "api-os-names.txt", "requirements.lock",
                              "requirements-sql.lock", "package-lock.json", "source.tar.gz",
                              "rollback.json", "arm.json", "functions.zip", "python-audit.json",
                              "node-audit.json"}), (p, REQUIRED)):
@@ -96,5 +96,13 @@ def test_private_bundle_requires_exact_odbc_receipt(tmp_path):
     _, p = fixture(tmp_path)
     (p / "manifest.json").unlink()
     (p / "odbc-connection-smoke.json").unlink()
+    with pytest.raises(ValueError, match="incomplete_private_bundle"):
+        build(p, SHA, IMAGE, IMAGE)
+
+
+def test_private_bundle_requires_rpm_coverage_inventory(tmp_path):
+    _, p = fixture(tmp_path)
+    (p / "manifest.json").unlink()
+    (p / "api-os-names.txt").unlink()
     with pytest.raises(ValueError, match="incomplete_private_bundle"):
         build(p, SHA, IMAGE, IMAGE)
