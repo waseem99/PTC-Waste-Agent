@@ -4,10 +4,14 @@ COPY frontend/package.json ./
 RUN npm install --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
-FROM python:3.12-slim
+FROM mcr.microsoft.com/azurelinux/base/python:3.12
+ENTRYPOINT []
+USER root
 WORKDIR /app
-COPY infra/security-refresh.sh /tmp/security-refresh.sh
-RUN sh /tmp/security-refresh.sh && rm /tmp/security-refresh.sh
+RUN . /etc/os-release && test "$ID" = azurelinux && test "$VERSION_ID" = 3.0 && \
+    tdnf upgrade -y && tdnf clean all
+RUN python3 -m venv /opt/venv && /opt/venv/bin/python -m pip --version
+ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend backend

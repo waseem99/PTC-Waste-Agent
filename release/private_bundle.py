@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 REQUIRED={"api-image.tar.gz","functions-image.tar.gz","requirements-sql.lock","package-lock.json","base-images.txt",
-          "Dockerfile.api.locked","Dockerfile.functions.locked","api-os.txt","functions-os.txt","arm.json","network.json","monitor.json",
+          "Dockerfile.api.locked","Dockerfile.functions.locked","api-os.txt","api-os-names.txt","functions-os.txt","arm.json","network.json","monitor.json",
           "migrations/initial.sql","migrations/upgrade-0006-0008.sql","migrations/upgrade-0007-0008.sql","source.tar.gz","smoke.json","odbc-connection-smoke.json","python-audit.json","node-audit.json"}
 
 def inventory(root):

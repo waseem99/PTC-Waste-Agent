@@ -26,9 +26,9 @@ python -m venv "$root/audit"
 "$root/audit/bin/pip-audit" -r "$out/requirements-sql.lock" --no-deps --disable-pip --format json --output "$out/python-audit.json"
 # Lock input versions for repeatable package resolution. Base image digest identity recorded.
 docker pull node:22-bookworm-slim
-docker pull python:3.12-slim
+docker pull mcr.microsoft.com/azurelinux/base/python:3.12
 node_base="$(docker image inspect node:22-bookworm-slim --format '{{index .RepoDigests 0}}')"
-python_base="$(docker image inspect python:3.12-slim --format '{{index .RepoDigests 0}}')"
+python_base="$(docker image inspect mcr.microsoft.com/azurelinux/base/python:3.12 --format '{{index .RepoDigests 0}}')"
 printf '%s\n%s\n' "$node_base" "$python_base" > "$out/base-images.txt"
 # Use a separate build context; the release bundle never enters a Docker layer.
 mkdir "$root/context"
@@ -36,7 +36,7 @@ git archive HEAD | tar -x -C "$root/context"
 cp "$out/package-lock.json" "$root/context/frontend/package-lock.json"
 cp "$out/requirements.lock" "$root/context/requirements.lock"
 sed -e "s|FROM node:22-bookworm-slim|FROM $node_base|" \
-    -e "s|FROM python:3.12-slim|FROM $python_base|" \
+    -e "s|FROM mcr.microsoft.com/azurelinux/base/python:3.12|FROM $python_base|" \
     -e 's|COPY frontend/package.json ./|COPY frontend/package.json frontend/package-lock.json ./|' \
     -e 's|npm install --no-audit --no-fund|npm ci --no-audit --no-fund|' \
     -e 's|COPY requirements.txt .|COPY requirements.lock .|' \
@@ -47,6 +47,7 @@ image="waste-release:rc-${commit:0:12}"
 docker build -f "$root/context/Dockerfile.locked" -t "$image" "$root/context"
 id="$(docker image inspect "$image" --format '{{.Id}}')"
 docker run --rm --entrypoint python "$image" -m pip check
+docker run --rm --network none --entrypoint rpm "$id" -qa --qf '%{NAME}\n' | sort -u > "$out/api-os-names.txt"
 docker run --rm --entrypoint python "$image" -m pip freeze | sort > "$root/image.lock"
 sort "$out/requirements.lock" > "$root/expected.lock"
 diff -u "$root/expected.lock" "$root/image.lock"

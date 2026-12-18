@@ -321,6 +321,9 @@ jobs:
           ROLE: ${{ matrix.role }}
         run: |
           cp "$SCAN" security-evidence/findings.json
+          if test "$ROLE" = synthetic-api || test "$ROLE" = private-api; then
+            python -m qa.azurelinux_scan_coverage security-evidence/findings.json security-evidence/sbom.cdx.json reviewed-bundle/api-os-names.txt security-evidence/azurelinux-coverage.json
+          fi
           python qa/security_triage.py security-evidence/findings.json security-evidence/triage.json
           python -m release.image_security security-evidence/findings.json security-evidence/sbom.cdx.json "$(git rev-parse HEAD)" "$(cat expected-image.txt)" "$ROLE" security-evidence/gate.json
       - uses: actions/upload-artifact@v4
