@@ -1,0 +1,46 @@
+# Isolated experiment; NOT a release Dockerfile. All images pinned by CI.
+ARG NODE_BASE=node:22-bookworm-slim
+ARG PYTHON_BASE=mcr.microsoft.com/azurelinux/base/python:3.12
+FROM ${NODE_BASE} AS ui
+WORKDIR /ui
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+FROM ${PYTHON_BASE} AS app-base
+ENTRYPOINT []
+USER root
+WORKDIR /app
+# Native signed distribution repositories only. Never disable signature checks.
+RUN . /etc/os-release && test "$ID" = azurelinux && test "$VERSION_ID" = 3.0 && \
+    tdnf upgrade -y && tdnf clean all
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+COPY backend backend
+COPY alembic.ini .
+COPY --from=ui /ui/dist frontend/dist
+
+FROM app-base AS synthetic
+COPY requirements.lock /tmp/requirements.lock
+RUN python -m pip install --no-cache-dir -r /tmp/requirements.lock && python -m pip check && rm /tmp/requirements.lock
+COPY fixtures fixtures
+RUN mkdir /data && chown 10001:10001 /data && chmod -R a-w /app
+USER 10001
+ENV APP_MODE=synthetic DATABASE_URL=sqlite:////data/demo.db
+EXPOSE 8000
+CMD ["sh","-c","python -m alembic upgrade head && python -m backend.seed && exec uvicorn backend.main:app --host 0.0.0.0 --port 8000"]
+
+FROM app-base AS private-api
+# Microsoft documents native ODBC 18 installation from Azure Linux 3 repositories.
+# No externally downloaded key, no unverified RPM, no new repository.
+RUN ACCEPT_EULA=Y tdnf install -y msodbcsql18 unixODBC && tdnf clean all && \
+    driver="$(odbcinst -q -d -n 'ODBC Driver 18 for SQL Server' | sed -n 's/^Driver=//p')" && \
+    test -f "$driver" && links="$(ldd "$driver")" && printf '%s\n' "$links" && \
+    ! printf '%s\n' "$links" | grep -q 'not found'
+COPY requirements-sql.lock /tmp/requirements-sql.lock
+RUN python -m pip install --no-cache-dir -r /tmp/requirements-sql.lock && python -m pip check && rm /tmp/requirements-sql.lock && chmod -R a-w /app
+USER 10001
+ENV APP_MODE=disabled
+EXPOSE 8000
+CMD ["uvicorn","backend.main:app","--host","0.0.0.0","--port","8000","--no-access-log"]
