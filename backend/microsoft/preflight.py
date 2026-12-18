@@ -10,6 +10,7 @@ from sqlalchemy import create_engine,text
 from sqlalchemy.exc import SQLAlchemyError
 from backend.microsoft.sql import azure_sql_url
 from backend.microsoft.identity import uuid
+from backend.microsoft.copilot_bundle import project_connector
 
 def https_host(value):
     if not isinstance(value,str) or len(value)>253 or not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?",value) or "." not in value or any(not p or p.startswith("-") or p.endswith("-") for p in value.split(".")):
@@ -67,12 +68,7 @@ def connector(data,template,*,read_only=False):
     _,ids,host=validate(data)
     # Operate on trusted repository template; preserve only canonical tool allowlist.
     document=json.loads(Path(template).read_text())
-    if document.get("basePath")!="/api/v1/verified" or set(document.get("paths",{}))!={"/kpis","/copilot/cases","/copilot/cases/{case_id}/guidance","/copilot/native-evidence"}:
-        raise ValueError("invalid_connector_template")
-    if read_only:
-        document["paths"].pop("/copilot/cases/{case_id}/guidance")
-        if any(set(ops)!={"get"} for ops in document["paths"].values()):
-            raise ValueError("invalid_read_only_connector")
+    document=project_connector(document,read_only=read_only)
     doc=json.dumps(document).replace("api.example.invalid",host).replace("REPLACE-TENANT",ids["tenant"]).replace("REPLACE-API",ids["api"])
     return json.loads(doc)
 

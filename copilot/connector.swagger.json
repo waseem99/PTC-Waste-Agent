@@ -2,7 +2,7 @@
   "swagger": "2.0",
   "info": {
     "title": "Waste Intelligence \u2014 Verified Review Tools",
-    "version": "1.1",
+    "version": "1.2",
     "description": "Review-only connector definition. User-delegated access only. Not deployed."
   },
   "host": "api.example.invalid",
@@ -77,10 +77,12 @@
                 },
                 "production": {
                   "type": "integer",
+                  "format": "int64",
                   "x-nullable": true
                 },
                 "waste": {
                   "type": "integer",
+                  "format": "int64",
                   "x-nullable": true
                 },
                 "complete": {
@@ -97,6 +99,118 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "mode": {
+                  "type": "string"
+                },
+                "definition": {
+                  "type": "string"
+                },
+                "starts_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "ends_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "valid_counts": {
+                  "type": "boolean"
+                },
+                "zero_window": {
+                  "type": "boolean"
+                },
+                "tags_complete": {
+                  "type": "boolean"
+                },
+                "warnings": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "pareto": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "defect_id": {
+                        "type": "string"
+                      },
+                      "quantity": {
+                        "type": "integer",
+                        "format": "int64"
+                      },
+                      "share_of_tag_counts": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "cumulative_share": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "tagged_count_per_production_percent": {
+                        "type": "string",
+                        "x-nullable": true
+                      }
+                    }
+                  },
+                  "x-nullable": true
+                },
+                "reports": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "report_id": {
+                        "type": "string"
+                      },
+                      "source_id": {
+                        "type": "string"
+                      },
+                      "starts_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "ends_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "production": {
+                        "type": "integer",
+                        "format": "int64"
+                      },
+                      "waste": {
+                        "type": "integer",
+                        "format": "int64"
+                      },
+                      "reported_rate": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "computed_rate": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "reported_minus_computed": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "tag_total": {
+                        "type": "integer",
+                        "format": "int64",
+                        "x-nullable": true
+                      },
+                      "tag_minus_waste": {
+                        "type": "integer",
+                        "format": "int64",
+                        "x-nullable": true
+                      },
+                      "tags_available": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -108,10 +222,36 @@
             "description": "Role or equipment scope forbidden"
           },
           "409": {
-            "description": "Version or idempotency conflict"
+            "description": "Version or idempotency conflict",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "detail": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "422": {
-            "description": "Invalid command or state"
+            "description": "Invalid command or state",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "detail": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -578,18 +718,15 @@
                         "properties": {
                           "good_production": {
                             "type": "integer",
-                            "format": "int64",
-                            "x-nullable": true
+                            "format": "int64"
                           },
                           "whole_waste": {
                             "type": "integer",
-                            "format": "int64",
-                            "x-nullable": true
+                            "format": "int64"
                           },
                           "partial_waste": {
                             "type": "integer",
-                            "format": "int64",
-                            "x-nullable": true
+                            "format": "int64"
                           },
                           "whole_denominator": {
                             "type": "integer",

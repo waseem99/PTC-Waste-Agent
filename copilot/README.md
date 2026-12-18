@@ -21,3 +21,12 @@ In APP_MODE=private-dev, only the evidence and investigation queue tools are ena
 ReadNativeWasteEvidence is a verified, equipment-scoped, bounded read-only operation for native waste and machine-state evidence. It reports coverage, denominators and recorded state durations without treating flags as MTBF, catalogue entries as events or partial tags as whole rejects. The model view does not include raw tag labels or notes. Do not use the legacy metrics/action topics for native equipment. No deployed connector or agent is claimed.
 
 Before publishing, run the [P1 prompt matrix](../docs/uat/p1-validation.md) with actual authenticated users and capture answers/tool traces privately. Local API tests validate evidence, state and permitted outputs; they do not execute Copilot natural-language generation or prove its hallucination rate.
+
+## Consolidated review artifacts (P1)
+Generate a matched placeholder connector, maker topics and SHA-256 manifest:
+```sh
+python -m backend.microsoft.copilot_bundle --profile synthetic --output /tmp/copilot-synthetic-review
+python -m backend.microsoft.copilot_bundle --profile private-dev --output /tmp/copilot-private-review
+python -m pytest -q tests/test_p1_copilot_bundle.py
+```
+Use the private-dev pair together: three GET tools, no Technical Agent handoff, no guidance or mutation. Use the synthetic pair only in an approved separate synthetic sandbox. The real connector copy is prepared privately via preflight's default read-only mode; do not mix it with synthetic topics. KPI schema now includes the window, completeness and source warnings, exact tag shares and report lineage; native denominators are explicitly exposed. An error with `native_evidence_required` must switch only to native evidence with the same scope/window, not invent or fall back; other validation errors stop. Typed API contract tests emulate tool HTTP calls with locally signed synthetic JWTs, not actual natural-language generation. Real Microsoft login, action response mapping (including error handling), solution import/export and C01–C12 prompt results are acceptance gates.
