@@ -1,0 +1,119 @@
+name: Managed Functions code-only security study
+on:
+  pull_request:
+    branches: [test/p2-recovery-handover]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  managed-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Confirm prior exact-image evidence origin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json,os,subprocess
+          repo=os.environ["GITHUB_REPOSITORY"]
+          r=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/actions/runs/50241494597"]))
+          assert r["head_sha"]=="c2aaddafae72096b5d22663dfb1292e74fc52066" and r["name"]=="Foundation CI" and r["status"]=="completed"
+          jobs=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/actions/runs/50241494597/jobs?per_page=100"]))["jobs"]
+          assert any(j["name"].endswith("private-api)") and j["conclusion"]=="success" for j in jobs)
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: private-dev-deployment-review
+          run-id: 50241494597
+          github-token: ${{ github.token }}
+          path: frozen-bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-security-private-api
+          run-id: 50241494597
+          github-token: ${{ github.token }}
+          path: frozen-security
+      - name: Check exact image, manifest and scan coverage
+        run: |
+          mkdir -p managed-evidence
+          python - <<'PY'
+          import json, hashlib
+          from pathlib import Path
+          from release.private_bundle import verify
+          from release.image_security import evaluate
+          from qa.azurelinux_scan_coverage import verify_coverage
+          bundle=Path("frozen-bundle")
+          sec=Path("frozen-security")
+          commit="c2aaddafae72096b5d22663dfb1292e74fc52066"
+          image="sha256:c07b223ae011588c429e397dd8c2a49727fe324f8cc488553e62ee97cb76db99"
+          m=verify(bundle)
+          assert m["commit"]==commit and m["images"]["api"]==image
+          raw,sbom=(json.loads((sec/n).read_text()) for n in ("findings.json","sbom.cdx.json"))
+          gate=evaluate(raw,sbom,commit,image,"private-api")
+          gate["sha256"]={n:hashlib.sha256((sec/n).read_bytes()).hexdigest() for n in ("findings.json","sbom.cdx.json")}
+          assert gate==json.loads((sec/"gate.json").read_text()) and gate["policy_passed"] and not gate["unknown_severity_review_required"]
+          assert verify_coverage(raw,sbom,(bundle/"api-os-names.txt").read_text())==json.loads((sec/"azurelinux-coverage.json").read_text())
+          Path("managed-evidence/verified-fixture-image.json").write_text(json.dumps(gate,indent=2))
+          Path("expected-image.txt").write_text(image)
+          PY
+          docker load -i frozen-bundle/api-image.tar.gz
+          test "$(docker image inspect "$(cat expected-image.txt)" --format '{{.Id}}')" = "$(cat expected-image.txt)"
+      - name: Build exact locally-built immutable package
+        run: |
+          mkdir -p managed-stage/.python_packages/lib/site-packages wheelhouse
+          cp frozen-bundle/requirements-sql.lock managed-stage/requirements.txt
+          python -m pip download --only-binary=:all: --no-deps -r managed-stage/requirements.txt -d wheelhouse
+          python -m pip install --no-compile --only-binary=:all: --no-index --find-links=wheelhouse --no-deps -r managed-stage/requirements.txt --target managed-stage/.python_packages/lib/site-packages
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib,json,shutil
+          stage=Path("managed-stage")
+          shutil.copytree("backend",stage/"backend",ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
+          for p in ("functions/function_app.py","functions/host.json","alembic.ini"):
+              shutil.copy(p,stage/Path(p).name)
+          Path("managed-evidence/wheels.json").write_text(json.dumps({p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(Path("wheelhouse").glob("*.whl"))},indent=2))
+          PY
+          python -m release.managed_functions build managed-stage managed-evidence/managed-functions-review.zip "$(git rev-parse HEAD)" > managed-evidence/package.json
+      - name: Audit all exact packaged Python dependencies
+        run: |
+          python -m venv /tmp/audit-env
+          /tmp/audit-env/bin/pip install pip-audit==2.9.0
+          /tmp/audit-env/bin/pip-audit -r managed-stage/requirements.txt --no-deps --disable-pip --format json --output managed-evidence/python-audit.json
+      - name: Run disabled package and ODBC smoke on isolated fixture
+        run: |
+          bash qa/managed_functions_smoke.sh "$(cat expected-image.txt)" managed-stage > managed-evidence/package-smoke.json
+          python -m release.managed_functions verify managed-stage managed-evidence/managed-functions-review.zip "$(git rev-parse HEAD)"
+      - name: Package SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: managed-stage
+          format: cyclonedx-json
+          output-file: managed-evidence/sbom.cdx.json
+          upload-artifact: false
+      - name: Scan exact package contents (not the Azure-managed host)
+        uses: anchore/scan-action@v7
+        id: scan
+        with:
+          path: managed-stage
+          output-format: json
+          fail-build: false
+      - name: Enforce candidate package policy
+        env:
+          SCAN: ${{ steps.scan.outputs.json }}
+        run: |
+          cp "$SCAN" managed-evidence/findings.json
+          python -m release.managed_functions gate managed-stage managed-evidence/managed-functions-review.zip "$(git rev-parse HEAD)" --evidence managed-evidence > managed-evidence/gate.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: managed-functions-code-review
+          path: managed-evidence/
+          if-no-files-found: error

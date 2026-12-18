@@ -29,3 +29,5 @@
 | Report | Record actual pass/fail/not-run, screenshots from synthetic only, logs redacted, issues with owners |
 
 Arif records results and gets Qamar/Ukasha report. Separate live PTC Azure SQL, Graph, SharePoint, Entra and Copilot tests remain gated by client IT and approved data mappings. This is neither a PTC deployment nor private application integration sign-off.
+
+P0 follow-up: [Managed Functions code-only study](p0-managed-functions-study.md) provides a separately gated, disabled alternative for review. Keep the full Functions container security hold; a managed package scan does not certify the Azure platform. No sandbox approval or provisioning is implied.
