@@ -19,3 +19,5 @@ In APP_MODE=private-dev, only the evidence and investigation queue tools are ena
 
 ## Native evidence
 ReadNativeWasteEvidence is a verified, equipment-scoped, bounded read-only operation for native waste and machine-state evidence. It reports coverage, denominators and recorded state durations without treating flags as MTBF, catalogue entries as events or partial tags as whole rejects. The model view does not include raw tag labels or notes. Do not use the legacy metrics/action topics for native equipment. No deployed connector or agent is claimed.
+
+Before publishing, run the [P1 prompt matrix](../docs/uat/p1-validation.md) with actual authenticated users and capture answers/tool traces privately. Local API tests validate evidence, state and permitted outputs; they do not execute Copilot natural-language generation or prove its hallucination rate.

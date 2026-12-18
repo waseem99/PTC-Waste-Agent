@@ -91,8 +91,8 @@ def json_records(payload):
     def invalid_constant(_value):
         raise Invalid("invalid_json_number")
     try:
-        rows = json.loads(payload, object_pairs_hook=pairs, parse_constant=invalid_constant)
-    except (UnicodeError, json.JSONDecodeError, RecursionError, ValueError) as exc:
+        rows = json.loads(payload, object_pairs_hook=pairs, parse_float=Decimal, parse_constant=invalid_constant)
+    except (UnicodeError, json.JSONDecodeError, RecursionError, ValueError, InvalidOperation) as exc:
         if isinstance(exc, Invalid):
             raise
         raise Invalid("invalid_json") from None
@@ -104,6 +104,8 @@ def workbook(payload):
     try:
         with zipfile.ZipFile(BytesIO(payload)) as z:
             members = z.infolist()
+            if len({x.filename for x in members}) != len(members):
+                raise Invalid("duplicate_workbook_member")
             if len(members) > 256 or sum(x.file_size for x in members) > MAX_EXPANDED:
                 raise Invalid("workbook_expansion_limit")
             if any("vbaproject" in x.filename.lower() for x in members):

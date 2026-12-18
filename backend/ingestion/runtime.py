@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from backend.ingestion.adapters import Diagnostic, Invalid, label, parse, MAX_COUNT
 
 LOG = logging.getLogger(__name__)
-PARSER_VERSION = "synthetic-2"
+PARSER_VERSION = "synthetic-3"
 FACTS = {"quality": "quality_observations", "waste": "waste_reports", "states": "machine_intervals"}
 
 def uid():
@@ -39,6 +39,15 @@ def active_facts(t, kind):
 
 def active_count(conn, kind):
     return conn.execute(select(func.count()).select_from(active_facts(tables(conn), kind).subquery())).scalar_one()
+
+def source_is_rejected(conn, source_id, *, tables=None):
+    t = tables if tables is not None else reflected(conn,"source_versions","ingestion_attempts","ingestion_runs")
+    v,a,r = t["source_versions"],t["ingestion_attempts"],t["ingestion_runs"]
+    source = conn.execute(select(v).where(v.c.id == source_id)).mappings().one()
+    latest = conn.execute(select(r.c.status).join(a,a.c.run_id == r.c.id).where(
+        r.c.source_kind == source["source_kind"],a.c.external_key == source["external_key"],
+        r.c.status.in_(["accepted","rejected"])).order_by(r.c.started_at.desc(),r.c.id.desc()).limit(1)).scalar()
+    return latest == "rejected"
 
 def head_for(conn, t, kind, key):
     h, v = t["source_heads"], t["source_versions"]

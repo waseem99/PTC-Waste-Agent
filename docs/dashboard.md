@@ -6,3 +6,5 @@ Run Docker Compose locally (loopback binding) or migrate/seed, then DEMO_WRITE_E
 Historical demo scan creates an invented 3% overall threshold if absent, evaluates active report windows using their last end time and a 24-hour max age. This is an explicit demo trigger, not a live scheduler. Case actions use service validation, optimistic concurrency and idempotency. Reviewer must be independent; evidence reference is a synthetic attestation only. Simulated guide is static, not Copilot (WA-024/025). UI allows refresh, manual creation, case resume, status filtering, and report lineage.
 
 Browser tests run against the container, with desktop and mobile screenshots uploaded as CI artifacts. No production deployment.
+
+P1: if a newer import was rejected, the last accepted counts/raw reported values and source IDs are retained for audit, but aggregate waste rate, Pareto and computed rates from the rejected logical source are unavailable (`null`) with warning `latest_source_rejected`. A newly accepted revision restores calculation. Do not derive a replacement current KPI from retained counts.
