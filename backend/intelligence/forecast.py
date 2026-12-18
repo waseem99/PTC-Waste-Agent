@@ -1,5 +1,6 @@
 """Directional synthetic daily forecast, with strictly time-ordered backtests."""
 from datetime import timedelta
+from decimal import Decimal
 from math import ceil, isfinite
 from statistics import mean
 
@@ -30,10 +31,14 @@ def forecast(points,horizon,reduction):
         raise ValueError("invalid forecast parameters")
     # Only a contiguous suffix of full UTC days with valid, active evidence.
     days=[]
-    for row in sorted(points,key=lambda x:x["starts_at"]):
+    ordered=sorted(points,key=lambda x:x["starts_at"])
+    # Ambiguous duplicate or overlapping observations cannot form a valid training series.
+    if any(left["ends_at"]>right["starts_at"] for left,right in zip(ordered,ordered[1:])):
+        ordered=[]
+    for row in ordered:
         a,b=row["starts_at"],row["ends_at"]
         value=row["rate"]
-        if b-a!=timedelta(days=1) or a.hour or a.minute or a.second or a.microsecond or value is None:
+        if b-a!=timedelta(days=1) or a.hour or a.minute or a.second or a.microsecond or isinstance(value,bool) or not isinstance(value,(int,float,Decimal)) or not isfinite(value) or not 0<=value<=100:
             days=[]
             continue
         if days and a!=days[-1]["ends_at"]:

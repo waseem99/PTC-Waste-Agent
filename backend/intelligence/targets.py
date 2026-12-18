@@ -5,6 +5,7 @@ from sqlalchemy import select, or_
 from backend.intelligence.common import (reflected, write_tx, utc, window, rounded, pct, uid, digest,
     encoded, RuleError, DEFINITION)
 from backend.intelligence.kpis import summarize
+from backend.ingestion.runtime import source_is_rejected
 from backend.intelligence.cases import authorize, audit, case_tables, create_case, by_key
 
 METRICS = {"waste_percent","defect_tag_percent"}
@@ -59,14 +60,6 @@ def publish_target_in_tx(conn, principal, equipment_id, metric, threshold, effec
         effective_from=start,effective_to=end,predecessor=None if last is None else last["id"]))
     return target_id
 
-def source_is_rejected(conn, source_id, *, tables=None):
-    t = tables if tables is not None else reflected(conn,"source_versions","ingestion_attempts","ingestion_runs")
-    v,a,r = t["source_versions"],t["ingestion_attempts"],t["ingestion_runs"]
-    source = conn.execute(select(v).where(v.c.id == source_id)).mappings().one()
-    latest = conn.execute(select(r.c.status).join(a,a.c.run_id == r.c.id).where(
-        r.c.source_kind == source["source_kind"],a.c.external_key == source["external_key"],
-        r.c.status.in_(["accepted","rejected"])).order_by(r.c.started_at.desc(),r.c.id.desc()).limit(1)).scalar()
-    return latest == "rejected"
 
 def decision(summary,target,start,end,clock,max_age,conn):
     raw = summary["raw_reports"]

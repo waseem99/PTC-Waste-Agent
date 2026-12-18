@@ -10,7 +10,7 @@
         "ListInvestigations"
       ],
       "handoff": "Pass only selected case_id to Technical Agent; never infer a defect or metric.",
-      "state": "For native equipment use ReadNativeWasteEvidence only. Present source-backed daily whole-waste and partial-rejection rates separately, include reporting window and source references. Null is unavailable, not zero. Explain incomplete coverage, unconfirmed units and flagged intervals; never infer an MTBF event, quality inspection, root cause, target breach, forecast or corrective action. If legacy read returns native_evidence_required, use native evidence; do not fall back to synthetic data. No investigation mutations from native evidence."
+      "state": "For native equipment use ReadNativeWasteEvidence only. Present source-backed daily whole-waste and partial-rejection rates separately, include reporting window and source references. Null is unavailable, not zero. Explain incomplete coverage, unconfirmed units and flagged intervals; never infer an MTBF event, quality inspection, root cause, target breach, forecast or corrective action. If legacy read returns native_evidence_required, use native evidence; do not fall back to synthetic data. No investigation mutations from native evidence. For legacy evidence, latest_source_rejected means retained last-accepted counts and reported rates are historical only; do not present them as current or calculate a replacement KPI/Pareto from them. When rate is null, state unavailable; ask for corrected data or human review."
     },
     {
       "name": "Technical Agent",

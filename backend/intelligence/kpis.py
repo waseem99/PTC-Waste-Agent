@@ -2,7 +2,7 @@
 from collections import defaultdict
 from decimal import Decimal
 from sqlalchemy import select
-from backend.ingestion.runtime import active_facts
+from backend.ingestion.runtime import active_facts, source_is_rejected
 from backend.intelligence.common import reflected, guard, window, pct, rounded, DEFINITION, RuleError, begin_read
 
 def load_reports(conn, equipment_id, start, end, *, tables=None):
@@ -26,7 +26,10 @@ def load_reports(conn, equipment_id, start, end, *, tables=None):
 def summarize(conn, equipment_id, start, end):
     if end <= start:
         raise RuleError("invalid_window")
-    reports = load_reports(conn, equipment_id, start, end)
+    t = reflected(conn, "waste_reports", "source_heads", "source_versions", "waste_tags", "ingestion_attempts", "ingestion_runs")
+    reports = load_reports(conn, equipment_id, start, end, tables=t)
+    source_ids = sorted({r["source_id"] for r in reports})
+    rejected = {sid for sid in source_ids if source_is_rejected(conn, sid, tables=t)}
     included = [r for r in reports if r["starts_at"] >= start and r["ends_at"] <= end]
     cursor = start
     complete = bool(included) and len(included) == len(reports)
@@ -40,6 +43,8 @@ def summarize(conn, equipment_id, start, end):
     valid_counts = bool(included) and all(r["waste"] <= r["production"] for r in included)
     zero_window = any(r["production"] == 0 for r in included)
     warnings = []
+    if rejected:
+        warnings.append("latest_source_rejected")
     if not complete:
         warnings.append("incomplete_window")
     if zero_window:
@@ -52,7 +57,7 @@ def summarize(conn, equipment_id, start, end):
     tags = defaultdict(int)
     details = []
     for r in included:
-        computed = pct(r["waste"], r["production"]) if r["waste"] <= r["production"] else None
+        computed = pct(r["waste"], r["production"]) if r["waste"] <= r["production"] and r["source_id"] not in rejected else None
         reported = r["reported_rate"]
         tag_total = sum(r["tags"].values()) if r["tags_available"] else None
         difference = None if computed is None or reported is None else rounded(reported - computed)
@@ -68,9 +73,9 @@ def summarize(conn, equipment_id, start, end):
             reported_rate=reported, computed_rate=rounded(computed), reported_minus_computed=difference,
             tag_total=tag_total, tag_minus_waste=None if tag_total is None else tag_total-r["waste"],
             tags_available=r["tags_available"]))
-    value = pct(waste, production) if complete and valid_counts else None
+    value = pct(waste, production) if complete and valid_counts and not rejected else None
     pareto = None
-    if tags_complete:
+    if tags_complete and not rejected:
         total = sum(tags.values())
         cumulative = 0
         pareto = []
@@ -84,7 +89,7 @@ def summarize(conn, equipment_id, start, end):
         complete=complete, valid_counts=valid_counts, zero_window=zero_window,
         production=production, waste=waste, waste_percent=rounded(value),
         tags_complete=tags_complete, pareto=pareto, warnings=sorted(set(warnings)),
-        reports=details, source_ids=sorted({r["source_id"] for r in reports}),
+        reports=details, source_ids=source_ids,
         report_ids=sorted(r["id"] for r in reports), raw_reports=included)
 
 def waste_kpis(engine, equipment_id, start, end):

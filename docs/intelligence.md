@@ -19,3 +19,5 @@ python -m backend.intelligence --equipment DEMO-01 publish-target --metric waste
 python -m backend.intelligence --equipment DEMO-01 scan --as-of 2020-01-01T16:00:00Z --max-age-hours 24
 ```
 The scan generates cases automatically for breached active report windows when invoked; scheduling and production-trigger integration deferred. An explicit multi-report window can be evaluated instead. Do not mix overlapping evaluation windows for operational alerting until the window policy is agreed. No real tenant access, Azure SQL validation or production auth. Populated 0003 history requires backup/restore instead of destructive downgrade.
+
+P1 data freshness: shared KPI reads, trends and Copilot `ReadWasteEvidence` now explicitly mark `latest_source_rejected` and suppress aggregate rate/Pareto and affected computed per-report rates while preserving last accepted counts, reported rates and lineage. Coverage/validity flags are physical report characteristics, not freshness; warning takes precedence. Target evaluation retains its prior fail-closed behavior.

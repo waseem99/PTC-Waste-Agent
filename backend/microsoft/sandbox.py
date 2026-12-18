@@ -1,7 +1,7 @@
 """Explicit authenticated workspace and Copilot tool boundary, synthetic mode only."""
 from typing import Literal
 from datetime import datetime
-from fastapi import APIRouter,Header,HTTPException,Depends,Query
+from fastapi import APIRouter,Header,HTTPException,Depends,Query,Request
 from pydantic import BaseModel,Field
 from backend.microsoft.identity import IdentityError
 from backend.intelligence.cases import read_case,command,manual_case,authorize
@@ -60,7 +60,9 @@ def router(engine,verifier,*,private_dev=False):
     api=APIRouter(prefix="/api/v1/verified")
     # Reuse deterministic read handlers only. Never mount demo router here.
     reads={r.name:r.endpoint for r in dashboard_router(engine).routes if "GET" in r.methods}
-    def identity(authorization:str|None=Header(default=None)):
+    def identity(request:Request,authorization:str|None=Header(default=None)):
+        if len(request.headers.getlist("authorization"))!=1:
+            raise HTTPException(401,detail={"code":"invalid_token"})
         try:
             return verifier.authenticate(authorization)
         except IdentityError as exc:
