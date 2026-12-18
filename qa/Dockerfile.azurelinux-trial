@@ -15,7 +15,7 @@ WORKDIR /app
 # Native signed distribution repositories only. Never disable signature checks.
 RUN . /etc/os-release && test "$ID" = azurelinux && test "$VERSION_ID" = 3.0 && \
     tdnf upgrade -y && tdnf clean all
-RUN python -m venv /opt/venv
+RUN python3 -m venv /opt/venv && /opt/venv/bin/python -m pip --version
 ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 COPY backend backend
 COPY alembic.ini .
