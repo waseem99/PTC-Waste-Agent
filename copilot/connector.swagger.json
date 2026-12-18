@@ -1,0 +1,862 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "Waste Intelligence \u2014 Verified Review Tools",
+    "version": "1.2",
+    "description": "Review-only connector definition. User-delegated access only. Not deployed."
+  },
+  "host": "api.example.invalid",
+  "basePath": "/api/v1/verified",
+  "schemes": [
+    "https"
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "securityDefinitions": {
+    "entra": {
+      "type": "oauth2",
+      "flow": "accessCode",
+      "authorizationUrl": "https://login.microsoftonline.com/REPLACE-TENANT/oauth2/v2.0/authorize",
+      "tokenUrl": "https://login.microsoftonline.com/REPLACE-TENANT/oauth2/v2.0/token",
+      "scopes": {
+        "api://REPLACE-API/Waste.Access": "Delegated synthetic tool access"
+      }
+    }
+  },
+  "security": [
+    {
+      "entra": [
+        "api://REPLACE-API/Waste.Access"
+      ]
+    }
+  ],
+  "paths": {
+    "/kpis": {
+      "get": {
+        "operationId": "ReadWasteEvidence",
+        "summary": "Read scoped waste evidence",
+        "parameters": [
+          {
+            "name": "equipment_id",
+            "in": "query",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "format": "date-time"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified synthetic result",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "equipment_id": {
+                  "type": "string"
+                },
+                "waste_percent": {
+                  "type": "string",
+                  "x-nullable": true,
+                  "description": "Exact decimal percentage as a string, null if unknown"
+                },
+                "production": {
+                  "type": "integer",
+                  "format": "int64",
+                  "x-nullable": true
+                },
+                "waste": {
+                  "type": "integer",
+                  "format": "int64",
+                  "x-nullable": true
+                },
+                "complete": {
+                  "type": "boolean"
+                },
+                "source_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "report_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "mode": {
+                  "type": "string"
+                },
+                "definition": {
+                  "type": "string"
+                },
+                "starts_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "ends_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "valid_counts": {
+                  "type": "boolean"
+                },
+                "zero_window": {
+                  "type": "boolean"
+                },
+                "tags_complete": {
+                  "type": "boolean"
+                },
+                "warnings": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "pareto": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "defect_id": {
+                        "type": "string"
+                      },
+                      "quantity": {
+                        "type": "integer",
+                        "format": "int64"
+                      },
+                      "share_of_tag_counts": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "cumulative_share": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "tagged_count_per_production_percent": {
+                        "type": "string",
+                        "x-nullable": true
+                      }
+                    }
+                  },
+                  "x-nullable": true
+                },
+                "reports": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "report_id": {
+                        "type": "string"
+                      },
+                      "source_id": {
+                        "type": "string"
+                      },
+                      "starts_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "ends_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "production": {
+                        "type": "integer",
+                        "format": "int64"
+                      },
+                      "waste": {
+                        "type": "integer",
+                        "format": "int64"
+                      },
+                      "reported_rate": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "computed_rate": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "reported_minus_computed": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "tag_total": {
+                        "type": "integer",
+                        "format": "int64",
+                        "x-nullable": true
+                      },
+                      "tag_minus_waste": {
+                        "type": "integer",
+                        "format": "int64",
+                        "x-nullable": true
+                      },
+                      "tags_available": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired access token"
+          },
+          "403": {
+            "description": "Role or equipment scope forbidden"
+          },
+          "409": {
+            "description": "Version or idempotency conflict",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "detail": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid command or state",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "detail": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/copilot/cases": {
+      "get": {
+        "operationId": "ListInvestigations",
+        "summary": "List scoped investigations",
+        "parameters": [
+          {
+            "name": "equipment_id",
+            "in": "query",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer",
+            "default": 25,
+            "minimum": 1,
+            "maximum": 100
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "type": "integer",
+            "minimum": 0,
+            "default": 0
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified synthetic result",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "total": {
+                  "type": "integer"
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "row_version": {
+                        "type": "integer"
+                      },
+                      "metric": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "defect_id": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "origin": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired access token"
+          },
+          "403": {
+            "description": "Role or equipment scope forbidden"
+          },
+          "409": {
+            "description": "Version or idempotency conflict"
+          },
+          "422": {
+            "description": "Invalid command or state"
+          }
+        }
+      }
+    },
+    "/copilot/cases/{case_id}/guidance": {
+      "get": {
+        "operationId": "ReadAgentContext",
+        "summary": "Read stored agent state",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified synthetic result",
+            "schema": {
+              "type": "object",
+              "required": [
+                "state",
+                "version",
+                "case_version",
+                "choices"
+              ],
+              "properties": {
+                "case_id": {
+                  "type": "string"
+                },
+                "case_version": {
+                  "type": "integer"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "procedure_id": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "choices": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "recommendation": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "synthetic"
+                  ]
+                },
+                "case_status": {
+                  "type": "string"
+                },
+                "defect_id": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "blocked_reason": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "current_prompt": {
+                  "type": "string",
+                  "x-nullable": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired access token"
+          },
+          "403": {
+            "description": "Role or equipment scope forbidden"
+          },
+          "409": {
+            "description": "Version or idempotency conflict"
+          },
+          "422": {
+            "description": "Invalid command or state"
+          }
+        }
+      },
+      "post": {
+        "operationId": "AdvanceApprovedGuidance",
+        "summary": "Advance synthetic approved guidance after explicit human confirmation",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "required": [
+                "expected_version",
+                "expected_case_version",
+                "command_key",
+                "operation",
+                "confirmed"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "expected_version": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "expected_case_version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "command_key": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "operation": {
+                  "type": "string",
+                  "enum": [
+                    "start",
+                    "choose_defect",
+                    "answer",
+                    "ask",
+                    "escalate",
+                    "resume"
+                  ]
+                },
+                "choice": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "observation": {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                "confirmed": {
+                  "type": "boolean",
+                  "description": "Explicit topic confirmation, must be true; not independent proof of human intent"
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified synthetic result",
+            "schema": {
+              "type": "object",
+              "required": [
+                "state",
+                "version",
+                "case_version",
+                "choices"
+              ],
+              "properties": {
+                "case_id": {
+                  "type": "string"
+                },
+                "case_version": {
+                  "type": "integer"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "procedure_id": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "choices": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "recommendation": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "synthetic"
+                  ]
+                },
+                "case_status": {
+                  "type": "string"
+                },
+                "defect_id": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "blocked_reason": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "current_prompt": {
+                  "type": "string",
+                  "x-nullable": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired access token"
+          },
+          "403": {
+            "description": "Role or equipment scope forbidden"
+          },
+          "409": {
+            "description": "Version or idempotency conflict"
+          },
+          "422": {
+            "description": "Invalid command or state"
+          }
+        }
+      }
+    },
+    "/copilot/native-evidence": {
+      "get": {
+        "operationId": "ReadNativeWasteEvidence",
+        "summary": "Read scoped native production-day waste and machine evidence",
+        "description": "Read-only, maximum 31-day interval. Use this action for native evidence. Percentages are decimal strings or null. Partial tag counts are not whole-machine waste. No free-text labels, recommendations, quality events or inferred MTBF. Never use legacy synthetic evidence for native equipment.",
+        "parameters": [
+          {
+            "name": "equipment_id",
+            "in": "query",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "format": "date-time"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Native review evidence, source IDs and explicit unavailable fields",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "definition": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "equipment_id": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "start": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "end": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "range_totals_reason": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "forecast_status": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "target_status": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "quality_events": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "recommendations": {
+                  "type": "string",
+                  "x-nullable": true
+                },
+                "waste_window_complete": {
+                  "type": "boolean"
+                },
+                "machine_window_complete": {
+                  "type": "boolean"
+                },
+                "range_totals": {
+                  "type": "object",
+                  "x-nullable": true,
+                  "properties": {
+                    "good_production": {
+                      "type": "integer",
+                      "format": "int64",
+                      "x-nullable": true
+                    },
+                    "whole_waste": {
+                      "type": "integer",
+                      "format": "int64",
+                      "x-nullable": true
+                    },
+                    "partial_waste": {
+                      "type": "integer",
+                      "format": "int64",
+                      "x-nullable": true
+                    },
+                    "unit": {
+                      "type": "string",
+                      "x-nullable": true
+                    },
+                    "whole_rate": {
+                      "type": "string",
+                      "x-nullable": true
+                    },
+                    "partial_rate": {
+                      "type": "string",
+                      "x-nullable": true
+                    }
+                  }
+                },
+                "days": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "production_day": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "start": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "end": {
+                        "type": "string",
+                        "x-nullable": true
+                      },
+                      "waste": {
+                        "type": "object",
+                        "x-nullable": true,
+                        "properties": {
+                          "good_production": {
+                            "type": "integer",
+                            "format": "int64"
+                          },
+                          "whole_waste": {
+                            "type": "integer",
+                            "format": "int64"
+                          },
+                          "partial_waste": {
+                            "type": "integer",
+                            "format": "int64"
+                          },
+                          "whole_denominator": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "partial_denominator": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "whole_rate": {
+                            "type": "string",
+                            "x-nullable": true
+                          },
+                          "partial_rate": {
+                            "type": "string",
+                            "x-nullable": true
+                          },
+                          "unit": {
+                            "type": "string",
+                            "x-nullable": true
+                          },
+                          "report_id": {
+                            "type": "string",
+                            "x-nullable": true
+                          },
+                          "source_id": {
+                            "type": "string",
+                            "x-nullable": true
+                          },
+                          "partial_exceeds_whole": {
+                            "type": "boolean"
+                          },
+                          "pareto": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "tag_id": {
+                                  "type": "string"
+                                },
+                                "quantity": {
+                                  "type": "integer",
+                                  "format": "int64",
+                                  "x-nullable": true
+                                },
+                                "share_percent": {
+                                  "type": "string",
+                                  "x-nullable": true
+                                },
+                                "cumulative_percent": {
+                                  "type": "string",
+                                  "x-nullable": true
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "machine": {
+                        "type": "object",
+                        "x-nullable": true,
+                        "properties": {
+                          "interval_count": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "covered_seconds": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "running_seconds": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "planned_stop_seconds": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "unplanned_stop_seconds": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "process_failure_flagged_intervals": {
+                            "type": "integer",
+                            "format": "int64",
+                            "x-nullable": true
+                          },
+                          "coverage_complete": {
+                            "type": "boolean"
+                          },
+                          "mtbf_hours": {
+                            "type": "string",
+                            "x-nullable": true
+                          },
+                          "mtbf_reason": {
+                            "type": "string",
+                            "x-nullable": true
+                          },
+                          "source_ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Equipment scope denied"
+          },
+          "422": {
+            "description": "Invalid range or evidence validation failure"
+          }
+        }
+      }
+    }
+  }
+}

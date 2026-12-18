@@ -1,0 +1,169 @@
+name: Frozen candidate operational rehearsal
+on:
+  pull_request:
+    branches: [feat/g5-ci-stabilization]
+permissions:
+  contents: read
+  actions: read
+env:
+  FROZEN_SHA: c4ee74145e2f31be36e5c6f9713fe68dec64e34b
+jobs:
+  synthetic-rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: rehearsal
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FROZEN_SHA }}
+          path: frozen
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - working-directory: frozen
+        run: |
+          test "$(git rev-parse HEAD)" = "$FROZEN_SHA"
+          pip install -r requirements-dev.txt
+          mkdir -p ../evidence
+          PYTHONPATH="$PWD" python -m pytest -q ../rehearsal/qa/test_deployment_rehearsal.py tests/test_private_activation.py tests/test_private_deployment.py tests/test_agents.py tests/test_release_rehearsal.py --junitxml=../evidence/rehearsal.xml
+          APP_MODE=synthetic python -m release.rehearse > ../evidence/restore.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frozen-operational-rehearsal
+          path: evidence/
+          if-no-files-found: error
+  frozen-image-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - artifact: synthetic-release-candidate
+            archive: application-image.tar.gz
+            role: synthetic-api
+          - artifact: private-dev-deployment-review
+            archive: api-image.tar.gz
+            role: private-api
+          - artifact: private-dev-deployment-review
+            archive: functions-image.tar.gz
+            role: private-functions
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FROZEN_SHA }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: rehearsal
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          run-id: 49293007758
+          github-token: ${{ github.token }}
+          path: frozen-bundle
+      - name: Verify exact frozen bundle
+        env:
+          ROLE: ${{ matrix.role }}
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$FROZEN_SHA"
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from release.verify import verify
+          from release.private_bundle import verify as verify_private
+          role = os.environ["ROLE"]
+          root = Path("frozen-bundle")
+          manifest = verify(root) if role == "synthetic-api" else verify_private(root)
+          assert manifest["commit"] == os.environ["FROZEN_SHA"]
+          image = manifest["image_id"] if role == "synthetic-api" else manifest["images"]["api" if role == "private-api" else "functions"]
+          Path("expected-image.txt").write_text(image)
+          PY
+          docker load -i "frozen-bundle/$ARCHIVE"
+          docker image inspect "$(cat expected-image.txt)" --format '{{.Id}}' | grep -Fx "$(cat expected-image.txt)"
+          docker tag "$(cat expected-image.txt)" frozen-review:local
+      - uses: anchore/scan-action@v7
+        id: scan
+        with:
+          image: frozen-review:local
+          output-format: json
+          fail-build: false
+      - name: Record findings without implying acceptance
+        env:
+          SCAN: ${{ steps.scan.outputs.json }}
+          ROLE: ${{ matrix.role }}
+        run: |
+          mkdir -p scan-evidence
+          cp "$SCAN" scan-evidence/findings.json
+          python - <<'PY'
+          import collections, json, os
+          from pathlib import Path
+          raw = json.loads(Path("scan-evidence/findings.json").read_text())
+          assert isinstance(raw["matches"], list)
+          counts = collections.Counter(x["vulnerability"]["severity"] for x in raw["matches"])
+          report = dict(commit=os.environ["FROZEN_SHA"], role=os.environ["ROLE"],
+                        image_id=Path("expected-image.txt").read_text(), findings=dict(counts),
+                        human_security_review_required=True, production_authorized=False)
+          Path("scan-evidence/summary.json").write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          PY
+      - name: Generate actionable vulnerability triage
+        run: python rehearsal/qa/security_triage.py scan-evidence/findings.json scan-evidence/triage.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frozen-scan-${{ matrix.role }}
+          path: scan-evidence/
+          if-no-files-found: error
+
+  local-functions-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FROZEN_SHA }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: rehearsal
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: private-dev-deployment-review
+          run-id: 49293007758
+          github-token: ${{ github.token }}
+          path: frozen-bundle
+      - name: Verify and load exact Functions image
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from release.private_bundle import verify
+          m = verify("frozen-bundle")
+          assert m["commit"] == os.environ["FROZEN_SHA"]
+          Path("expected-functions.txt").write_text(m["images"]["functions"])
+          PY
+          docker load -i frozen-bundle/functions-image.tar.gz
+          test "$(docker image inspect "$(cat expected-functions.txt)" --format '{{.Id}}')" = "$(cat expected-functions.txt)"
+      - name: Disabled host startup and restart on local storage
+        run: |
+          mkdir -p host-evidence
+          bash rehearsal/qa/rehearse_functions.sh "$(cat expected-functions.txt)" > host-evidence/host.json
+          cat host-evidence/host.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frozen-functions-host
+          path: host-evidence/
+          if-no-files-found: error

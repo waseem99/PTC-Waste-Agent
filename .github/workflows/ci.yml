@@ -1,0 +1,372 @@
+name: Foundation CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate shell script syntax before packaging
+        run: |
+          sh -n infra/install-odbc.sh
+          sh -n infra/prepare-odbc-key.sh
+          sh -n infra/security-refresh.sh
+          bash -n release/build.sh release/private-build.sh qa/rehearse_functions.sh qa/rehearse_private_odbc.sh
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check backend functions tests release
+      - run: mypy --ignore-missing-imports backend/db.py backend/main.py
+      - run: python -m pytest -q
+      - run: python -m pytest -q qa/test_deployment_rehearsal.py
+      - run: python -m compileall -q backend functions
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - run: docker build -t foundation .
+      - run: |
+          docker run -d --name foundation -p 127.0.0.1:8000:8000 foundation
+          trap 'docker logs foundation; docker rm -f foundation' EXIT
+          curl --fail --retry 20 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/api/v1/health
+          curl --fail http://127.0.0.1:8000/api/v1/demo-summary
+          curl --fail http://127.0.0.1:8000/
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.24.3 git /repo --redact --no-banner
+  browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: docker build -t foundation .
+      - run: docker run -d --name demo-browser -e DEMO_WRITE_ENABLED=1 -e DEMO_HISTORY_ENABLED=1 -p 127.0.0.1:8000:8000 foundation
+      - run: curl --fail --retry 20 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/api/v1/health
+      - run: npm install --no-audit --no-fund
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npm run test:e2e
+        working-directory: frontend
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - name: Native evidence browser and Copilot contract fixture
+        run: bash qa/run_native_browser.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-browser-evidence
+          path: frontend/test-results/
+      - if: always()
+        run: docker logs demo-browser; docker rm -f demo-browser
+  infrastructure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - run: az bicep install
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: az bicep build --file infra/main.bicep --outfile /tmp/waste-arm.json
+      - run: az bicep build --file infra/monitor.bicep --outfile /tmp/waste-monitor.json
+      - run: az bicep build --file infra/private-network.bicep --outfile /tmp/waste-network.json
+      - run: sh infra/migration-plan.sh /tmp/waste-migrations
+      - run: python -m backend.microsoft.preflight validate --config infra/private-dev.example.json
+      - run: sh infra/package-functions.sh /tmp/waste-function
+      - run: test -f /tmp/waste-function/backend/microsoft/pipeline.py && test -f /tmp/waste-function/function_app.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: microsoft-integration-build
+          path: |
+            /tmp/waste-arm.json
+            /tmp/waste-monitor.json
+            /tmp/waste-network.json
+            /tmp/waste-migrations/
+            /tmp/waste-function/
+  sql-compat:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt -r requirements-sql.txt
+      - name: Install ODBC 18 if absent
+        run: |
+          if ! odbcinst -q -d 2>/dev/null | grep -q 'ODBC Driver 18 for SQL Server'; then
+            curl --fail --silent --show-error -o /tmp/ms-packages.deb https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-prod.deb
+            sudo dpkg -i /tmp/ms-packages.deb
+            sudo apt-get update
+            sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18 unixodbc
+          fi
+      - name: Disposable SQL Server compatibility test
+        run: |
+          set -eu
+          password="CiOnly-$(openssl rand -hex 16)-Aa1!"
+          echo "::add-mask::$password"
+          docker run -d --name sql-compat -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e "MSSQL_SA_PASSWORD=$password" -p 127.0.0.1:1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+          trap 'docker rm -f sql-compat >/dev/null' EXIT
+          for i in $(seq 1 60); do
+            if docker exec sql-compat /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -Q 'SELECT 1' >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec sql-compat /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q 'CREATE DATABASE waste_compat COLLATE Latin1_General_100_BIN2_UTF8'
+          export SQL_COMPAT_TEST=1 APP_MODE=synthetic
+          export DATABASE_URL=$(python -c 'import sys; from sqlalchemy.engine import URL; print(URL.create("mssql+pyodbc",username="sa",password=sys.argv[1],host="127.0.0.1",port=1433,database="waste_compat",query={"driver":"ODBC Driver 18 for SQL Server","Encrypt":"yes","TrustServerCertificate":"yes"}).render_as_string(hide_password=False))' "$password")
+          python -m pytest -q tests/test_sql_compat.py
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r requirements.txt -r requirements-sql.txt pip-audit==2.9.0
+      - name: Python dependency audit
+        run: pip-audit --local --format json --output python-audit.json
+      - name: Node dependency audit
+        if: always()
+        working-directory: frontend
+        run: |
+          npm install --no-audit --no-fund
+          npm audit --audit-level=high --json > ../node-audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-audit-evidence
+          path: |
+            python-audit.json
+            node-audit.json
+  performance:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install httpx==0.28.1
+      - run: docker build -t foundation .
+      - run: docker run -d --name qa-load -e DEMO_HISTORY_ENABLED=1 -p 127.0.0.1:8000:8000 foundation
+      - run: curl --fail --retry 20 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/api/v1/health
+      - run: python qa/load_test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-performance-evidence
+          path: qa-results/
+      - if: always()
+        run: docker logs qa-load; docker rm -f qa-load
+  release-candidate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: az bicep install
+      - run: bash release/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-release-candidate
+          path: release-bundle/
+          retention-days: 14
+          if-no-files-found: error
+          compression-level: 0
+  private-image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: az bicep install
+      - run: bash release/private-build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: private-dev-deployment-review
+          path: private-dev-bundle/
+          retention-days: 14
+          if-no-files-found: error
+          compression-level: 0
+  image-security:
+    needs: [release-candidate, private-image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - artifact: synthetic-release-candidate
+            archive: application-image.tar.gz
+            role: synthetic-api
+          - artifact: private-dev-deployment-review
+            archive: api-image.tar.gz
+            role: private-api
+          - artifact: private-dev-deployment-review
+            archive: functions-image.tar.gz
+            role: private-functions
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: reviewed-bundle
+      - name: Verify and load exact candidate image
+        env:
+          ROLE: ${{ matrix.role }}
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          python - <<'PY'
+          import os, subprocess
+          from pathlib import Path
+          from release.verify import verify
+          from release.private_bundle import verify as verify_private
+          role = os.environ["ROLE"]
+          manifest = verify("reviewed-bundle") if role == "synthetic-api" else verify_private("reviewed-bundle")
+          assert manifest["commit"] == subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          image = manifest["image_id"] if role == "synthetic-api" else manifest["images"]["api" if role == "private-api" else "functions"]
+          Path("expected-image.txt").write_text(image)
+          PY
+          docker load -i "reviewed-bundle/$ARCHIVE"
+          test "$(docker image inspect "$(cat expected-image.txt)" --format '{{.Id}}')" = "$(cat expected-image.txt)"
+          docker tag "$(cat expected-image.txt)" candidate-security:local
+          mkdir -p security-evidence
+      - name: SBOM for verified image
+        uses: anchore/sbom-action@v0
+        with:
+          image: candidate-security:local
+          format: cyclonedx-json
+          output-file: security-evidence/sbom.cdx.json
+          upload-artifact: false
+      - name: Scan verified image
+        uses: anchore/scan-action@v7
+        id: scan
+        with:
+          image: candidate-security:local
+          output-format: json
+          fail-build: false
+      - name: Exact Functions host startup and restart
+        if: matrix.role == 'private-functions'
+        run: |
+          bash qa/rehearse_functions.sh "$(cat expected-image.txt)" > security-evidence/host.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("security-evidence/host.json").read_text())
+          assert report == {"mode":"local_azurite_disabled_host","first_boot":True,"restart":True,"authorized_health_disabled":True,"anonymous_denied":True,"production_authorized":False,"live_azure_validated":False}
+          PY
+      - name: Enforce security policy
+        if: always() && steps.scan.outcome == 'success'
+        env:
+          SCAN: ${{ steps.scan.outputs.json }}
+          ROLE: ${{ matrix.role }}
+        run: |
+          cp "$SCAN" security-evidence/findings.json
+          if test "$ROLE" = synthetic-api || test "$ROLE" = private-api; then
+            python -m qa.azurelinux_scan_coverage security-evidence/findings.json security-evidence/sbom.cdx.json reviewed-bundle/api-os-names.txt security-evidence/azurelinux-coverage.json
+          fi
+          python qa/security_triage.py security-evidence/findings.json security-evidence/triage.json
+          python -m release.image_security security-evidence/findings.json security-evidence/sbom.cdx.json "$(git rev-parse HEAD)" "$(cat expected-image.txt)" "$ROLE" security-evidence/gate.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-security-${{ matrix.role }}
+          path: security-evidence/
+          if-no-files-found: error
+  release-gate:
+    needs: [python, frontend, container, secret-scan, browser, infrastructure, sql-compat, dependency-audit, performance, release-candidate, private-image, image-security]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Verify reviewed base ancestry
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git merge-base --is-ancestor "$BASE_SHA" HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-release-candidate
+          path: reviewed-synthetic
+      - uses: actions/download-artifact@v4
+        with:
+          name: private-dev-deployment-review
+          path: reviewed-private
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-performance-evidence
+          path: reviewed-performance
+      - run: python -m release.validate_candidate reviewed-synthetic reviewed-private "$(git rev-parse HEAD)" > candidate-validation.json
+      - run: python -m release.final_gate candidate-validation.json reviewed-performance/load.json "$(git rev-parse HEAD)" > final-engineering-gate.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paired-candidate-validation
+          path: |
+            candidate-validation.json
+            final-engineering-gate.json
+          if-no-files-found: error
+      - run: echo "Synthetic engineering candidate checks passed. No production authorization."

@@ -1,0 +1,12 @@
+services:
+  app:
+    build: .
+    environment:
+      DEMO_WRITE_ENABLED: '1'
+      DEMO_HISTORY_ENABLED: '1'
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - demo-data:/data
+volumes:
+  demo-data:

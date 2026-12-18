@@ -1,0 +1,9 @@
+.git
+.env*
+**/node_modules
+**/__pycache__
+.venv
+*.db
+*.sqlite*
+**/local.settings.json
+client-data

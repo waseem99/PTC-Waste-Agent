@@ -1,0 +1,31 @@
+FROM node:22-bookworm-slim AS ui
+WORKDIR /ui
+COPY frontend/package.json ./
+RUN npm install --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+FROM mcr.microsoft.com/azurelinux/base/python:3.12
+ENTRYPOINT []
+USER root
+WORKDIR /app
+# Azure Linux uses the official, signed distribution repository for ODBC 18.
+RUN . /etc/os-release && test "$ID" = azurelinux && test "$VERSION_ID" = 3.0 && \
+    tdnf upgrade -y && tdnf clean all
+RUN python3 -m venv /opt/venv && /opt/venv/bin/python -m pip --version
+ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN ACCEPT_EULA=Y tdnf install -y msodbcsql18 unixODBC && tdnf clean all && \
+    driver="$(odbcinst -q -d -n 'ODBC Driver 18 for SQL Server' | sed -n 's/^Driver=//p')" && \
+    test -f "$driver" && links="$(ldd "$driver")" && printf '%s\n' "$links" && \
+    ! printf '%s\n' "$links" | grep -q 'not found'
+COPY requirements.txt requirements-sql.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -r requirements-sql.txt
+COPY backend backend
+COPY alembic.ini .
+COPY --from=ui /ui/dist frontend/dist
+RUN chmod -R a-w /app
+USER 10001
+ENV APP_MODE=disabled
+EXPOSE 8000
+# No fixtures, no seed and no auto-migration. Disabled unless IT explicitly enables private-dev.
+CMD ["uvicorn","backend.main:app","--host","0.0.0.0","--port","8000","--no-access-log"]

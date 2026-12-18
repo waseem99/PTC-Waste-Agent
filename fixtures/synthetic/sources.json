@@ -1,0 +1,116 @@
+{
+  "notice": "Entirely invented data; not customer data or approved formulas.",
+  "quality": [
+    {
+      "id": "q-1",
+      "equipment": "DEMO-01",
+      "defect": "D-A",
+      "timestamp": "2020-01-01T01:00:00Z",
+      "quantity": 12
+    },
+    {
+      "id": "q-2",
+      "equipment": "DEMO-01",
+      "defect": "D-B",
+      "timestamp": "2020-01-01T02:00:00Z",
+      "quantity": 8
+    }
+  ],
+  "waste": [
+    {
+      "id": "w-1",
+      "equipment": "DEMO-01",
+      "start": "2020-01-01T00:00:00Z",
+      "end": "2020-01-01T08:00:00Z",
+      "production": 1000,
+      "waste": 40,
+      "reported_rate": 4,
+      "tags": {
+        "D-A": 30,
+        "D-B": 10
+      }
+    },
+    {
+      "id": "w-2",
+      "equipment": "DEMO-01",
+      "start": "2020-01-01T08:00:00Z",
+      "end": "2020-01-01T16:00:00Z",
+      "production": 500,
+      "waste": 30,
+      "reported_rate": 6,
+      "tags": {
+        "D-A": 20,
+        "D-B": 10
+      }
+    }
+  ],
+  "states": [
+    {
+      "id": "m-1",
+      "equipment": "DEMO-01",
+      "start": "2020-01-01T00:00:00Z",
+      "end": "2020-01-01T03:00:00Z",
+      "state": "RUN"
+    },
+    {
+      "id": "m-2",
+      "equipment": "DEMO-01",
+      "start": "2020-01-01T03:00:00Z",
+      "end": "2020-01-01T04:00:00Z",
+      "state": "FAIL"
+    },
+    {
+      "id": "m-3",
+      "equipment": "DEMO-01",
+      "start": "2020-01-01T04:00:00Z",
+      "end": "2020-01-01T08:00:00Z",
+      "state": "RUN"
+    },
+    {
+      "id": "m-4",
+      "equipment": "DEMO-01",
+      "start": "2020-01-01T08:00:00Z",
+      "end": "2020-01-01T09:00:00Z",
+      "state": "FAIL"
+    }
+  ],
+  "expected": {
+    "quality_quantity": 20,
+    "production": 1500,
+    "waste": 70,
+    "weighted_waste_percent": 4.6666666667,
+    "tag_totals": {
+      "D-A": 50,
+      "D-B": 20
+    },
+    "demo_operating_hours": 7,
+    "demo_failure_count": 2,
+    "demo_mtbf_hours": 3.5
+  },
+  "edge_cases": {
+    "duplicate_quality": "q-1",
+    "replacement_waste": {
+      "id": "w-1",
+      "production": 1000,
+      "waste": 45
+    },
+    "invalid_waste": {
+      "production": -1,
+      "waste": 5
+    },
+    "zero_denominator": {
+      "production": 0,
+      "waste": 0
+    },
+    "overlap_state": {
+      "start": "2020-01-01T02:00:00Z",
+      "end": "2020-01-01T04:00:00Z",
+      "state": "RUN"
+    },
+    "missing_state": {
+      "start": "2020-01-01T09:00:00Z",
+      "end": "2020-01-01T10:00:00Z",
+      "state": null
+    }
+  }
+}
