@@ -4,7 +4,7 @@ from datetime import datetime
 from fastapi import APIRouter,Header,HTTPException,Depends,Query,Request
 from pydantic import BaseModel,Field
 from backend.microsoft.identity import IdentityError
-from backend.intelligence.cases import read_case,command,manual_case,authorize
+from backend.intelligence.cases import read_case,command,manual_case,authorize,Principal
 from backend.intelligence.common import RuleError
 from backend.agents.service import read as read_agent,advance as advance_agent
 from backend.agents import imports
@@ -56,7 +56,7 @@ class LibraryTransition(Strict):
     expected_hash:str=Field(min_length=64,max_length=64)
     note:str|None=Field(default=None,max_length=512)
 
-def router(engine,verifier,*,private_dev=False):
+def router(engine,verifier,*,private_dev=False,partial_scope=None):
     api=APIRouter(prefix="/api/v1/verified")
     # Reuse deterministic read handlers only. Never mount demo router here.
     reads={r.name:r.endpoint for r in dashboard_router(engine).routes if "GET" in r.methods}
@@ -64,7 +64,10 @@ def router(engine,verifier,*,private_dev=False):
         if len(request.headers.getlist("authorization"))!=1:
             raise HTTPException(401,detail={"code":"invalid_token"})
         try:
-            return verifier.authenticate(authorization)
+            p=verifier.authenticate(authorization)
+            if partial_scope is not None:
+                p=Principal(p.actor,p.role,p.equipment_ids & partial_scope.equipment_ids)
+            return p
         except IdentityError as exc:
             raise HTTPException(403 if str(exc)=="forbidden" else 401,detail={"code":str(exc)}) from None
     def fail(exc):
@@ -88,28 +91,28 @@ def router(engine,verifier,*,private_dev=False):
             fail(exc)
     @api.get("/me",operation_id="GetIdentity")
     def me(p=Depends(identity)):
-        return {"actor":p.actor,"role":p.role,"equipment_ids":sorted(p.equipment_ids),"mode":"private-dev" if private_dev else "synthetic-auth-sandbox"}
+        return {"actor":p.actor,"role":p.role,"equipment_ids":sorted(p.equipment_ids),"mode":"partial-scope-review" if partial_scope is not None else "private-dev" if private_dev else "synthetic-auth-sandbox"}
     @api.get("/workspace")
     def workspace(p=Depends(identity)):
         owners=[{"oid":oid,"actor":verifier.tenant+":"+oid,"equipment_ids":sorted(grant.equipment_ids & p.equipment_ids)}
-            for oid,grant in verifier.grants.items() if p.role=="manager" and grant.role in {"manager","operator"} and grant.equipment_ids & p.equipment_ids]
-        return {"mode":"private-dev" if private_dev else "synthetic","authenticated":True,"role":p.role,"actors":{p.role:p.actor},"owners":owners,"write_enabled":not private_dev}
+            for oid,grant in verifier.grants.items() if partial_scope is None and p.role=="manager" and grant.role in {"manager","operator"} and grant.equipment_ids & p.equipment_ids]
+        return {"mode":"partial-scope-review" if partial_scope is not None else "private-dev" if private_dev else "synthetic","authenticated":True,"role":p.role,"actors":{p.role:p.actor},"owners":owners,"write_enabled":not private_dev and partial_scope is None}
     @api.get("/equipment")
     def equipment(p=Depends(identity)):
         rows=[row for row in reads["equipment"]() if row["id"] in p.equipment_ids]
         ranges=native.bounds(engine,{row["id"] for row in rows})
         return [dict(row,first_report=ranges[row["id"]][0],last_report=ranges[row["id"]][1],native_available=True)
-                if row["id"] in ranges else row for row in rows]
+                if row["id"] in ranges else dict(row,native_available=True) if partial_scope is not None else row for row in rows]
     @api.get("/native/evidence",operation_id="ReadNativeDashboardEvidence")
     def native_dashboard(equipment_id:str,start:datetime,end:datetime,p=Depends(identity)):
         try:
-            return native.evidence(engine,p,equipment_id,start,end)
+            return native.evidence(engine,p,equipment_id,start,end,partial_scope=partial_scope)
         except RuleError as exc:
             fail(exc)
     @api.get("/copilot/native-evidence",operation_id="ReadNativeWasteEvidence")
     def native_copilot(equipment_id:str,start:datetime,end:datetime,p=Depends(identity)):
         try:
-            return native.evidence(engine,p,equipment_id,start,end,model=True)
+            return native.evidence(engine,p,equipment_id,start,end,model=True,partial_scope=partial_scope)
         except RuleError as exc:
             fail(exc)
     @api.get("/kpis",response_model=KPI,operation_id="ReadWasteEvidence")
@@ -247,4 +250,8 @@ def router(engine,verifier,*,private_dev=False):
         # Staging reads only: no domain mutations, no synthetic procedure guidance.
         blocked={"/api/v1/verified/cases/{case_id}/agent","/api/v1/verified/copilot/cases/{case_id}/guidance"}
         api.routes[:]=[route for route in api.routes if "GET" in route.methods and route.path not in blocked]
+    if partial_scope is not None:
+        # No legacy analytics, case, library or mutation surface in this review profile.
+        allowed={"/api/v1/verified/"+x for x in ("me","workspace","equipment","native/evidence","copilot/native-evidence")}
+        api.routes[:]=[route for route in api.routes if route.methods=={"GET"} and route.path in allowed]
     return api

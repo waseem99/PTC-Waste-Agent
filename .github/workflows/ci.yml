@@ -86,6 +86,8 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - name: Native evidence browser and Copilot contract fixture
         run: bash qa/run_native_browser.sh
+      - name: Four-equipment partial-scope browser fixture
+        run: PARTIAL_SCOPE_FIXTURE=1 bash qa/run_native_browser.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

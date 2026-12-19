@@ -26,7 +26,7 @@ param functionSku string = 'EP1'
 @description('Optional existing delegated App Service integration subnet; reviewed by IT.')
 param integrationSubnetId string = ''
 @description('Only configure a schedule after source cadence approval; timer remains disabled.')
-param ingestSchedule string = '0 */30 * * * *'
+param ingestSchedule string = '0 */15 * * * *'
 
 var suffix = uniqueString(subscription().subscriptionId, resourceGroup().id, environment)
 var name = '${prefix}-${environment}-${suffix}'

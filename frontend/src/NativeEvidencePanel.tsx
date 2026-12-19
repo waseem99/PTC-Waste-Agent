@@ -4,14 +4,14 @@ import {request} from "./auth";
 type Num=string|number|null;
 type Tag={tag_id:string;label:string;module:string;quantity:number;share_percent:Num;cumulative_percent:Num};
 type Waste={report_id:string;source_id:string;unit:string|null;good_production:number;whole_waste:number;partial_waste:number;whole_denominator:number;partial_denominator:number;whole_rate:Num;partial_rate:Num;partial_exceeds_whole:boolean;pareto:Tag[]};
-type Machine={coverage_complete:boolean;interval_count:number;covered_seconds:number;running_seconds:Num;planned_stop_seconds:Num;unplanned_stop_seconds:Num;process_failure_flagged_intervals:number;mtbf_hours:Num;mtbf_reason:string;shifts:Record<string,Record<string,number>>|null;source_ids:string[]};
+type Machine={candidate_updt_stops?:number|null;candidate_mtbf_hours?:Num;candidate_reason?:string;candidate_left_boundary_unplanned?:boolean;coverage_complete:boolean;interval_count:number;covered_seconds:number;running_seconds:Num;planned_stop_seconds:Num;unplanned_stop_seconds:Num;process_failure_flagged_intervals:number;mtbf_hours:Num;mtbf_reason:string;shifts:Record<string,Record<string,number>>|null;source_ids:string[]};
 type Day={production_day:string;start:string;end:string;waste:Waste|null;machine:Machine|null};
-type Evidence={equipment_id:string;definition:string;waste_window_complete:boolean;machine_window_complete:boolean;range_totals:{unit:string;good_production:number;whole_waste:number;partial_waste:number;whole_rate:Num;partial_rate:Num}|null;range_totals_reason:string;days:Day[]};
+type Evidence={library_review?:{catalogue_codes:number;draft_actions:number;matched_draft_tags:number;mapping_pending:number;active_actions:number};mode?:string;poll_minutes?:number;source_resolution?:string;interval_feed_status?:string;mtbf_definition?:string;action_status?:string;equipment_id:string;definition:string;waste_window_complete:boolean;machine_window_complete:boolean;range_totals:{unit:string;good_production:number;whole_waste:number;partial_waste:number;whole_rate:Num;partial_rate:Num}|null;range_totals_reason:string;days:Day[]};
 const fmt=(n:Num|undefined)=>n==null?"N/A":Number(n).toLocaleString("en-US",{maximumFractionDigits:2});
 const percent=(n:Num|undefined)=>n==null?"N/A":Number(n).toLocaleString("en-US",{maximumFractionDigits:6})+"%";
 const hours=(n:Num|undefined)=>n==null?"N/A":fmt(Number(n)/3600)+" h";
 export default function NativeEvidencePanel({equipment,range,refresh}:{equipment:string;range:{start:string;end:string}|null;refresh:number}){
- const [evidence,setEvidence]=useState<Evidence|null>(null),[error,setError]=useState(""),[loading,setLoading]=useState(false),[selectedDay,setSelectedDay]=useState("");
+ const [evidence,setEvidence]=useState<Evidence|null>(null),[error,setError]=useState(""),[loading,setLoading]=useState(false),[selectedDay,setSelectedDay]=useState(""),[timerRefresh,setTimerRefresh]=useState(0);
  useEffect(()=>{
   let active=true;setEvidence(null);setError("");setSelectedDay("");
   if(!equipment||!range){setLoading(false);return;}
@@ -19,12 +19,26 @@ export default function NativeEvidencePanel({equipment,range,refresh}:{equipment
   const q=new URLSearchParams({equipment_id:equipment,start:range.start,end:range.end});
   request<Evidence>("/native/evidence?"+q.toString()).then(data=>{if(active){setEvidence(data);setSelectedDay(data.days.at(-1)?.production_day??"");}}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)});
   return()=>{active=false};
- },[equipment,range,refresh]);
+ },[equipment,range,refresh,timerRefresh]);
+ useEffect(()=>{
+  if(evidence?.mode!=="partial-scope-review"||evidence.poll_minutes!==15)return;
+  const handle=window.setInterval(()=>setTimerRefresh(n=>n+1),15*60*1000);
+  return()=>window.clearInterval(handle);
+ },[evidence?.mode,evidence?.poll_minutes]);
  const day=evidence?.days.find(d=>d.production_day===selectedDay);
  const waste=day?.waste,machine=day?.machine;
  if(loading)return <p role="status">Loading native evidence…</p>;
  if(error)return <p role="alert" className="alert">{error}</p>;
  if(!evidence)return <section className="panel"><p>Select equipment and a complete production-day window.</p></section>;
+ if(evidence.mode==="partial-scope-review")return <div>
+  <section className="panel"><div className="heading"><div><h2>Partial waste intelligence</h2><p className="muted">Historical daily reports · 15-minute feed planned · read-only review</p></div><span className="state">Actions pending approval</span></div>
+   <div className="cards"><article><h2>Days available</h2><strong>{evidence.days.length}</strong><small>{evidence.waste_window_complete?"Complete":"Incomplete"} report coverage</small></article><article><h2>Weighted partial rejection</h2><strong>{percent(evidence.range_totals?.partial_rate)}</strong><small>Source denominator; range totals require confirmed units</small></article><article><h2>Data frequency</h2><strong>{evidence.poll_minutes} min</strong><small>Waiting for actual interval feed and count mode</small></article></div>
+  </section>
+  <section className="panel"><h2>Daily partial rejection</h2><div className="tablewrap"><table><thead><tr>{["Production day","Good production","Partial count","Partial %","Uptime","MTBF (review only)"].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{evidence.days.map(d=><tr key={d.production_day}><td><button className="link" aria-pressed={selectedDay===d.production_day} onClick={()=>setSelectedDay(d.production_day)}>{d.production_day}</button></td><td>{fmt(d.waste?.good_production)}</td><td>{fmt(d.waste?.partial_waste)}</td><td>{percent(d.waste?.partial_rate)}</td><td>{hours(d.machine?.running_seconds)}</td><td>{d.machine?.candidate_mtbf_hours==null?"N/A":fmt(d.machine.candidate_mtbf_hours)+" h (draft)"}</td></tr>)}</tbody></table></div>{!evidence.days.length&&<p>No daily evidence in this range.</p>}</section>
+  {day&&<><section className="panel"><h2>Rejection tags — {day.production_day}</h2>{waste?<><p>Partial denominator: {fmt(waste.partial_denominator)} · Source revision: <span className="mono">{waste.source_id}</span></p><div className="tablewrap"><table><thead><tr><th>Module / tag</th><th>Count</th><th>Share of partial count</th><th>Cumulative share</th></tr></thead><tbody>{waste.pareto.map(t=><tr key={t.tag_id}><td>{t.module} / {t.label}</td><td>{fmt(t.quantity)}</td><td>{percent(t.share_percent)}</td><td>{percent(t.cumulative_percent)}</td></tr>)}</tbody></table></div></>:<p>No partial-waste report.</p>}</section>
+   <section className="panel"><h2>MTBF</h2><p>Uptime ÷ number of UPDT stops. Official MTBF is unavailable until PTC confirms stop counting and interval boundaries.</p><div className="cards"><article><h2>Uptime</h2><strong>{hours(machine?.running_seconds)}</strong></article><article><h2>Observed stop episodes (draft)</h2><strong>{fmt(machine?.candidate_updt_stops)}</strong><small>Contiguous unplanned intervals; not an approved stop count</small></article><article><h2>Draft MTBF</h2><strong>{machine?.candidate_mtbf_hours==null?"N/A":fmt(machine.candidate_mtbf_hours)+" h"}</strong><small>{machine?.candidate_left_boundary_unplanned?"Window starts in an unplanned stop; boundary rule pending":"Requires SME validation"}</small></article></div></section></>}
+  <section className="panel"><h2>Corrective action library</h2>{evidence.library_review&&<div className="cards"><article><h2>Catalogue definitions</h2><strong>{fmt(evidence.library_review.catalogue_codes)}</strong></article><article><h2>Machine draft actions</h2><strong>{fmt(evidence.library_review.draft_actions)}</strong><small>{fmt(evidence.library_review.matched_draft_tags)} exact observed-tag matches</small></article><article><h2>Tag mappings pending</h2><strong>{fmt(evidence.library_review.mapping_pending)}</strong><small>No active actions</small></article></div>}<p>Defect-code mapping and approved machine-specific SOPs are pending. No draft action is available to the agent.</p></section>
+ </div>;
  return <div>
   <section className="panel"><div className="heading"><div><h2>Native production evidence</h2><p className="muted">Source-defined rates · private review · no live actions</p></div><span className="state">{evidence.definition}</span></div>
    <div className="cards"><article><h2>Production days</h2><strong>{evidence.days.length}</strong><small>Observed production-day windows</small></article><article><h2>Waste coverage</h2><strong>{evidence.waste_window_complete?"Complete":"Partial"}</strong><small>Selected UTC range</small></article><article><h2>Machine coverage</h2><strong>{evidence.machine_window_complete?"Complete":"Partial"}</strong><small>Selected UTC range</small></article></div>

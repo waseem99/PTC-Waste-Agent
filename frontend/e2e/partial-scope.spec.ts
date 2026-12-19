@@ -1,0 +1,35 @@
+import {test,expect} from "@playwright/test";
+
+test("partial-scope read-only dashboard and one-tool model profile",async({page,request},info)=>{
+  const token=process.env.NATIVE_E2E_TOKEN;
+  if(!token)throw Error("Synthetic fixture token required");
+  await page.addInitScript(value=>{(window as any).__nativeFixtureToken=value;},token);
+  const errors:string[]=[];
+  page.on("pageerror",e=>errors.push(e.message));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Sign in with Microsoft"}).click();
+  await expect(page.getByRole("heading",{name:"Partial waste intelligence"})).toBeVisible();
+  await expect(page.getByLabel("Equipment").locator("option")).toHaveCount(4);
+  await expect(page.getByLabel("Equipment")).toHaveValue("DEMO-01");
+  await expect(page.getByRole("heading",{name:"Daily partial rejection"})).toBeVisible();
+  await expect(page.getByText("7.407407%",{exact:true}).first()).toBeVisible();
+  await expect(page.getByText("15 min",{exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Machine draft actions"})).toBeVisible();
+  await expect(page.getByText("1 exact observed-tag matches")).toBeVisible();
+  await expect(page.getByText("Official MTBF is unavailable",{exact:false})).toBeVisible();
+  await expect(page.getByText(/Whole waste/i)).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Administration",exact:true})).toHaveCount(0);
+  const api="/api/v1/verified",headers={Authorization:"Bearer "+token};
+  const q="?equipment_id=DEMO-01&start=2025-01-01T07:00:00Z&end=2025-01-02T07:00:00Z";
+  expect((await request.get(api+"/native/evidence"+q.replace("DEMO-01","DEMO-OUTSIDE"),{headers})).status()).toBe(403);
+  expect((await request.get(api+"/kpis"+q,{headers})).status()).toBe(404);
+  const dto=await (await request.get(api+"/copilot/native-evidence"+q,{headers})).json();
+  expect(dto.days[0].waste.whole_rate).toBeUndefined();
+  expect(dto.days[0].machine.candidate_mtbf_hours).toBeUndefined();
+  expect(dto.days[0].machine.mtbf_hours).toBeNull();
+  expect(dto.library_review).toBeUndefined();
+  await page.screenshot({path:info.outputPath("partial-scope-synthetic.png"),fullPage:true});
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBeTruthy();
+  expect(errors).toEqual([]);
+});
