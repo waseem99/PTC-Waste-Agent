@@ -13,7 +13,7 @@ ENV PYTHONPATH=/home/site/wwwroot/.python_packages/lib/site-packages:/home/site/
     FUNCTIONS_WORKER_RUNTIME=python \
     APP_MODE=disabled CONNECTOR_MODE=disabled \
     AzureWebJobs.poll.Disabled=true \
-    INGEST_SCHEDULE="0 */30 * * * *"
+    INGEST_SCHEDULE="0 */15 * * * *"
 COPY backend backend
 COPY functions/function_app.py functions/host.json ./
 COPY alembic.ini ./

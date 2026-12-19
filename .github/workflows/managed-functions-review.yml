@@ -1,7 +1,7 @@
 name: Managed Functions code-only security study
 on:
   pull_request:
-    branches: [test/p2-recovery-handover]
+    branches: [test/p2-recovery-handover, feat/filtered-action-scope]
 permissions:
   contents: read
   actions: read

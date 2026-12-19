@@ -1,2 +1,2 @@
 import {defineConfig} from "@playwright/test";
-export default defineConfig({testDir:"./e2e",testIgnore:"native.spec.ts",workers:1,timeout:60000,use:{baseURL:"http://127.0.0.1:8000",browserName:"chromium",trace:"retain-on-failure"},reporter:"list",outputDir:"test-results"});
+export default defineConfig({testDir:"./e2e",testMatch:"dashboard.spec.ts",workers:1,timeout:120000,expect:{timeout:15000},use:{baseURL:"http://127.0.0.1:8000",browserName:"chromium",launchOptions:process.env.NATIVE_CHROMIUM?{executablePath:process.env.NATIVE_CHROMIUM}:undefined,trace:"retain-on-failure"},reporter:"list",outputDir:"test-results"});

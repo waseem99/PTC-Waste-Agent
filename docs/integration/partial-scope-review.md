@@ -63,3 +63,43 @@ configuration belongs in Git or CI.**
 - Verified identity/network/SharePoint/Copilot Studio tenant and exact-image security,
   real data/history coverage and signed IT/business acceptance. No active native action,
   target, forecast or quality-event claim. No production import or deployment.
+
+## Pre-clarification feed rehearsal
+Use `backend.ingestion.interval_review.review_feed` locally with synthetic or
+explicitly authorized isolated records, an explicit `count_mode`,
+`timestamp_position`, offset-aware aligned `start` and `end`, and unit.
+The review returns interval lineage, missing/accepted interval counts and totals
+only for complete machine windows. Cumulative input requires independently
+identified epochs and adjacent boundary snapshots; it never guesses a reset,
+bridges a gap, or changes the historical database. `review_mtbf_policy`
+compares provisional episode boundary policies; official MTBF remains null.
+All results are review-only; no API, Functions binding, production writer or
+client data fetch uses these review helpers. See ADR 0010.
+
+Canonical record fields: `equipment_id`, offset-aware `timestamp`, integer
+`good`, integer `partial`, `tags` (tag-to-integer-count object summing to
+partial), and `source_id`. Cumulative records additionally require
+`counter_epoch`, provided by the source mapping. Use the actual same-unit
+scope and approved window bounds. Example (invented values only):
+
+```python
+from backend.ingestion.partial_scope import PartialScope
+from backend.ingestion.interval_review import review_feed
+scope = PartialScope(frozenset({"DEMO-01", "DEMO-02", "DEMO-03", "DEMO-04"}))
+result = review_feed(
+    [{"equipment_id": "DEMO-01", "timestamp": "2025-01-01T00:00:00Z",
+      "good": 100, "partial": 5, "tags": {"sample": 5}, "source_id": "example"}],
+    scope, count_mode="incremental", timestamp_position="start",
+    start="2025-01-01T00:00:00Z", end="2025-01-01T00:15:00Z",
+    unit="synthetic-count",
+)
+assert result["equipment"]["DEMO-01"]["totals"]["partial_rate"] == "4.761905"
+assert not result["scope_complete"] and not result["production_eligible"]
+```
+
+For end-stamped data, declare `timestamp_position="end"` and supply the end
+boundary, not the start. For cumulative snapshots use `count_mode="cumulative"`
+and `timestamp_position="snapshot"`; include both boundary observations and
+a source-confirmed epoch. Never set a mode by detecting a numerical pattern.
+A failed review requires explicit corrected source evidence, not overwriting
+a prior accepted history. Outputs must remain in the isolated review environment.
