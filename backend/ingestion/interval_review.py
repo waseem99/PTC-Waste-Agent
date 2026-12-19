@@ -1,0 +1,174 @@
+"""Offline, explicit counter-format rehearsal.
+
+No connector, database writes, polling, source-format autodetection or publication.
+The raw source field mapping and semantics must still be confirmed.
+"""
+from collections import Counter, defaultdict
+from datetime import timedelta
+from decimal import Decimal
+
+from backend.ingestion.partial_scope import (
+    POLL_MINUTES, PartialScope, candidate_mtbf, exact_count, interval_time,
+    mtbf_hours, normalize_incremental,
+)
+from backend.intelligence.common import RuleError, digest
+
+STEP=timedelta(minutes=POLL_MINUTES)
+MAX_SLOTS=10_000
+MAX_TAG_ENTRIES=100_000
+
+
+def require(condition, code):
+    if not condition:
+        raise RuleError(code)
+
+
+def label(value, limit=128):
+    require(isinstance(value,str) and bool(value.strip()) and len(value)<=limit
+            and value==value.strip() and value.isprintable(),"invalid_feed_label")
+    return value
+
+
+def stamp(value):
+    value=interval_time(value)
+    require(not (value.minute%POLL_MINUTES or value.second or value.microsecond),
+            "invalid_15_minute_window")
+    return value
+
+
+def iso(value):
+    return value.isoformat()+"Z"
+
+
+def canonical_row(row, scope, cumulative, position):
+    keys={"equipment_id","timestamp","good","partial","tags","source_id"}
+    if cumulative:
+        keys.add("counter_epoch")
+    require(isinstance(row,dict) and set(row)==keys,"invalid_feed_fields")
+    eq=label(row["equipment_id"],64)
+    require(eq in scope.equipment_ids,"forbidden")
+    at=stamp(row["timestamp"])
+    source=label(row["source_id"])
+    good,partial=exact_count(row["good"]),exact_count(row["partial"])
+    tags=row["tags"]
+    require(isinstance(tags,dict) and len(tags)<=1000,"invalid_feed_tags")
+    tags={label(k,255):exact_count(v) for k,v in tags.items()}
+    require(sum(tags.values())==partial,"partial_tag_total_mismatch")
+    if cumulative:
+        return at,{"equipment_id":eq,"timestamp":iso(at),"good":good,"partial":partial,
+                   "tags":tags,"source_id":source,"counter_epoch":label(row["counter_epoch"])}
+    start=at if position=="start" else at-STEP
+    return start,{"equipment_id":eq,"start":iso(start),"end":iso(start+STEP),"good":good,
+                  "partial":partial,"tags":tags,"source_id":source}
+
+
+def lineage(row):
+    return {"source_id":row["source_id"],"canonical_sha256":digest(row)}
+
+
+def review_feed(rows,scope,*,count_mode,timestamp_position,start,end,unit):
+    """Rehearse a canonical feed using an *explicit* proposed source contract.
+
+    Cumulative records require independently identified epochs and adjacent
+    endpoint snapshots. Never infer a reset, fill gaps, bridge epochs or
+    derive fine-grained data from coarse-grained reports.
+    """
+    require(isinstance(scope,PartialScope),"invalid_review_scope")
+    require(count_mode in ("incremental","cumulative"),"count_mode_confirmation_required")
+    cumulative=count_mode=="cumulative"
+    require(timestamp_position in (("snapshot",) if cumulative else ("start","end")),
+            "timestamp_position_confirmation_required")
+    label(unit)
+    left,right=stamp(start),stamp(end)
+    require(left<right and (right-left)//STEP*len(scope.equipment_ids)<=MAX_SLOTS,
+            "invalid_or_oversize_review_window")
+    require(isinstance(rows,list) and len(rows)<=MAX_SLOTS,"invalid_interval_batch")
+    normalized={}
+    duplicates=tag_entries=0
+    for row in rows:
+        at,record=canonical_row(row,scope,cumulative,timestamp_position)
+        require(left<=at<=right if cumulative else left<=at<right,"outside_review_window")
+        tag_entries+=len(record["tags"])
+        require(tag_entries<=MAX_TAG_ENTRIES,"oversize_feed_tags")
+        key=record["equipment_id"],at
+        if key in normalized:
+            require(normalized[key]==record,"conflicting_interval_revision")
+            duplicates+=1
+        normalized[key]=record
+
+    candidates=[]
+    evidence={}
+    withheld=Counter()
+    if cumulative:
+        for (eq,at),current in sorted(normalized.items()):
+            if at==left:
+                continue
+            prior=normalized.get((eq,at-STEP))
+            if prior is None:
+                withheld["missing_adjacent_baseline"]+=1
+                continue
+            if current["counter_epoch"]!=prior["counter_epoch"]:
+                withheld["counter_epoch_changed"]+=1
+                continue
+            require(set(current["tags"])==set(prior["tags"]),"cumulative_tag_schema_changed")
+            good=current["good"]-prior["good"]
+            partial=current["partial"]-prior["partial"]
+            tags={k:v-prior["tags"][k] for k,v in current["tags"].items()}
+            require(good>=0 and partial>=0 and all(v>=0 for v in tags.values()),
+                    "cumulative_counter_decreased")
+            inputs=[lineage(prior),lineage(current)]
+            record={"equipment_id":eq,"start":iso(at-STEP),"end":iso(at),"good":good,
+                    "partial":partial,"tags":tags,"source_id":"derived:"+digest(inputs)}
+            candidates.append(record)
+            evidence[(eq,record["start"])]=inputs
+    else:
+        for record in normalized.values():
+            candidates.append(record)
+            evidence[(record["equipment_id"],record["start"])]=[lineage(record)]
+    intervals=normalize_incremental(candidates,scope,count_mode="incremental") if candidates else []
+    grouped=defaultdict(list)
+    for interval in intervals:
+        interval["lineage"]=evidence[(interval["equipment_id"],interval["start"])]
+        grouped[interval["equipment_id"]].append(interval)
+    expected=(right-left)//STEP
+    equipment={}
+    for eq in sorted(scope.equipment_ids):
+        accepted=grouped[eq]
+        complete=len(accepted)==expected
+        totals=None
+        if complete:
+            counts=Counter()
+            for interval in accepted:
+                counts.update(interval["tags"])
+            good=sum(i["good"] for i in accepted)
+            partial=sum(i["partial"] for i in accepted)
+            # Same conservative denominator policy as the normalized interval.
+            rate=str((Decimal(100)*partial/(good+partial)).quantize(Decimal("0.000001"))) if good else None
+            totals={"good":good,"partial":partial,"partial_rate":rate,"tags":dict(counts)}
+        equipment[eq]={"expected_intervals":expected,"accepted_intervals":len(accepted),
+                       "missing_intervals":expected-len(accepted),"complete":complete,"totals":totals}
+    return {"version":"interval-feed-review-v1","count_mode":count_mode,
+            "timestamp_position":timestamp_position,"unit":unit,"start":iso(left),"end":iso(right),
+            "duplicate_rows":duplicates,"withheld":dict(withheld),"intervals":intervals,"equipment":equipment,
+            "scope_complete":all(r["complete"] for r in equipment.values()),"production_eligible":False}
+
+
+def review_mtbf_policy(intervals,start,end,*,left_state):
+    """Compare episode boundary policies for human review only.
+
+    Input must be fully covered, pre-clipped state intervals using the existing
+    provisional RUN/PLANNED/UNPLANNED classification. Prior state is supplied
+    explicitly by the reviewer; unknown boundary state withholds start counts.
+    """
+    require(left_state in (None,"RUN","PLANNED","UNPLANNED"),"invalid_prior_state")
+    require(start<end,"invalid_mtbf_window")
+    candidate=candidate_mtbf(intervals,start,end)
+    count=candidate["candidate_updt_stops"]
+    starts=count
+    if count is not None and candidate["candidate_left_boundary_unplanned"]:
+        starts=None if left_state is None else count-int(left_state=="UNPLANNED")
+    seconds=sum(int((r["ends_at"]-r["starts_at"]).total_seconds())
+                for r in intervals if r["classification"]=="RUN") if count is not None else None
+    return {"touching":{"stops":count,"mtbf_hours":mtbf_hours(seconds,count)},
+            "starting":{"stops":starts,"mtbf_hours":mtbf_hours(seconds,starts)},
+            "uptime_seconds":seconds,"official_mtbf_hours":None,"policy_approved":False}

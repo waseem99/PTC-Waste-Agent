@@ -1,0 +1,135 @@
+"""Synthetic timestamp, counter and completeness rehearsal; never client data."""
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from backend.ingestion.interval_review import review_feed, review_mtbf_policy
+from backend.ingestion.partial_scope import PartialScope
+from backend.intelligence.common import RuleError
+
+SCOPE=PartialScope(frozenset({"DEMO-01","DEMO-02","DEMO-03","DEMO-04"}))
+START="2025-01-01T00:00:00Z"
+END="2025-01-01T00:30:00Z"
+
+
+def row(stamp=START,eq="DEMO-01",good=100,partial=5,**extra):
+    return {"equipment_id":eq,"timestamp":stamp,"good":good,"partial":partial,
+            "tags":{"invented":partial},"source_id":"synthetic-"+eq,**extra}
+
+
+def feed(rows,mode="incremental",position="start",scope=SCOPE,**kwargs):
+    return review_feed(rows,scope,count_mode=mode,timestamp_position=position,
+                       start=kwargs.pop("start",START),end=kwargs.pop("end",END),
+                       unit="synthetic-count",**kwargs)
+
+
+def test_incremental_start_end_offsets_replay_and_weighted_coverage():
+    a=row()
+    b=row("2025-01-01T00:15:00Z",good=200,partial=20)
+    start=feed([b,a,a])
+    end=feed([dict(a,timestamp="2025-01-01T05:15:00+05:00"),
+              dict(b,timestamp=END)],position="end")
+    assert start["intervals"]==end["intervals"]
+    assert start["duplicate_rows"]==1
+    assert start["equipment"]["DEMO-01"]["complete"] is True
+    total=start["equipment"]["DEMO-01"]["totals"]
+    assert total=={"good":300,"partial":25,"partial_rate":"7.692308","tags":{"invented":25}}
+    assert start["equipment"]["DEMO-02"]["totals"] is None
+    assert start["equipment"]["DEMO-02"]["missing_intervals"]==2
+    assert start["scope_complete"] is False
+    assert start["production_eligible"] is False
+
+
+def test_cumulative_same_epoch_and_explicit_baseline():
+    a=row(good=500,partial=20,counter_epoch="baseline")
+    b=row("2025-01-01T00:15:00Z",good=600,partial=25,counter_epoch="baseline")
+    c=row(END,good=800,partial=45,counter_epoch="baseline")
+    complete=feed([c,a,b,a],"cumulative","snapshot")
+    assert len(complete["intervals"])==2 and complete["duplicate_rows"]==1
+    assert complete["equipment"]["DEMO-01"]["totals"]["partial_rate"]=="7.692308"
+    assert len(complete["intervals"][0]["lineage"])==2
+    missing=feed([b,c],"cumulative","snapshot")
+    assert len(missing["intervals"])==1 and missing["equipment"]["DEMO-01"]["totals"] is None
+
+
+def test_cumulative_gap_reset_no_interpolation_or_counter_guess():
+    a=row(good=500,partial=20,counter_epoch="old")
+    c=row(END,good=800,partial=45,counter_epoch="old")
+    gap=feed([a,c],"cumulative","snapshot")
+    assert not gap["intervals"] and gap["equipment"]["DEMO-01"]["missing_intervals"]==2
+    b=row("2025-01-01T00:15:00Z",good=10,partial=1,counter_epoch="new")
+    c=dict(c,good=110,partial=6,tags={"invented":6},counter_epoch="new")
+    reset=feed([a,b,c],"cumulative","snapshot")
+    assert len(reset["intervals"])==1 and reset["withheld"]["counter_epoch_changed"]==1
+    assert reset["equipment"]["DEMO-01"]["totals"] is None
+
+
+@pytest.mark.parametrize("bad",[
+    {"timestamp":"2025-01-01T00:00:00"},{"timestamp":"2025-01-01T00:01:00Z"},
+    {"timestamp":"2025-01-01T01:00:00Z"},{"equipment_id":"OTHER"},{"equipment_id":[]},
+    {"tags":{"invented":4}},{"good":True},{"partial":-1},{"source_id":""},{"counter_epoch":"unexpected"},
+])
+def test_invalid_incremental_fail_closed(bad):
+    with pytest.raises(RuleError):
+        feed([dict(row(),**bad)])
+
+
+def test_conflicting_revision_and_cumulative_decrease_or_tag_change():
+    a=row()
+    with pytest.raises(RuleError,match="conflicting"):
+        feed([a,dict(a,good=101)])
+    a=row(good=500,partial=20,counter_epoch="epoch")
+    b=row("2025-01-01T00:15:00Z",good=490,partial=21,counter_epoch="epoch")
+    with pytest.raises(RuleError,match="decrease"):
+        feed([a,b],"cumulative","snapshot")
+    b=dict(b,good=600,tags={"other":21})
+    with pytest.raises(RuleError,match="tag_schema"):
+        feed([a,b],"cumulative","snapshot")
+
+
+@pytest.mark.parametrize("mode,position",[("pending","start"),("incremental","pending"),("cumulative","end"),("incremental","snapshot")])
+def test_explicit_contract_only(mode,position):
+    with pytest.raises(RuleError):
+        feed([],mode,position)
+
+
+def test_eight_machine_full_day_coverage_and_input_bounds():
+    scope=PartialScope(frozenset("INVENTED-"+str(i) for i in range(8)),scope_mode="scale-review")
+    a=datetime.fromisoformat(START)
+    rows=[row((a+timedelta(minutes=15*i)).isoformat(),eq) for eq in scope.equipment_ids for i in range(96)]
+    result=feed(rows,scope=scope,end="2025-01-02T00:00:00Z")
+    assert result["scope_complete"] and len(result["intervals"])==768
+    assert all(v["totals"]["good"]==9600 for v in result["equipment"].values())
+    with pytest.raises(RuleError,match="window"):
+        feed([],scope=scope,end="2025-02-01T00:00:00Z")
+
+
+def test_zero_counts_are_not_a_numeric_rate():
+    r=feed([row(good=0,partial=0),row("2025-01-01T00:15:00Z",good=0,partial=0)])
+    assert r["equipment"]["DEMO-01"]["totals"]["partial_rate"] is None
+
+
+def test_mtbf_policy_review_boundary_unknown_and_complete():
+    a=datetime(2025,1,1)
+    intervals=[{"starts_at":a+timedelta(minutes=15*i),"ends_at":a+timedelta(minutes=15*(i+1)),
+                "classification":s} for i,s in enumerate(["UNPLANNED","RUN","UNPLANNED","RUN"])]
+    end=a+timedelta(hours=1)
+    unknown=review_mtbf_policy(intervals,a,end,left_state=None)
+    assert unknown["touching"]["stops"]==2 and unknown["starting"]["stops"] is None
+    carry=review_mtbf_policy(intervals,a,end,left_state="UNPLANNED")
+    assert carry["starting"]=={"stops":1,"mtbf_hours":"0.500000"}
+    assert carry["touching"]=={"stops":2,"mtbf_hours":"0.250000"}
+    assert carry["official_mtbf_hours"] is None
+    assert review_mtbf_policy(intervals,a,end,left_state="RUN")["starting"]["stops"]==2
+    assert review_mtbf_policy(intervals[1:],a,end,left_state="RUN")["touching"]["stops"] is None
+
+
+def test_browser_routes_and_disabled_cadence_config():
+    config=Path("frontend/playwright.config.ts").read_text()
+    assert 'testMatch:"dashboard.spec.ts"' in config
+    native=Path("frontend/playwright.native.config.ts").read_text()
+    assert '?"partial-scope.spec.ts":"native.spec.ts"' in native
+    docker=Path("Dockerfile.functions-private-dev").read_text()
+    assert 'INGEST_SCHEDULE="0 */15 * * * *"' in docker
+    assert "AzureWebJobs.poll.Disabled=true" in docker and "CONNECTOR_MODE=disabled" in docker
