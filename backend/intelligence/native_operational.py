@@ -172,7 +172,9 @@ def evidence(engine,principal,equipment_id,start,end,*,model=False,partial_scope
                 if not model:
                     data["library_review"]={"catalogue_codes":partial_scope.catalogue_count,
                         **partial_scope.library_counts.get(equipment_id,{"draft_actions":0,"matched_draft_tags":0,"mapping_pending":0}),
-                        "active_actions":0}
+                        "active_actions":0,"eligible_defect_codes":len(partial_scope.eligible_action_codes),
+                        "scope_mode":partial_scope.scope_mode,"configured_equipment_count":len(partial_scope.equipment_ids),
+                        "expansion_pending_count":len(partial_scope.expansion_candidates)}
                 if total is not None:
                     for name in ("whole_waste","whole_rate"):
                         total.pop(name,None)

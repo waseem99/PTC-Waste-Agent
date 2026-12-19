@@ -86,7 +86,7 @@ def build_bundle(profile, swagger, topics):
             "tag shares and source window. Historical daily evidence is not 15-minute data. "
             "MTBF is uptime divided by distinct UPDT stops; null means pending counting approval or unavailable. "
             "No whole-waste KPI, quality events, predictions, root causes, guidance, case queue or mutations. "
-            "No raw defect descriptions or draft action text. Route action requests to the authorized human."
+            "No raw defect descriptions or sample action text. Action review is restricted to explicitly selected defect codes; no inferred mappings or approved procedures. Route action requests to the authorized human."
         )
     files = {"connector.swagger.json": connector, "topics.json": result}
     manifest = {

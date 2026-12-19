@@ -8,7 +8,7 @@ from pathlib import Path
 from io import BytesIO
 from zipfile import ZipFile
 from openpyxl import load_workbook
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import get_column_letter, range_boundaries
 from decimal import Decimal
 from collections import Counter
 import json
@@ -106,6 +106,80 @@ def stage_catalogue(path, sheet, header_row=2):
     return records
 
 
+def stage_filtered_catalogue(path, sheet, header_row=2):
+    """Use the saved category value filter, never hidden rows alone.
+
+    Support the explicit, simple table category filter; reject missing, stale
+    or unsupported filter types rather than implicitly authorizing all codes.
+    """
+    catalogue=stage_catalogue(path,sheet,header_row)
+    raw=Path(path).read_bytes()
+    digest=sha256(raw).hexdigest()
+    require(all(r["source_sha256"]==digest for r in catalogue),"catalogue_changed")
+    book=load_workbook(BytesIO(raw),read_only=False,data_only=True,keep_links=False)
+    try:
+        ws=book[sheet]
+        tables=[]
+        for table in ws.tables.values():
+            left,top,right,bottom=range_boundaries(table.ref)
+            if (top==header_row and bottom==max(r["source_row"] for r in catalogue)
+                    and tuple(ws.cell(top,c).value for c in range(left,right+1))==CAT_FIELDS
+                    and tuple(c.name for c in table.tableColumns)==CAT_FIELDS):
+                tables.append((table,left))
+        require(len(tables)==1,"explicit_catalogue_table_required")
+        table,left=tables[0]
+        af=table.autoFilter
+        require(af is not None and af.ref==table.ref and len(af.filterColumn)==1
+                and not ws.auto_filter.ref,"explicit_category_filter_required")
+        col=af.filterColumn[0]
+        require(col.colId==CAT_FIELDS.index("DEFECT CATEGORY") and col.filters is not None
+                and all(getattr(col,k) is None for k in ("customFilters","dynamicFilter","top10","colorFilter","iconFilter"))
+                and not col.filters.blank and not col.filters.dateGroupItem,"unsupported_catalogue_filter")
+        values=list(col.filters.filter)
+        require(bool(values) and all(isinstance(v,str) and bool(v.strip()) and v==v.strip() for v in values)
+                and len(set(values))==len(values),"empty_or_invalid_catalogue_filter")
+        selected=[r for r in catalogue if ws.cell(r["source_row"],left+col.colId).value in values]
+        visible=[r for r in catalogue if not ws.row_dimensions[r["source_row"]].hidden]
+        require(bool(selected) and selected==visible,"catalogue_filter_visibility_mismatch")
+        selection={"version":"catalogue-category-filter-v1","source_sha256":digest,
+                   "category_values":sorted(values),"eligible_codes":sorted(r["code"] for r in selected),
+                   "selected_rows":sorted(r["source_row"] for r in selected),"total_definitions":len(catalogue)}
+        validate_selection(catalogue,selection)
+        return catalogue,selection
+    finally:
+        book.close()
+
+
+def validate_selection(catalogue, selection):
+    """Validate exact catalogue lineage and selection; no approval is implied."""
+    require(isinstance(selection,dict) and set(selection)=={"version","source_sha256","category_values",
+            "eligible_codes","selected_rows","total_definitions"}
+            and selection["version"]=="catalogue-category-filter-v1"
+            and type(selection["total_definitions"]) is int
+            and selection["total_definitions"]==len(catalogue),"invalid_action_eligibility")
+    values=selection["category_values"]
+    require(isinstance(values,list) and bool(values) and all(isinstance(v,str) and v and v==v.strip() for v in values)
+            and sorted(set(values))==values,"invalid_action_filter_values")
+    require(all(r["source_sha256"]==selection["source_sha256"] for r in catalogue)
+            and len({r["source_row"] for r in catalogue})==len(catalogue),"invalid_filter_lineage")
+    selected=[r for r in catalogue if r["category"] in values]
+    require(bool(selected) and selection["eligible_codes"]==sorted(r["code"] for r in selected)
+            and selection["selected_rows"]==sorted(r["source_row"] for r in selected),"invalid_action_eligibility")
+    return frozenset(selection["eligible_codes"])
+
+
+def review_mapping_candidate(package, equipment_id, source_reject_tag, codes):
+    """Prepare an SME review candidate; no writes, inferred mapping, or guidance."""
+    require(package.get("version")=="catalogue-action-review-v2","filtered_catalogue_required")
+    allowed=validate_selection(package["catalogue"],package["action_eligibility"])
+    require(isinstance(codes,list) and bool(codes) and all(isinstance(c,str) and c in allowed for c in codes)
+            and len(set(codes))==len(codes),"defect_code_not_action_eligible")
+    require(any(r["equipment_id"]==equipment_id and r["source_reject_tag"]==source_reject_tag
+                for r in package["mapping_queue"]),"unknown_observed_tag")
+    return {"equipment_id":equipment_id,"source_reject_tag":source_reject_tag,
+            "catalogue_codes":sorted(codes),"status":"pending_sme_approval","executable":False}
+
+
 def stage_actions(path, sheet, machine_aliases, scope, observed_tags, header_row=1):
     """Exact machine/tag comparison only: no automatic defect-code or channel inference."""
     digest,rows=read_rows(path,sheet,header_row,ACTION_FIELDS)
@@ -140,12 +214,12 @@ def stage_actions(path, sheet, machine_aliases, scope, observed_tags, header_row
     return records
 
 
-def review_package(catalogue, actions, scope, observed_tags):
+def review_package(catalogue, actions, scope, observed_tags, *, selection=None):
     """Only private review outputs; pending items never become agent procedures."""
     observed=set(observed_tags)
     require(all(eq in scope.equipment_ids for eq,_ in observed),"out_of_scope_observed_tag")
     covered={(a["equipment_id"],a["source_reject_tag"]) for a in actions if a["observed_exact_tag"]}
-    return {"version":"catalogue-action-review-v1","catalogue":catalogue,"draft_actions":actions,
+    package={"version":"catalogue-action-review-v1","catalogue":catalogue,"draft_actions":actions,
             "mapping_queue":[{"equipment_id":eq,"source_reject_tag":tag,"catalogue_codes":[],
                               "status":"pending_ptc_mapping","draft_action_available":(eq,tag) in covered}
                              for eq,tag in sorted(observed)],
@@ -153,6 +227,18 @@ def review_package(catalogue, actions, scope, observed_tags):
                        "exact_observed_action_tags":len(covered),"observed_machine_tags":len(observed),
                        "draft_actions_by_machine":dict(Counter(a["equipment_id"] for a in actions)),
                        "approved_mappings":0,"executable_actions":0,"production_import":False}}
+
+    if selection is not None:
+        allowed=validate_selection(catalogue,selection)
+        package["version"]="catalogue-action-review-v2"
+        package["action_eligibility"]=selection
+        package["draft_actions"]=[dict(a,action_status="demo_sample_only",
+            mapping_status="pending_filtered_code_mapping") for a in actions]
+        package["mapping_queue"]=[dict(r,status="unclassified_action_scope",action_required=None)
+                                  for r in package["mapping_queue"]]
+        package["summary"].update(eligible_defect_codes=len(allowed),sample_actions=len(actions),
+                                  unclassified_machine_tags=len(observed))
+    return package
 
 
 def save_private(package, path):
