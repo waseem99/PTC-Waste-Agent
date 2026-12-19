@@ -14,7 +14,10 @@ test("partial-scope read-only dashboard and one-tool model profile",async({page,
   await expect(page.getByRole("heading",{name:"Daily partial rejection"})).toBeVisible();
   await expect(page.getByText("7.407407%",{exact:true}).first()).toBeVisible();
   await expect(page.getByText("15 min",{exact:true})).toBeVisible();
-  await expect(page.getByRole("heading",{name:"Machine draft actions"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Machine sample actions"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Action-eligible defect codes"})).toBeVisible();
+  await expect(page.getByText("Selected workbook filter only")).toBeVisible();
+  await expect(page.getByText("1 expansion candidates awaiting confirmation.",{exact:false})).toBeVisible();
   await expect(page.getByText("1 exact observed-tag matches")).toBeVisible();
   await expect(page.getByText("Official MTBF is unavailable",{exact:false})).toBeVisible();
   await expect(page.getByText(/Whole waste/i)).toHaveCount(0);

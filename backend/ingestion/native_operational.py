@@ -238,7 +238,7 @@ def scoped_sources(sources, aliases):
     return selected
 
 
-def import_review(engine,path,expected_sha,aliases,*,units=None,expected_heads=None,offline_partial_scope=False):
+def import_review(engine,path,expected_sha,aliases,*,units=None,expected_heads=None,offline_partial_scope=False,partial_scope_mode="demo"):
     """Import active staged sources as immutable versions in one serialized transaction."""
     units={} if units is None else units
     expected_heads={} if expected_heads is None else expected_heads
@@ -251,7 +251,7 @@ def import_review(engine,path,expected_sha,aliases,*,units=None,expected_heads=N
         # A fresh, explicitly isolated review replica only. No private-dev or production writes.
         check(os.getenv("APP_MODE","synthetic")=="synthetic" and engine.dialect.name=="sqlite","offline_scope_required")
         from backend.ingestion.partial_scope import PartialScope
-        PartialScope(frozenset(aliases.values()))
+        PartialScope(frozenset(aliases.values()),scope_mode=partial_scope_mode)
         sources=scoped_sources(sources,aliases)
     check(set(expected_heads)<=set(sources) and all(isinstance(v,str) and HEX.fullmatch(v) for v in expected_heads.values()),"invalid_native_predecessor")
     observed={r["equipment"] for s in sources.values() for c in ("waste_reports","machine_intervals") for r in s["records"].get(c,[])}

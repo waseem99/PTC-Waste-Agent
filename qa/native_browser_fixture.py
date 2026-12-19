@@ -36,7 +36,8 @@ def main():
     if partial:
         from backend.ingestion.partial_scope import PartialScope
         scope=PartialScope(frozenset({"DEMO-01","DEMO-02","DEMO-03","DEMO-04"}),
-            1,{"DEMO-01":{"draft_actions":1,"matched_draft_tags":1,"mapping_pending":1}})
+            2,{"DEMO-01":{"draft_actions":1,"matched_draft_tags":1,"mapping_pending":1}},
+            eligible_action_codes=frozenset({"SYNTHETIC-01"}),expansion_candidates=("Future asset",))
     fixture=NativeReviewTest()
     fixture.setUp()
     try:

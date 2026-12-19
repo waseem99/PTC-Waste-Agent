@@ -135,14 +135,16 @@ def test_mtbf_formula_and_contiguous_stop_review():
 
 
 @pytest.fixture
-def replica(tmp_path,monkeypatch):
+def replica(tmp_path,monkeypatch,request):
+    scope=getattr(request,"param",SCOPE)
+    n=len(scope.equipment_ids)
     fixture=fixtures.NativeReviewTest()
     fixture.setUp()
     try:
         original=deepcopy(fixture.doc["sources"])
         # Every invented machine shares the fixture shape; each logical source
         # and machine is distinct. The fifth machine/camera catalogue are excluded.
-        for eq in sorted(SCOPE.equipment_ids-{EQ}|{"DEMO-OTHER"}):
+        for eq in sorted(scope.equipment_ids-{EQ}|{"DEMO-OTHER"}):
             for base in original[:2]:
                 clone=deepcopy(base)
                 clone["key"]+=":"+eq
@@ -159,13 +161,13 @@ def replica(tmp_path,monkeypatch):
         migration.upgrade(Config("alembic.ini"),"head")
         engine=build_engine(url)
         with engine.begin() as c:
-            for eq in SCOPE.equipment_ids:
+            for eq in scope.equipment_ids:
                 c.execute(text("INSERT INTO equipment(id,code,name) VALUES(:e,:e,:e)"),{"e":eq})
-        aliases={eq:eq for eq in SCOPE.equipment_ids}
-        result=import_review(engine,fixture.db,hash_file(fixture.db),aliases,offline_partial_scope=True)
-        assert result["records"]=={"native_waste_reports":4,"native_waste_tags":4,
-                                   "native_machine_intervals":8,"native_defect_catalogue":0}
-        assert import_review(engine,fixture.db,hash_file(fixture.db),aliases,offline_partial_scope=True)["run"]=={"replayed":8}
+        aliases={eq:eq for eq in scope.equipment_ids}
+        result=import_review(engine,fixture.db,hash_file(fixture.db),aliases,offline_partial_scope=True,partial_scope_mode=scope.scope_mode)
+        assert result["records"]=={"native_waste_reports":n,"native_waste_tags":n,
+                                   "native_machine_intervals":2*n,"native_defect_catalogue":0}
+        assert import_review(engine,fixture.db,hash_file(fixture.db),aliases,offline_partial_scope=True,partial_scope_mode=scope.scope_mode)["run"]=={"replayed":2*n}
         yield engine
         engine.dispose()
     finally:
@@ -208,3 +210,21 @@ def test_scoped_authenticated_api_and_connector(replica,identity):  # noqa:F811
 def test_schedule_is_15_minutes_and_disabled_review():
     assert "param ingestSchedule string = '0 */15 * * * *'" in Path("infra/main.bicep").read_text()
     assert "INGEST_SCHEDULE=0 */15 * * * *" in Path("infra/private-dev.env.example").read_text()
+
+@pytest.mark.parametrize("replica",[PartialScope(SCOPE.equipment_ids|frozenset(
+    {"FUTURE-A","FUTURE-B","FUTURE-C","FUTURE-D"}),scope_mode="scale-review")],indirect=True)
+def test_scale_review_replica_same_calculations(replica):
+    with replica.connect() as c:
+        assert c.execute(text("SELECT count(DISTINCT equipment_id) FROM native_waste_reports")).scalar()==8
+        assert c.execute(text("SELECT count(*) FROM native_waste_reports WHERE equipment_id='DEMO-OTHER'")).scalar()==0
+    from backend.intelligence.native_operational import evidence
+    from backend.intelligence.cases import Principal
+    ids=SCOPE.equipment_ids|frozenset({"FUTURE-A","FUTURE-B","FUTURE-C","FUTURE-D"})
+    scope=PartialScope(ids,scope_mode="scale-review")
+    a,b=(datetime.fromisoformat(PARAMS[k].replace("Z","+00:00")) for k in ("start","end"))
+    for eq in ids:
+        result=evidence(replica,Principal("reviewer","manager",frozenset({eq})),eq,a,b,partial_scope=scope)
+        assert result["days"][0]["waste"]["partial_rate"]=="7.407407"
+        assert result["days"][0]["machine"]["candidate_mtbf_hours"]=="9.000000"
+        assert result["days"][0]["machine"]["mtbf_hours"] is None
+        assert result["library_review"]["configured_equipment_count"]==8
