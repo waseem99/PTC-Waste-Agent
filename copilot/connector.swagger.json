@@ -842,6 +842,21 @@
                       }
                     }
                   }
+                },
+                "source_resolution": {
+                  "type": "string"
+                },
+                "interval_feed_status": {
+                  "type": "string"
+                },
+                "mtbf_definition": {
+                  "type": "string"
+                },
+                "action_status": {
+                  "type": "string"
+                },
+                "poll_minutes": {
+                  "type": "integer"
                 }
               }
             }

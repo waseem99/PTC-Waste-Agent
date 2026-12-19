@@ -31,13 +31,20 @@ def main():
     os.environ["DATABASE_URL"]=url
     command.upgrade(config,"head")
     engine=build_engine(url)
+    partial=os.getenv("PARTIAL_SCOPE_FIXTURE")=="1"
+    scope=None
+    if partial:
+        from backend.ingestion.partial_scope import PartialScope
+        scope=PartialScope(frozenset({"DEMO-01","DEMO-02","DEMO-03","DEMO-04"}),
+            1,{"DEMO-01":{"draft_actions":1,"matched_draft_tags":1,"mapping_pending":1}})
     fixture=NativeReviewTest()
     fixture.setUp()
     try:
         fixture.run_stage()
         with write_tx(engine) as c:
             table=reflected(c,"equipment")["equipment"]
-            for eq in ("DEMO-01","DEMO-LEGACY","DEMO-OUTSIDE"):
+            equipment=sorted(scope.equipment_ids|{"DEMO-OUTSIDE"}) if scope else ("DEMO-01","DEMO-LEGACY","DEMO-OUTSIDE")
+            for eq in equipment:
                 c.execute(table.insert().values(id=eq,code=eq,name="Invented equipment"))
         import_review(engine,fixture.db,hash_file(fixture.db),{"DEMO-01":"DEMO-01"})
     finally:
@@ -45,7 +52,7 @@ def main():
         engine.dispose()
     tenant,api,client,actor=(str(UUID(int=i)) for i in range(1,5))
     key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
-    verifier=EntraVerifier(tenant,api,[client],{actor:Grant("manager",frozenset({"DEMO-01","DEMO-LEGACY"}))},key_resolver=lambda _token:key.public_key())
+    verifier=EntraVerifier(tenant,api,[client],{actor:Grant("manager",scope.equipment_ids|{"DEMO-OUTSIDE"} if scope else frozenset({"DEMO-01","DEMO-LEGACY"}))},key_resolver=lambda _token:key.public_key())
     now=datetime.now(timezone.utc)
     claims={"exp":now+timedelta(minutes=15),"iat":now,"nbf":now,"iss":verifier.issuer,"aud":api,
             "tid":tenant,"oid":actor,"sub":actor,"ver":"2.0","azp":client,"scp":"Waste.Access","roles":["Waste.Manager"]}
@@ -53,7 +60,7 @@ def main():
     fd=os.open(root/"fixture-token",os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
     with os.fdopen(fd,"w") as f:
         f.write(token)
-    app=create_app(url,str(dist),verifier=verifier,auth_config={"mode":"verified","tenant":tenant,"client_id":client,"scope":"api://"+api+"/Waste.Access"})
+    app=create_app(url,str(dist),verifier=verifier,partial_scope=scope,auth_config={"mode":"verified","tenant":tenant,"client_id":client,"scope":"api://"+api+"/Waste.Access"})
     uvicorn.run(app,host="127.0.0.1",port=8001,access_log=False,log_level="warning")
 
 if __name__=="__main__":

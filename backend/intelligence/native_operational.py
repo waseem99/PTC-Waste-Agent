@@ -118,8 +118,10 @@ def aggregate(days,has_complete_waste):
         whole_rate=rate(whole,good+whole,good),partial_rate=rate(partial,good+partial,good)),"complete_same_unit"
 
 
-def evidence(engine,principal,equipment_id,start,end,*,model=False):
+def evidence(engine,principal,equipment_id,start,end,*,model=False,partial_scope=None):
     authorize(principal,equipment_id,{"manager","operator","reviewer"})
+    if partial_scope is not None and equipment_id not in partial_scope.equipment_ids:
+        raise RuleError("forbidden")
     guard(engine)
     a,b=window(start,end)
     if b-a>timedelta(days=31 if model else 366):
@@ -162,6 +164,27 @@ def evidence(engine,principal,equipment_id,start,end,*,model=False):
                 range_totals=total,range_totals_reason=reason,days=ordered,quality_events=None,
                 forecast_status="historical_training_and_approval_required",target_status="native_targets_not_approved",
                 recommendations=None)
+            if partial_scope is not None:
+                from backend.ingestion.partial_scope import candidate_mtbf, MTBF_DEFINITION, POLL_MINUTES
+                data.update(mode="partial-scope-review",poll_minutes=POLL_MINUTES,
+                    source_resolution="historical_daily",interval_feed_status="awaiting_15_minute_source_and_count_mode",
+                    mtbf_definition=MTBF_DEFINITION,action_status="draft_mapping_and_sme_approval_required")
+                if not model:
+                    data["library_review"]={"catalogue_codes":partial_scope.catalogue_count,
+                        **partial_scope.library_counts.get(equipment_id,{"draft_actions":0,"matched_draft_tags":0,"mapping_pending":0}),
+                        "active_actions":0}
+                if total is not None:
+                    for name in ("whole_waste","whole_rate"):
+                        total.pop(name,None)
+                for row in ordered:
+                    if row["waste"] is not None:
+                        for name in ("whole_waste","whole_denominator","whole_rate","partial_exceeds_whole"):
+                            row["waste"].pop(name,None)
+                    if row["machine"] is not None:
+                        row["machine"]["mtbf_reason"]="updt_event_count_policy_unconfirmed"
+                        if not model:
+                            left,right=intervals[row["production_day"]][0]["window_start"],intervals[row["production_day"]][0]["window_end"]
+                            row["machine"].update(candidate_mtbf(intervals[row["production_day"]],left,right))
             if model:
                 # Raw defect text, operator descriptions, comments and catalogue
                 # definitions are never sent to the model-facing connector.

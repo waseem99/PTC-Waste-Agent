@@ -221,7 +221,24 @@ def check_active(conn,t):
             previous[eq]=b
 
 
-def import_review(engine,path,expected_sha,aliases,*,units=None,expected_heads=None):
+def scoped_sources(sources, aliases):
+    """Filter a verified snapshot by an explicit subset; never copy out-of-scope facts."""
+    selected={}
+    for key,source in sources.items():
+        if source["kind"] not in {"waste","states"}:
+            continue
+        original=source["records"]
+        reports=[r for r in original.get("waste_reports",[]) if r["equipment"] in aliases]
+        ids={r["id"] for r in reports}
+        tags=[r for r in original.get("waste_tags",[]) if r["report_id"] in ids]
+        states=[r for r in original.get("machine_intervals",[]) if r["equipment"] in aliases]
+        records={k:v for k,v in (("waste_reports",reports),("waste_tags",tags),("machine_intervals",states)) if v}
+        if records:
+            selected[key]=dict(source,records=records)
+    return selected
+
+
+def import_review(engine,path,expected_sha,aliases,*,units=None,expected_heads=None,offline_partial_scope=False):
     """Import active staged sources as immutable versions in one serialized transaction."""
     units={} if units is None else units
     expected_heads={} if expected_heads is None else expected_heads
@@ -230,6 +247,12 @@ def import_review(engine,path,expected_sha,aliases,*,units=None,expected_heads=N
     check(len(set(aliases.values()))==len(aliases),"native_alias_collision")
     check(set(units)<=set(aliases) and all(v is None or isinstance(v,str) and 0<len(v)<=128 for v in units.values()),"invalid_native_units")
     sources=review_snapshot(path,expected_sha)
+    if offline_partial_scope:
+        # A fresh, explicitly isolated review replica only. No private-dev or production writes.
+        check(os.getenv("APP_MODE","synthetic")=="synthetic" and engine.dialect.name=="sqlite","offline_scope_required")
+        from backend.ingestion.partial_scope import PartialScope
+        PartialScope(frozenset(aliases.values()))
+        sources=scoped_sources(sources,aliases)
     check(set(expected_heads)<=set(sources) and all(isinstance(v,str) and HEX.fullmatch(v) for v in expected_heads.values()),"invalid_native_predecessor")
     observed={r["equipment"] for s in sources.values() for c in ("waste_reports","machine_intervals") for r in s["records"].get(c,[])}
     check(set(aliases)==observed,"native_equipment_mapping_incomplete")
@@ -238,6 +261,11 @@ def import_review(engine,path,expected_sha,aliases,*,units=None,expected_heads=N
         t=reflected(conn,*TABLES,"equipment")
         master=t["equipment"]
         known=set(conn.execute(select(master.c.id)).scalars())
+        if offline_partial_scope:
+            check(known==set(aliases.values()),"scoped_replica_master_mismatch")
+            for name in ("native_waste_reports","native_machine_intervals"):
+                check(set(conn.execute(select(t[name].c.equipment_id).distinct()).scalars())<=known,"scoped_replica_contains_other_equipment")
+            check(not conn.execute(select(t["native_defect_catalogue"].c.id).limit(1)).first(),"scoped_replica_contains_legacy_catalogue")
         check(set(aliases.values())<=known,"native_equipment_master_missing")
         versions,heads=t["native_source_versions"],t["native_source_heads"]
         for key,source in sorted(sources.items()):

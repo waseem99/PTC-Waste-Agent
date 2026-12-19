@@ -15,7 +15,7 @@ FULL = {
     "ReadAgentContext": ("/copilot/cases/{case_id}/guidance", "get"),
     "AdvanceApprovedGuidance": ("/copilot/cases/{case_id}/guidance", "post"),
 }
-PROFILES = ("synthetic", "private-dev")
+PROFILES = ("synthetic", "private-dev", "partial-scope")
 
 
 def project_connector(document, *, read_only):
@@ -57,7 +57,7 @@ def build_bundle(profile, swagger, topics):
         raise ValueError("unknown_profile")
     if swagger.get("host") != "api.example.invalid":
         raise ValueError("placeholder_host_required")
-    read_only = profile == "private-dev"
+    read_only = profile != "synthetic"
     connector = project_connector(swagger, read_only=read_only)
     result = deepcopy(topics)
     if result.get("mode") != "synthetic-review-only":
@@ -75,10 +75,23 @@ def build_bundle(profile, swagger, topics):
         waste.pop("handoff")
         waste["state"] += " Private-dev is read-only: no guidance, handoff, commands or mutations. Refer investigations requiring action to an authorized human."
         result["forbidden"] += ["guidance actions", "agent handoff", "all mutations"]
+    allowed = READ if read_only else FULL
+    if profile == "partial-scope":
+        result["mode"] = "partial-scope-read-only-review-only"
+        allowed = {"ReadNativeWasteEvidence": READ["ReadNativeWasteEvidence"]}
+        connector["paths"] = {"/copilot/native-evidence": connector["paths"]["/copilot/native-evidence"]}
+        result["topics"][0]["tools"] = list(allowed)
+        result["topics"][0]["state"] = (
+            "Read only the selected scoped equipment's partial rejection counts, rates, denominator, "
+            "tag shares and source window. Historical daily evidence is not 15-minute data. "
+            "MTBF is uptime divided by distinct UPDT stops; null means pending counting approval or unavailable. "
+            "No whole-waste KPI, quality events, predictions, root causes, guidance, case queue or mutations. "
+            "No raw defect descriptions or draft action text. Route action requests to the authorized human."
+        )
     files = {"connector.swagger.json": connector, "topics.json": result}
     manifest = {
         "profile": result["mode"],
-        "operations": sorted(READ if read_only else FULL),
+        "operations": sorted(allowed),
         "actual_copilot_validated": False,
         "production_authorized": False,
         "topic_format": "maker-specification-not-importable",

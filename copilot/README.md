@@ -30,3 +30,12 @@ python -m backend.microsoft.copilot_bundle --profile private-dev --output /tmp/c
 python -m pytest -q tests/test_p1_copilot_bundle.py
 ```
 Use the private-dev pair together: three GET tools, no Technical Agent handoff, no guidance or mutation. Use the synthetic pair only in an approved separate synthetic sandbox. The real connector copy is prepared privately via preflight's default read-only mode; do not mix it with synthetic topics. KPI schema now includes the window, completeness and source warnings, exact tag shares and report lineage; native denominators are explicitly exposed. An error with `native_evidence_required` must switch only to native evidence with the same scope/window, not invent or fall back; other validation errors stop. Typed API contract tests emulate tool HTTP calls with locally signed synthetic JWTs, not actual natural-language generation. Real Microsoft login, action response mapping (including error handling), solution import/export and C01–C12 prompt results are acceptance gates.
+
+## Partial-waste scoped review
+Generate `--profile partial-scope` with the bundle generator. Only ReadNativeWasteEvidence
+is exposed, with partial counts, denominator, rates, tag shares, historical window,
+cadence and missing/approval statuses. No whole-waste fields are returned from the
+scoped runtime; no draft action text, candidate MTBF, case queue or mutation. The
+separate scoped local API is verified with synthetic user identity; actual Studio
+configuration and production activation are still blocked. See
+[scoped review runbook](../docs/integration/partial-scope-review.md).
