@@ -3,7 +3,6 @@ import hashlib
 import json
 import re
 import tarfile
-from pathlib import Path
 
 from qa.azurelinux_scan_coverage import verify_coverage
 from release.image_security import evaluate
