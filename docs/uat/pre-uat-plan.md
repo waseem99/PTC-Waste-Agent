@@ -23,6 +23,21 @@ Scope: WA-034 through WA-037, synthetic only. No customer data or tenant configu
 | S04 | 037 | 15 concurrent synthetic users, 150 requests mixed short KPI, quality, case, status and five-month analytics. Measure p95/errors/RPS; provisional local gate p95 <=10s and zero errors. Not approved SLA. | qa/load_test.py, CI performance artifact |
 | S05 | 037 | SQLite backup/restore and replay; disposable SQL Server migration/domain smoke; Bicep compile/Functions package. | test_microsoft.py, SQL compatibility and infrastructure CI |
 
+## Source cadence and managed route additions
+
+| ID | Expected result | Owner / evidence |
+|---|---|---|
+| D06 | Hourly partial waste totals reconcile by equipment, timestamp, numerator and denominator; no averaging of rates. | Data QA / waste-hourly.csv |
+| D07 | Quality defects reconcile every 15 minutes; an interval with no delivered file is not treated as zero. | Data QA / quality-15min.csv |
+| D08 | Hourly and 15-minute streams age independently; duplicate, revised, late and out-of-order observations do not inflate totals. | QA / replay records |
+| D09 | Confirm actual source time zone, interval start/end convention, revision identity and missing/zero semantics before accepting real records. | Source owner / source-contract.csv |
+| D10 | MTBF = uptime / unplanned downtime stops; no denominator yields N/A. Verify actual UPDT and uptime definitions independently. | SME / machine-states-mtbf.csv |
+| A07 | Only explicitly selected defect codes may map to approved actions; samples remain unapproved, unmatched or withdrawn actions cannot execute. | SME / defect-action-scope.csv |
+| S06 | Exact managed ZIP, dependency/SBOM/scan, disabled local smoke, API fixture, rollback and load evidence recompute from the same run. | CI managed-release-gate |
+| S07 | Custom Functions security hold remains independent; no managed host security, Azure connection, polling or deployment authorization is inferred. | IT / security receipts |
+
+Use [header-only reconciliation templates](reconciliation/README.md) privately. No real results or approval are stored in Git.
+
 ## PTC-only acceptance (all pending)
 - [ ] IT: private repository, reviewed PR chain, approved environments and identity/network permissions, actual Azure SQL migration/restore, recovery objectives and availability plan.
 - [ ] Data owner/SME: approved file/List schemas, source mappings and five-month history; compare independently reconciled totals, denominators, thresholds, VI and MTBF definitions against actual data. Record mismatches privately.

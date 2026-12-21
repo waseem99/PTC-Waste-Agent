@@ -1,0 +1,1 @@
+test_id,candidate_commit,artifact_sha256,environment,prerequisite,expected_result,actual_result,status,evidence_private,severity,defect_reference,owner,retest_result,reviewer_private,approval_date,notes

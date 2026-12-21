@@ -152,6 +152,30 @@ def evaluate(lock, sbom, scan):
             "managed_host_security_verified":False,"deployment_authorized":False,"production_authorized":False}
 
 
+def review_evidence(result, root, lock_digest):
+    """Recompute the package evidence from its immutable inventory."""
+    paths=[root/"sbom.cdx.json",root/"findings.json",root/"python-audit.json",root/"wheels.json",root/"package-smoke.json",root/"verified-fixture-image.json"]
+    sbom, scan, audit, wheels, smoke, fixture=(json.loads(path.read_text()) for path in paths)
+    validate_receipt(fixture,result["commit"],lock_digest)
+    if (not isinstance(audit,dict) or not isinstance(audit.get("dependencies"),list)
+            or {normalize(d["name"]):d["version"] for d in audit["dependencies"]}!=result["lock"]
+            or len(audit["dependencies"]) != len(result["lock"])
+            or any(d.get("skip_reason") or d.get("vulns") != [] for d in audit["dependencies"])):
+        raise ValueError("Python audit failed or incomplete")
+    if not wheels or not all(re.fullmatch(r"[0-9a-f]{64}",v) for v in wheels.values()):
+        raise ValueError("Wheel checksum inventory missing")
+    if (smoke.get("mode")!="local_azurelinux_python_and_disposable_sql_fixture"
+            or smoke.get("managed_host_validated") is not False or smoke.get("production_authorized") is not False):
+        raise ValueError("Smoke is not isolated review evidence")
+    if not all(smoke.get(k) is True for k in ("bindings_indexed","polling_blocked","disabled_health","exact_dependencies","driver18_discovered","sql_odbc_smoke")):
+        raise ValueError("Package smoke incomplete")
+    result.update(evaluate(result["lock"],sbom,scan))
+    result.update(fixture_commit=fixture["fixture_commit"],fixture_image_id=fixture["fixture_image_id"],
+                  custom_functions_image_cleared=False,managed_host_security_verified=False)
+    result["evidence_sha256"]={path.name:digest(path.read_bytes()) for path in paths}
+    return result
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("operation",choices=["build","verify","gate"])
@@ -165,25 +189,7 @@ def main():
     else:
         result=verify(args.package,args.stage,args.commit)
     if args.operation=="gate":
-        root=args.evidence
-        paths=[root/"sbom.cdx.json",root/"findings.json",root/"python-audit.json",root/"wheels.json",root/"package-smoke.json",root/"verified-fixture-image.json"]
-        sbom, scan, audit, wheels, smoke, fixture=(json.loads(path.read_text()) for path in paths)
-        validate_receipt(fixture,args.commit,digest((args.stage/"requirements.txt").read_bytes()))
-        if (not isinstance(audit,dict) or not isinstance(audit.get("dependencies"),list)
-                or {normalize(d["name"]):d["version"] for d in audit["dependencies"]}!=result["lock"]
-                or any(d.get("vulns") for d in audit["dependencies"])):
-            raise ValueError("Python audit failed or incomplete")
-        if not wheels or not all(re.fullmatch(r"[0-9a-f]{64}",v) for v in wheels.values()):
-            raise ValueError("Wheel checksum inventory missing")
-        if (smoke.get("mode")!="local_azurelinux_python_and_disposable_sql_fixture"
-                or smoke.get("managed_host_validated") is not False or smoke.get("production_authorized") is not False):
-            raise ValueError("Smoke is not isolated review evidence")
-        if not all(smoke.get(k) is True for k in ("bindings_indexed","polling_blocked","disabled_health","exact_dependencies","driver18_discovered","sql_odbc_smoke")):
-            raise ValueError("Package smoke incomplete")
-        result.update(evaluate(result["lock"],sbom,scan))
-        result.update(fixture_commit=fixture["fixture_commit"],fixture_image_id=fixture["fixture_image_id"],
-                      custom_functions_image_cleared=False,managed_host_security_verified=False)
-        result["evidence_sha256"]={path.name:digest(path.read_bytes()) for path in paths}
+        result=review_evidence(result,args.evidence,digest((args.stage/"requirements.txt").read_bytes()))
     print(json.dumps(result,indent=2))
     if args.operation=="gate" and not result["package_policy_passed"]:
         raise SystemExit("Managed package security gate failed")

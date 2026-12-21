@@ -1,13 +1,13 @@
 # Proposed architecture
 
-Generic implementation baseline; deployment details must be approved in the target environment.
+Generic implementation baseline; deployment details must be approved in the target environment. The preferred Functions alternative is a managed Python code-only review candidate, not a validated Azure host. The custom Functions container remains excluded until its security hold is resolved. See [managed release handoff](release/managed-review-handoff.md).
 
 ```mermaid
 flowchart TD
-    A[Quality observation data] --> G[SharePoint / Graph adapter]
-    B[Waste report files] --> G
+    A[Quality observations — 15-minute updates] --> G[SharePoint / Graph adapter]
+    B[Partial waste — hourly updates] --> G
     C[Equipment state files] --> G
-    G --> F[Azure Functions ingestion]
+    G --> F[Managed Functions candidate — polling disabled]
     F --> S[(Azure SQL)]
     S <--> API[FastAPI services on Azure App Service]
     UI[React TypeScript UI] <--> API
