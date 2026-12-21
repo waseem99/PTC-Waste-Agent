@@ -1,0 +1,1 @@
+equipment_id,interval_start,interval_end,time_zone,source_revision,delivery_status,expected_waste,actual_waste,expected_input,actual_input,expected_rate_pct,actual_rate_pct,delta_percentage_points,tolerance_percentage_points,result,evidence_private,notes

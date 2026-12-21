@@ -385,3 +385,67 @@ jobs:
             final-engineering-gate.json
           if-no-files-found: error
       - run: echo "Synthetic engineering candidate checks passed. No production authorization."
+  managed-release-gate:
+    # Independent engineering review only; never converts a held custom image into a release.
+    needs: [python, frontend, container, secret-scan, browser, infrastructure, sql-compat, dependency-audit, performance, release-candidate, private-image, image-security, managed-code-review]
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify reviewed base ancestry
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git merge-base --is-ancestor "$BASE_SHA" HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify prerequisite results
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          printf '%s' "$NEEDS_JSON" > reviewed-jobs.json
+          python -c 'import json; from release.managed_release_gate import validate_jobs; validate_jobs(json.load(open("reviewed-jobs.json")))'
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-release-candidate
+          path: reviewed-synthetic
+      - uses: actions/download-artifact@v4
+        with:
+          name: private-dev-deployment-review
+          path: reviewed-private
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-performance-evidence
+          path: reviewed-performance
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-security-synthetic-api
+          path: reviewed-security-synthetic
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-security-private-api
+          path: reviewed-security-private
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-security-private-functions
+          path: reviewed-security-custom
+      - uses: actions/download-artifact@v4
+        with:
+          name: managed-functions-code-review
+          path: reviewed-managed
+      - name: Independently recompute managed engineering evidence
+        run: |
+          python -m release.managed_release_gate reviewed-synthetic reviewed-private reviewed-performance reviewed-security-synthetic reviewed-security-private reviewed-security-custom reviewed-managed . reviewed-jobs.json "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" > managed-engineering-gate.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: managed-engineering-review-gate
+          path: managed-engineering-gate.json
+          if-no-files-found: error

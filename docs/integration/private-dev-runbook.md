@@ -1,5 +1,7 @@
 # Production integration preparation — review only
 
+> Current candidate: [managed Functions review only](../release/managed-review-handoff.md). Custom Functions is held. Do not provision, deploy, enable polling, or import actual records from this runbook.
+
 This is the next implementation slice on PR #54. No tenant request, Azure connection, provisioning, permissions change, or client-data import was made. The actual application still refuses non-synthetic APP_MODE; do not turn off that guard. The SQL probe is separate from the application, read-only, and not evidence of live runtime support. Repository remains public until owner changes it.
 
 ## 1. Private preparation

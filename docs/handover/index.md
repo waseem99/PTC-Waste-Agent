@@ -1,5 +1,5 @@
 # WA-040 — Handover index and ownership
-Synthetic draft material; actual training and handover acceptance have not occurred.
+Synthetic draft material; actual training and handover acceptance have not occurred. Start with the [managed release handoff](../release/managed-review-handoff.md) and [reconciliation templates](../uat/reconciliation/README.md). Do not use earlier custom Functions deployment steps as authorization.
 
 | Deliverable | Reference | Acceptance owner |
 |---|---|---|
