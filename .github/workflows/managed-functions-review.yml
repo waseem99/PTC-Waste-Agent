@@ -1,7 +1,15 @@
 name: Managed Functions code-only security study
 on:
   pull_request:
-    branches: [test/p2-recovery-handover, feat/filtered-action-scope]
+    branches: [feat/source-specific-cadence-review]
+  workflow_call:
+    inputs:
+      fixture_run_id:
+        required: true
+        type: string
+      fixture_commit:
+        required: true
+        type: string
 permissions:
   contents: read
   actions: read
@@ -9,10 +17,13 @@ jobs:
   managed-package:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      FIXTURE_RUN: ${{ inputs.fixture_run_id || '50759512583' }}
+      FIXTURE_SHA: ${{ inputs.fixture_commit || 'd0301e430879b9840a224e01be40bc3353c10c3b' }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -24,45 +35,40 @@ jobs:
           python - <<'PY'
           import json,os,subprocess
           repo=os.environ["GITHUB_REPOSITORY"]
-          r=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/actions/runs/50241494597"]))
-          assert r["head_sha"]=="c2aaddafae72096b5d22663dfb1292e74fc52066" and r["name"]=="Foundation CI" and r["status"]=="completed"
-          jobs=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/actions/runs/50241494597/jobs?per_page=100"]))["jobs"]
-          assert any(j["name"].endswith("private-api)") and j["conclusion"]=="success" for j in jobs)
+          run=os.environ["FIXTURE_RUN"]
+          sha=os.environ["FIXTURE_SHA"]
+          assert run.isdecimal()
+          r=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/actions/runs/{run}"]))
+          assert r["head_sha"]==sha and r["name"]=="Foundation CI"
+          # For future same-run reusable calls, the Foundation workflow itself is still running.
+          assert r["status"]=="completed" or run==os.environ["GITHUB_RUN_ID"]
+          jobs=json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/actions/runs/{run}/jobs?per_page=100"]))["jobs"]
+          assert any(j["name"]=="image-security (private-dev-deployment-review, api-image.tar.gz, private-api)" and j["conclusion"]=="success" for j in jobs)
           PY
       - uses: actions/download-artifact@v4
         with:
           name: private-dev-deployment-review
-          run-id: 50241494597
+          run-id: ${{ env.FIXTURE_RUN }}
           github-token: ${{ github.token }}
           path: frozen-bundle
       - uses: actions/download-artifact@v4
         with:
           name: candidate-security-private-api
-          run-id: 50241494597
+          run-id: ${{ env.FIXTURE_RUN }}
           github-token: ${{ github.token }}
           path: frozen-security
       - name: Check exact image, manifest and scan coverage
         run: |
           mkdir -p managed-evidence
           python - <<'PY'
-          import json, hashlib
+          import json, os, subprocess
           from pathlib import Path
-          from release.private_bundle import verify
-          from release.image_security import evaluate
-          from qa.azurelinux_scan_coverage import verify_coverage
-          bundle=Path("frozen-bundle")
-          sec=Path("frozen-security")
-          commit="c2aaddafae72096b5d22663dfb1292e74fc52066"
-          image="sha256:c07b223ae011588c429e397dd8c2a49727fe324f8cc488553e62ee97cb76db99"
-          m=verify(bundle)
-          assert m["commit"]==commit and m["images"]["api"]==image
-          raw,sbom=(json.loads((sec/n).read_text()) for n in ("findings.json","sbom.cdx.json"))
-          gate=evaluate(raw,sbom,commit,image,"private-api")
-          gate["sha256"]={n:hashlib.sha256((sec/n).read_bytes()).hexdigest() for n in ("findings.json","sbom.cdx.json")}
-          assert gate==json.loads((sec/"gate.json").read_text()) and gate["policy_passed"] and not gate["unknown_severity_review_required"]
-          assert verify_coverage(raw,sbom,(bundle/"api-os-names.txt").read_text())==json.loads((sec/"azurelinux-coverage.json").read_text())
-          Path("managed-evidence/verified-fixture-image.json").write_text(json.dumps(gate,indent=2))
-          Path("expected-image.txt").write_text(image)
+          from release.managed_fixture import verify_fixture
+          candidate=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+          receipt=verify_fixture(Path("frozen-bundle"),Path("frozen-security"),Path.cwd(),
+                                 os.environ["FIXTURE_SHA"],candidate)
+          Path("managed-evidence/verified-fixture-image.json").write_text(json.dumps(receipt,indent=2))
+          Path("expected-image.txt").write_text(receipt["fixture_image_id"])
           PY
           docker load -i frozen-bundle/api-image.tar.gz
           test "$(docker image inspect "$(cat expected-image.txt)" --format '{{.Id}}')" = "$(cat expected-image.txt)"

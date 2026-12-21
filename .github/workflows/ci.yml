@@ -5,6 +5,7 @@ on:
     branches: [main]
 permissions:
   contents: read
+  actions: read
 jobs:
   python:
     runs-on: ubuntu-latest
@@ -334,6 +335,18 @@ jobs:
           name: candidate-security-${{ matrix.role }}
           path: security-evidence/
           if-no-files-found: error
+  managed-code-review:
+    # Separate evidence only: even if the Functions custom-image scan fails, evaluate
+    # the managed payload using the exact passed API fixture from this workflow.
+    needs: [private-image, image-security]
+    if: always() && !cancelled() && needs.private-image.result == 'success'
+    uses: ./.github/workflows/managed-functions-review.yml
+    with:
+      fixture_run_id: ${{ github.run_id }}
+      fixture_commit: ${{ github.event.pull_request.head.sha || github.sha }}
+    permissions:
+      contents: read
+      actions: read
   release-gate:
     needs: [python, frontend, container, secret-scan, browser, infrastructure, sql-compat, dependency-audit, performance, release-candidate, private-image, image-security]
     runs-on: ubuntu-24.04
