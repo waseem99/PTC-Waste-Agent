@@ -14,6 +14,10 @@ test("partial-scope read-only dashboard and one-tool model profile",async({page,
   await expect(page.getByRole("heading",{name:"Daily partial rejection"})).toBeVisible();
   await expect(page.getByText("7.407407%",{exact:true}).first()).toBeVisible();
   await expect(page.getByText("15 min",{exact:true})).toBeVisible();
+  await expect(page.getByText("60 min",{exact:true})).toBeVisible();
+  await expect(page.getByText("Unconfirmed",{exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Partial waste interval review"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Quality defect interval review"})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Machine sample actions"})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Action-eligible defect codes"})).toBeVisible();
   await expect(page.getByText("Selected workbook filter only")).toBeVisible();
@@ -31,6 +35,10 @@ test("partial-scope read-only dashboard and one-tool model profile",async({page,
   expect(dto.days[0].machine.candidate_mtbf_hours).toBeUndefined();
   expect(dto.days[0].machine.mtbf_hours).toBeNull();
   expect(dto.library_review).toBeUndefined();
+  expect(dto.source_freshness.waste.update_minutes).toBe(60);
+  expect(dto.source_freshness.quality.update_minutes).toBe(15);
+  expect(dto.source_review.quality.intervals[0].defect_counts).toBeUndefined();
+  expect(dto.source_review.waste.totals).toBeNull();
   await page.screenshot({path:info.outputPath("partial-scope-synthetic.png"),fullPage:true});
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBeTruthy();

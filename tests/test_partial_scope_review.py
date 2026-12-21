@@ -228,3 +228,26 @@ def test_scale_review_replica_same_calculations(replica):
         assert result["days"][0]["machine"]["candidate_mtbf_hours"]=="9.000000"
         assert result["days"][0]["machine"]["mtbf_hours"] is None
         assert result["library_review"]["configured_equipment_count"]==8
+
+
+def test_mixed_source_model_projection(replica,identity):  # noqa:F811
+    from dataclasses import replace
+    from backend.ingestion.mixed_feed_review import build_review
+    from test_mixed_feed_review import synthetic_document,CODE
+    verifier,token=identity
+    scope=replace(SCOPE,catalogue_count=1,eligible_action_codes=frozenset({CODE}))
+    scope=replace(scope,feed_review=build_review(synthetic_document(),scope))
+    app=FastAPI()
+    app.include_router(router(replica,verifier,partial_scope=scope))
+    pack=build_bundle("partial-scope",*templates())
+    with TestClient(app) as c:
+        dash=c.get("/api/v1/verified/native/evidence",params=PARAMS,headers={"Authorization":token()}).json()
+        assert dash["source_freshness"]["waste"]["update_minutes"]==60
+        assert dash["source_freshness"]["quality"]["update_minutes"]==15
+        assert dash["source_review"]["waste"]["available_intervals"]==2
+        assert dash["source_review"]["quality"]["intervals"][0]["eligible_defect_count"]==3
+        model=dispatch(c,pack,"ReadNativeWasteEvidence",PARAMS,authorization=token()).json()
+        schema=pack["connector.swagger.json"]["paths"]["/copilot/native-evidence"]["get"]["responses"]["200"]["schema"]
+        assert_projected(model,schema)
+        assert CODE not in json.dumps(model)
+        assert model["quality_events"] is None and model["recommendations"] is None

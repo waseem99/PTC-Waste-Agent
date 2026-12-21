@@ -36,7 +36,7 @@ configuration belongs in Git or CI.**
    fixture or an authorized test identity, never a maker/shared connection.
 5. Check manager/operator/outsider reads and equipment enumeration, deny legacy
    paths and POST, no draft text in the model-facing native response. Dashboard
-   displays historical grain, 15-minute intended cadence, formula and clearly
+   displays historical grain, independent hourly waste and 15-minute quality update contracts, formula and clearly
    provisional observed UPDT episode candidate where coverage supports it.
    Only the human dashboard shows reference/eligible counts, sample counts and
    unclassified tag counts plus configured scope and candidate expansion count.
@@ -54,12 +54,12 @@ configuration belongs in Git or CI.**
   multiple defect codes); no automatic mapping. Separate machine/channel-specific
   action/SOP approval, triggers/targets and verification windows. Missing draft
   coverage remains an escalation, not inferred advice.
-- Actual 15-minute feed shape, incremental vs cumulative mode, source IDs,
+- Actual hourly waste and 15-minute quality feed shapes, incremental vs cumulative mode, source IDs,
   correction/replay handling, count units, timezone and interval cutoffs. The
   proposed incremental normalization function does not start polling or write data.
 - Exact UPDT classification and stop count source, exclusions and carrying stops
   across intervals/days plus approved worked examples. Formula code is implemented;
-  official MTBF null pending count policy. No 15-minute metrics inferred from daily totals.
+  official MTBF null pending count policy. No fine-grained metrics inferred from daily totals.
 - Verified identity/network/SharePoint/Copilot Studio tenant and exact-image security,
   real data/history coverage and signed IT/business acceptance. No active native action,
   target, forecast or quality-event claim. No production import or deployment.
@@ -103,3 +103,35 @@ and `timestamp_position="snapshot"`; include both boundary observations and
 a source-confirmed epoch. Never set a mode by detecting a numerical pattern.
 A failed review requires explicit corrected source evidence, not overwriting
 a prior accepted history. Outputs must remain in the isolated review environment.
+
+
+## Confirmed separate source clocks
+
+The prior single-feed rehearsal is superseded for new reviews. The dispatcher
+still checks every 15 minutes, but only due sources run. Waste defaults to 60
+minutes and quality to 15 minutes. Machine state cadence is not confirmed.
+A synthetic-only runner accepts separate fixture directories via
+`CONNECTOR_CADENCE_FIXTURES` (JSON object keyed by waste, quality, states)
+and optional `CONNECTOR_SOURCE_CADENCES` with exact keys waste=60, quality=15,
+states=null. Each fixture manifest must represent one source kind. No live
+connector API accepts this configuration; leave timers disabled.
+
+For an offline v3 scope profile, copy the v2 fields, change version to
+`partial-scope-review-v3`, add `source_cadences` with those three keys and
+`feed_review_sha256` (null if unavailable, otherwise SHA-256 of the private
+sibling feed-review.json). The sidecar is a `mixed-source-review-v1` object
+with waste and quality keys, either nullable. Waste declares start/end,
+count_mode, timestamp_position, unit and rows. Quality declares start/end
+and batches. Each row or batch is wrapped in revision, previous_revision
+(null for revision 1) and record. Quality records contain equipment_id,
+start/end, source_id and events with event_id, observed_at, defect_code,
+count. Explicit empty batches mean no reported occurrences; missing batches
+mean unknown. See ADR 0011 and synthetic tests for reproducible examples.
+This canonical shape is a proposed adapter boundary, not a statement about
+actual source columns, counts or time-zone semantics.
+
+Run targeted tests:
+`python -m pytest -q tests/test_source_cadence.py tests/test_mixed_feed_review.py tests/test_scheduled_source_review.py tests/test_partial_scope_review.py`.
+Use the native partial-scope browser suite and Foundation CI for regression.
+Production remains NO-GO until actual source reconciliation, IT access,
+approved mappings, reviewed SOPs, stop policy and UAT/approval.

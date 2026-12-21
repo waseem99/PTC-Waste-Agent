@@ -20,12 +20,16 @@ def configuration(reader):
             raise GraphError("invalid_manifest")
     return digest([source.alias,source.drive_id,source.items])
 
-def start(engine,key):
+def start(engine,key,*,due_since=None):
     with write_tx(engine,purpose="ingestion") as conn:
         t=reflected(conn,"connector_state","connector_runs")
         s,r=t["connector_state"],t["connector_runs"]
         now=timestamp()
         state=conn.execute(select(s).where(s.c.id==key)).mappings().first()
+        # The due check is in the same serialized transaction as lease acquisition.
+        if (due_since is not None and state and state["last_status"]=="success"
+                and state["last_success"] is not None and state["last_success"]>=due_since):
+            return None,None
         if state and state["lease"] and state["lease_until"]>now:
             raise GraphError("connector_busy")
         if not state:
@@ -94,13 +98,17 @@ def apply_item(engine,key,run,reader,row,spec,revision,payload):
         conn.execute(r.update().where(r.c.id==run).values(**{field:r.c[field]+1}))
         return status
 
-def sync(engine,reader,*,backfill=None,reset=False):
+def sync(engine,reader,*,backfill=None,reset=False,due_since=None):
     """Atomic per-file import; checkpoint only after entire selected batch succeeds.
 
     Callers may inject mocked Graph transport; real ingestion into live SQL remains disabled.
     Backfill is a full enumeration over approved manifest windows, never a modified-time filter.
     """
     guard(engine)
+    if due_since is not None:
+        import os
+        if os.getenv("APP_MODE","synthetic")!="synthetic" or engine.dialect.name!="sqlite" or backfill or reset:
+            raise GraphError("scheduled_review_requires_synthetic_sqlite")
     key=configuration(reader)
     selected=set(reader.source.items)
     if backfill:
@@ -116,7 +124,9 @@ def sync(engine,reader,*,backfill=None,reset=False):
                 selected.add(item)
         if not selected:
             raise GraphError("empty_backfill_manifest")
-    run,checkpoint=start(engine,key)
+    run,checkpoint=start(engine,key,due_since=due_since)
+    if run is None:
+        return {"status":"not_due"}
     try:
         rows,new_checkpoint=reader.delta(None if backfill or reset else checkpoint)
         found={row["id"] for row in rows if row["id"] in selected}

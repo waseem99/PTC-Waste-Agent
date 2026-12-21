@@ -1,6 +1,6 @@
 """Scoped read-only intelligence over versioned native evidence."""
 from collections import defaultdict
-from datetime import timedelta
+from datetime import timedelta, datetime, timezone
 from sqlalchemy import select,func
 from backend.intelligence.common import begin_read,guard,reflected,window,RuleError
 from backend.intelligence.cases import authorize
@@ -167,8 +167,10 @@ def evidence(engine,principal,equipment_id,start,end,*,model=False,partial_scope
             if partial_scope is not None:
                 from backend.ingestion.partial_scope import candidate_mtbf, MTBF_DEFINITION, POLL_MINUTES
                 data.update(mode="partial-scope-review",poll_minutes=POLL_MINUTES,
-                    source_resolution="historical_daily",interval_feed_status="awaiting_15_minute_source_and_count_mode",
+                    source_resolution="historical_daily",interval_feed_status="awaiting_hourly_waste_and_quality_source_contracts",
                     mtbf_definition=MTBF_DEFINITION,action_status="draft_mapping_and_sme_approval_required")
+                from backend.ingestion.mixed_feed_review import evidence_projection
+                data.update(evidence_projection(partial_scope,equipment_id,a,b,ordered,datetime.now(timezone.utc),model=model))
                 if not model:
                     data["library_review"]={"catalogue_codes":partial_scope.catalogue_count,
                         **partial_scope.library_counts.get(equipment_id,{"draft_actions":0,"matched_draft_tags":0,"mapping_pending":0}),

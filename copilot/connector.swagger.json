@@ -857,6 +857,189 @@
                 },
                 "poll_minutes": {
                   "type": "integer"
+                },
+                "source_freshness": {
+                  "type": "object",
+                  "properties": {
+                    "waste": {
+                      "type": "object",
+                      "properties": {
+                        "update_minutes": {
+                          "type": "integer",
+                          "x-nullable": true
+                        },
+                        "latest_evidence_end": {
+                          "type": "string",
+                          "x-nullable": true
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "grain": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "quality": {
+                      "type": "object",
+                      "properties": {
+                        "update_minutes": {
+                          "type": "integer",
+                          "x-nullable": true
+                        },
+                        "latest_evidence_end": {
+                          "type": "string",
+                          "x-nullable": true
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "grain": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "states": {
+                      "type": "object",
+                      "properties": {
+                        "update_minutes": {
+                          "type": "integer",
+                          "x-nullable": true
+                        },
+                        "latest_evidence_end": {
+                          "type": "string",
+                          "x-nullable": true
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "grain": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                },
+                "source_review": {
+                  "type": "object",
+                  "properties": {
+                    "waste": {
+                      "type": "object",
+                      "properties": {
+                        "interval_minutes": {
+                          "type": "integer"
+                        },
+                        "expected_intervals": {
+                          "type": "integer",
+                          "x-nullable": true
+                        },
+                        "available_intervals": {
+                          "type": "integer"
+                        },
+                        "complete": {
+                          "type": "boolean"
+                        },
+                        "review_only": {
+                          "type": "boolean"
+                        },
+                        "totals": {
+                          "type": "object",
+                          "properties": {
+                            "good": {
+                              "type": "integer"
+                            },
+                            "partial": {
+                              "type": "integer"
+                            },
+                            "partial_rate": {
+                              "type": "string",
+                              "x-nullable": true
+                            }
+                          },
+                          "x-nullable": true
+                        },
+                        "intervals": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "start": {
+                                "type": "string"
+                              },
+                              "end": {
+                                "type": "string"
+                              },
+                              "good": {
+                                "type": "integer"
+                              },
+                              "partial": {
+                                "type": "integer"
+                              },
+                              "partial_rate": {
+                                "type": "string",
+                                "x-nullable": true
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "x-nullable": true
+                    },
+                    "quality": {
+                      "type": "object",
+                      "properties": {
+                        "interval_minutes": {
+                          "type": "integer"
+                        },
+                        "expected_intervals": {
+                          "type": "integer",
+                          "x-nullable": true
+                        },
+                        "available_intervals": {
+                          "type": "integer"
+                        },
+                        "complete": {
+                          "type": "boolean"
+                        },
+                        "review_only": {
+                          "type": "boolean"
+                        },
+                        "totals": {
+                          "type": "object",
+                          "properties": {
+                            "defect_count": {
+                              "type": "integer"
+                            },
+                            "eligible_defect_count": {
+                              "type": "integer"
+                            }
+                          },
+                          "x-nullable": true
+                        },
+                        "intervals": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "start": {
+                                "type": "string"
+                              },
+                              "end": {
+                                "type": "string"
+                              },
+                              "defect_count": {
+                                "type": "integer"
+                              },
+                              "eligible_defect_count": {
+                                "type": "integer"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "x-nullable": true
+                    }
+                  }
                 }
               }
             }

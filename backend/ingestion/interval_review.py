@@ -13,7 +13,7 @@ from backend.ingestion.partial_scope import (
 )
 from backend.intelligence.common import RuleError, digest
 
-STEP=timedelta(minutes=POLL_MINUTES)
+from backend.ingestion.source_cadence import aligned, checked_minutes
 MAX_SLOTS=10_000
 MAX_TAG_ENTRIES=100_000
 
@@ -29,10 +29,9 @@ def label(value, limit=128):
     return value
 
 
-def stamp(value):
+def stamp(value,minutes=POLL_MINUTES):
     value=interval_time(value)
-    require(not (value.minute%POLL_MINUTES or value.second or value.microsecond),
-            "invalid_15_minute_window")
+    require(aligned(value,minutes),"invalid_interval_window")
     return value
 
 
@@ -40,14 +39,15 @@ def iso(value):
     return value.isoformat()+"Z"
 
 
-def canonical_row(row, scope, cumulative, position):
+def canonical_row(row, scope, cumulative, position, minutes):
+    step=timedelta(minutes=minutes)
     keys={"equipment_id","timestamp","good","partial","tags","source_id"}
     if cumulative:
         keys.add("counter_epoch")
     require(isinstance(row,dict) and set(row)==keys,"invalid_feed_fields")
     eq=label(row["equipment_id"],64)
     require(eq in scope.equipment_ids,"forbidden")
-    at=stamp(row["timestamp"])
+    at=stamp(row["timestamp"],minutes)
     source=label(row["source_id"])
     good,partial=exact_count(row["good"]),exact_count(row["partial"])
     tags=row["tags"]
@@ -57,8 +57,8 @@ def canonical_row(row, scope, cumulative, position):
     if cumulative:
         return at,{"equipment_id":eq,"timestamp":iso(at),"good":good,"partial":partial,
                    "tags":tags,"source_id":source,"counter_epoch":label(row["counter_epoch"])}
-    start=at if position=="start" else at-STEP
-    return start,{"equipment_id":eq,"start":iso(start),"end":iso(start+STEP),"good":good,
+    start=at if position=="start" else at-step
+    return start,{"equipment_id":eq,"start":iso(start),"end":iso(start+step),"good":good,
                   "partial":partial,"tags":tags,"source_id":source}
 
 
@@ -66,27 +66,30 @@ def lineage(row):
     return {"source_id":row["source_id"],"canonical_sha256":digest(row)}
 
 
-def review_feed(rows,scope,*,count_mode,timestamp_position,start,end,unit):
+def review_feed(rows,scope,*,count_mode,timestamp_position,start,end,unit,interval_minutes=POLL_MINUTES):
+
     """Rehearse a canonical feed using an *explicit* proposed source contract.
 
     Cumulative records require independently identified epochs and adjacent
     endpoint snapshots. Never infer a reset, fill gaps, bridge epochs or
     derive fine-grained data from coarse-grained reports.
     """
+    checked_minutes(interval_minutes)
+    step=timedelta(minutes=interval_minutes)
     require(isinstance(scope,PartialScope),"invalid_review_scope")
     require(count_mode in ("incremental","cumulative"),"count_mode_confirmation_required")
     cumulative=count_mode=="cumulative"
     require(timestamp_position in (("snapshot",) if cumulative else ("start","end")),
             "timestamp_position_confirmation_required")
     label(unit)
-    left,right=stamp(start),stamp(end)
-    require(left<right and (right-left)//STEP*len(scope.equipment_ids)<=MAX_SLOTS,
+    left,right=stamp(start,interval_minutes),stamp(end,interval_minutes)
+    require(left<right and (right-left)//step*len(scope.equipment_ids)<=MAX_SLOTS,
             "invalid_or_oversize_review_window")
     require(isinstance(rows,list) and len(rows)<=MAX_SLOTS,"invalid_interval_batch")
     normalized={}
     duplicates=tag_entries=0
     for row in rows:
-        at,record=canonical_row(row,scope,cumulative,timestamp_position)
+        at,record=canonical_row(row,scope,cumulative,timestamp_position,interval_minutes)
         require(left<=at<=right if cumulative else left<=at<right,"outside_review_window")
         tag_entries+=len(record["tags"])
         require(tag_entries<=MAX_TAG_ENTRIES,"oversize_feed_tags")
@@ -103,7 +106,7 @@ def review_feed(rows,scope,*,count_mode,timestamp_position,start,end,unit):
         for (eq,at),current in sorted(normalized.items()):
             if at==left:
                 continue
-            prior=normalized.get((eq,at-STEP))
+            prior=normalized.get((eq,at-step))
             if prior is None:
                 withheld["missing_adjacent_baseline"]+=1
                 continue
@@ -117,7 +120,7 @@ def review_feed(rows,scope,*,count_mode,timestamp_position,start,end,unit):
             require(good>=0 and partial>=0 and all(v>=0 for v in tags.values()),
                     "cumulative_counter_decreased")
             inputs=[lineage(prior),lineage(current)]
-            record={"equipment_id":eq,"start":iso(at-STEP),"end":iso(at),"good":good,
+            record={"equipment_id":eq,"start":iso(at-step),"end":iso(at),"good":good,
                     "partial":partial,"tags":tags,"source_id":"derived:"+digest(inputs)}
             candidates.append(record)
             evidence[(eq,record["start"])]=inputs
@@ -125,12 +128,12 @@ def review_feed(rows,scope,*,count_mode,timestamp_position,start,end,unit):
         for record in normalized.values():
             candidates.append(record)
             evidence[(record["equipment_id"],record["start"])]=[lineage(record)]
-    intervals=normalize_incremental(candidates,scope,count_mode="incremental") if candidates else []
+    intervals=normalize_incremental(candidates,scope,count_mode="incremental",interval_minutes=interval_minutes) if candidates else []
     grouped=defaultdict(list)
     for interval in intervals:
         interval["lineage"]=evidence[(interval["equipment_id"],interval["start"])]
         grouped[interval["equipment_id"]].append(interval)
-    expected=(right-left)//STEP
+    expected=(right-left)//step
     equipment={}
     for eq in sorted(scope.equipment_ids):
         accepted=grouped[eq]
@@ -148,7 +151,7 @@ def review_feed(rows,scope,*,count_mode,timestamp_position,start,end,unit):
         equipment[eq]={"expected_intervals":expected,"accepted_intervals":len(accepted),
                        "missing_intervals":expected-len(accepted),"complete":complete,"totals":totals}
     return {"version":"interval-feed-review-v1","count_mode":count_mode,
-            "timestamp_position":timestamp_position,"unit":unit,"start":iso(left),"end":iso(right),
+            "timestamp_position":timestamp_position,"interval_minutes":interval_minutes,"unit":unit,"start":iso(left),"end":iso(right),
             "duplicate_rows":duplicates,"withheld":dict(withheld),"intervals":intervals,"equipment":equipment,
             "scope_complete":all(r["complete"] for r in equipment.values()),"production_eligible":False}
 
