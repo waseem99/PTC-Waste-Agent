@@ -230,7 +230,7 @@ def test_scale_review_replica_same_calculations(replica):
         assert result["library_review"]["configured_equipment_count"]==8
 
 
-def test_mixed_source_model_projection(replica,identity):
+def test_mixed_source_model_projection(replica,identity):  # noqa:F811
     from dataclasses import replace
     from backend.ingestion.mixed_feed_review import build_review
     from test_mixed_feed_review import synthetic_document,CODE

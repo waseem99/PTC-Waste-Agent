@@ -77,6 +77,24 @@ def test_filter_selection_and_action_gate(tmp_path):
     assert p.eligible_action_codes==frozenset(["P100A-01"])
     assert len(p.expansion_candidates)==2 and "Future A" not in p.equipment_ids
     assert p.library_counts[EQ]["draft_actions"]==1
+    from test_mixed_feed_review import synthetic_document
+    document=synthetic_document()
+    document["quality"]["batches"][0]["record"]["events"][0]["defect_code"]="P100A-01"
+    sidecar=tmp_path/"feed-review.json"
+    sidecar.write_text(json.dumps(document))
+    v3=json.loads(profile.read_text())
+    v3.update(version="partial-scope-review-v3",source_cadences={"waste":60,"quality":15,"states":None},
+              feed_review_sha256=sha256(sidecar.read_bytes()).hexdigest())
+    profile.write_text(json.dumps(v3))
+    p3=load_profile(profile,sha256(profile.read_bytes()).hexdigest())
+    assert p3.cadences.waste==60 and p3.cadences.quality==15
+    assert p3.feed_review["quality"]["intervals"][0]["eligible_defect_count"]==3
+    sidecar.write_text("{}")
+    with pytest.raises(RuleError,match="feed_review_digest"):
+        load_profile(profile,sha256(profile.read_bytes()).hexdigest())
+    v3["feed_review_sha256"]=None
+    profile.write_text(json.dumps(v3))
+    assert load_profile(profile,sha256(profile.read_bytes()).hexdigest()).feed_review is None
     pkg["mapping_queue"][0]["action_required"]=True
     target.write_text(json.dumps(pkg))
     config=json.loads(profile.read_text())
