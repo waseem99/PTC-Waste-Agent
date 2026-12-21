@@ -1,5 +1,5 @@
-"""Read-only scope and 15-minute data contract; no Azure or production writes."""
-from dataclasses import dataclass, field
+"""Read-only scope and independently configured source cadence contract."""
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -8,8 +8,9 @@ import json
 
 from backend.intelligence.common import RuleError, utc
 from backend.ingestion.native_review import MAX_COUNT
+from backend.ingestion.source_cadence import SourceCadences, aligned, checked_minutes, DISPATCH_MINUTES
 
-POLL_MINUTES = 15
+POLL_MINUTES = DISPATCH_MINUTES
 SCHEDULE = "0 */15 * * * *"
 MTBF_DEFINITION = "uptime_hours_divided_by_updt_stops_v1"
 
@@ -22,8 +23,12 @@ class PartialScope:
     scope_mode: str = "demo"
     eligible_action_codes: frozenset[str] = frozenset()
     expansion_candidates: tuple[str,...] = ()
+    cadences: SourceCadences = field(default_factory=SourceCadences)
+    feed_review: dict | None = None
 
     def __post_init__(self):
+        if not isinstance(self.cadences,SourceCadences):
+            raise RuleError("invalid_source_cadences")
         if (not isinstance(self.equipment_ids, frozenset) or (self.scope_mode=="demo" and len(self.equipment_ids)!=4)
                 or (self.scope_mode=="scale-review" and not 1<=len(self.equipment_ids)<=64)
                 or self.scope_mode not in {"demo","scale-review"}
@@ -52,9 +57,11 @@ def load_profile(path, expected_sha):
         raise RuleError("scope_digest_mismatch")
     config = json.loads(raw)
     base={"version","equipment_ids","poll_minutes","count_mode","updt_policy","library_sha256"}
-    v2=config.get("version")=="partial-scope-review-v2"
-    if (set(config)!=(base|{"scope_mode","expansion_candidates"} if v2 else base)
-            or config["version"] not in {"partial-scope-review-v1","partial-scope-review-v2"}
+    v3=config.get("version")=="partial-scope-review-v3"
+    v2=v3 or config.get("version")=="partial-scope-review-v2"
+    if (set(config)!=((base|{"scope_mode","expansion_candidates"} if v2 else base)
+                            | ({"source_cadences","feed_review_sha256"} if v3 else set()))
+            or config["version"] not in {"partial-scope-review-v1","partial-scope-review-v2","partial-scope-review-v3"}
             or config["poll_minutes"]!=POLL_MINUTES or config["count_mode"]!="pending" or config["updt_policy"]!="pending"
             or not isinstance(config["equipment_ids"],list)
             or any(not isinstance(x,str) for x in config["equipment_ids"])
@@ -93,7 +100,18 @@ def load_profile(path, expected_sha):
             allowed=validate_selection(catalogue,package["action_eligibility"])
         except (KeyError,TypeError,ValueError,ReviewError):
             raise RuleError("invalid_scope_action_eligibility") from None
-    return PartialScope(scope.equipment_ids,len(catalogue),counts,scope.scope_mode,allowed,scope.expansion_candidates)
+    scope=PartialScope(scope.equipment_ids,len(catalogue),counts,scope.scope_mode,allowed,scope.expansion_candidates,
+                       SourceCadences.from_dict(config["source_cadences"]) if v3 else SourceCadences())
+    if v3 and config["feed_review_sha256"] is not None:
+        sidecar=path.parent/"feed-review.json"
+        if sidecar.is_symlink() or not 0<sidecar.stat().st_size<=10_000_000:
+            raise RuleError("invalid_feed_review_file")
+        raw=sidecar.read_bytes()
+        if hashlib.sha256(raw).hexdigest()!=config["feed_review_sha256"]:
+            raise RuleError("feed_review_digest_mismatch")
+        from backend.ingestion.mixed_feed_review import build_review
+        scope=replace(scope,feed_review=build_review(json.loads(raw),scope))
+    return scope
 
 
 def exact_count(value):
@@ -109,12 +127,13 @@ def interval_time(value):
         raise RuleError("invalid_interval_time") from None
 
 
-def normalize_incremental(rows, scope, *, count_mode):
+def normalize_incremental(rows, scope, *, count_mode, interval_minutes=POLL_MINUTES):
     """Validate a proposed incremental feed; never infer mode or derive from daily data.
 
     This is an offline intake contract, not an activated connector/ingestion writer.
     Gaps are preserved; replay is handled by equal canonical row fingerprints.
     """
+    checked_minutes(interval_minutes)
     if count_mode != "incremental":
         raise RuleError("count_mode_confirmation_required")
     if not isinstance(rows, list) or not rows or len(rows) > 10000:
@@ -127,8 +146,8 @@ def normalize_incremental(rows, scope, *, count_mode):
         if eq not in scope.equipment_ids:
             raise RuleError("forbidden")
         a, b = interval_time(row["start"]), interval_time(row["end"])
-        if b-a != timedelta(minutes=POLL_MINUTES) or a.minute % POLL_MINUTES or a.second or a.microsecond:
-            raise RuleError("invalid_15_minute_window")
+        if b-a != timedelta(minutes=interval_minutes) or not aligned(a,interval_minutes):
+            raise RuleError("invalid_interval_window")
         good, partial = exact_count(row["good"]), exact_count(row["partial"])
         exact_count(good+partial)
         if not good and partial:

@@ -5,10 +5,10 @@ from pathlib import Path
 from backend.microsoft.graph import Source,GraphError
 
 class FixtureReader:
-    def __init__(self,directory):
+    def __init__(self,directory,*,alias=None):
         self.root=Path(directory).resolve()
         manifest=json.loads((self.root/"manifest.json").read_text())
-        self.source=Source("fixture","synthetic-fixture-drive",manifest["items"])
+        self.source=Source(alias or "fixture","synthetic-fixture-drive"+(":"+alias if alias else ""),manifest["items"])
         self.revisions=manifest["revisions"]
 
     def delta(self,checkpoint=None):

@@ -54,6 +54,8 @@ def run_poll():
         if not review_disabled():
             raise RuntimeError("Managed review package cannot activate polling")
         return {"status":"disabled","mode":"managed_code_review_only"}
+    if os.getenv("CONNECTOR_CADENCE_FIXTURES") and (os.getenv("CONNECTOR_MODE")!="mock" or os.getenv("APP_MODE","synthetic")!="synthetic"):
+        raise RuntimeError("Source cadence review is restricted to synthetic mock polling")
     if os.getenv("CONNECTOR_MODE")=="private-dev":
         from backend.microsoft.orchestrator import private_poll
         return private_poll()
@@ -66,6 +68,21 @@ def run_poll():
     from backend.microsoft.pipeline import sync
     engine=build_engine()
     try:
+        if os.getenv("CONNECTOR_CADENCE_FIXTURES"):
+            from datetime import datetime, timezone
+            from backend.ingestion.source_cadence import SourceCadences
+            from backend.microsoft.cadence_review import tick
+            fixtures=json.loads(os.environ["CONNECTOR_CADENCE_FIXTURES"])
+            if not isinstance(fixtures,dict) or not fixtures or set(fixtures)-{"waste","quality","states"}:
+                raise RuntimeError("Invalid cadence review fixtures")
+            readers=[]
+            for kind,path in sorted(fixtures.items()):
+                reader=FixtureReader(path,alias=kind)
+                if {s["kind"] for s in reader.source.items.values()}!={kind}:
+                    raise RuntimeError("Source kind mismatch")
+                readers.append(reader)
+            policy=SourceCadences.from_dict(json.loads(os.environ["CONNECTOR_SOURCE_CADENCES"])) if os.getenv("CONNECTOR_SOURCE_CADENCES") else SourceCadences()
+            return tick(engine,readers,cadences=policy,now=datetime.now(timezone.utc))
         result=sync(engine,FixtureReader(os.environ["CONNECTOR_FIXTURE_DIR"]))
         return {"status":result["status"],"mode":"synthetic"}
     finally:

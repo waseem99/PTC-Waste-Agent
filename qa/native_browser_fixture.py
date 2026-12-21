@@ -38,6 +38,10 @@ def main():
         scope=PartialScope(frozenset({"DEMO-01","DEMO-02","DEMO-03","DEMO-04"}),
             2,{"DEMO-01":{"draft_actions":1,"matched_draft_tags":1,"mapping_pending":1}},
             eligible_action_codes=frozenset({"SYNTHETIC-01"}),expansion_candidates=("Future asset",))
+        from dataclasses import replace
+        from backend.ingestion.mixed_feed_review import build_review
+        from test_mixed_feed_review import synthetic_document
+        scope=replace(scope,feed_review=build_review(synthetic_document(),scope))
     fixture=NativeReviewTest()
     fixture.setUp()
     try:

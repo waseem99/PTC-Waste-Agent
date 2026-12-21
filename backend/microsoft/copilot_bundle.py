@@ -83,9 +83,9 @@ def build_bundle(profile, swagger, topics):
         result["topics"][0]["tools"] = list(allowed)
         result["topics"][0]["state"] = (
             "Read only the selected scoped equipment's partial rejection counts, rates, denominator, "
-            "tag shares and source window. Historical daily evidence is not 15-minute data. "
+            "tag shares and source window. Partial waste updates hourly and quality defects every 15 minutes by default; use each returned source freshness and coverage independently. Historical daily evidence is not interval data. "
             "MTBF is uptime divided by distinct UPDT stops; null means pending counting approval or unavailable. "
-            "No whole-waste KPI, quality events, predictions, root causes, guidance, case queue or mutations. "
+            "Canonical source_review counts are offline review-only, not live/official quality events. Missing batches are unknown, never zero. Do not correlate quality defect occurrences with waste reject counts or infer synchronized windows. No whole-waste KPI, predictions, root causes, guidance, case queue or mutations. "
             "No raw defect descriptions or sample action text. Action review is restricted to explicitly selected defect codes; no inferred mappings or approved procedures. Route action requests to the authorized human."
         )
     files = {"connector.swagger.json": connector, "topics.json": result}

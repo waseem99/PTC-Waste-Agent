@@ -1,0 +1,106 @@
+"""Synthetic regression coverage for independent evidence windows and revisions."""
+from copy import deepcopy
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from backend.ingestion.mixed_feed_review import build_review, evidence_projection, source_rows
+from backend.ingestion.partial_scope import PartialScope, interval_time
+from backend.intelligence.common import RuleError
+
+START="2025-01-01T07:00:00Z"
+END="2025-01-01T09:00:00Z"
+EQ="DEMO-01"
+CODE="SYNTHETIC-01"
+SCOPE=PartialScope(frozenset({EQ,"DEMO-02","DEMO-03","DEMO-04"}),catalogue_count=1,eligible_action_codes=frozenset({CODE}))
+
+
+def at(minutes):
+    return (datetime.fromisoformat(START)+timedelta(minutes=minutes)).isoformat().replace("+00:00","Z")
+
+
+def envelope(record,revision=1):
+    return {"revision":revision,"previous_revision":revision-1 if revision>1 else None,"record":record}
+
+
+def synthetic_document():
+    waste=[envelope({"equipment_id":EQ,"timestamp":at(i),"good":g,"partial":p,
+                     "tags":{"invented":p},"source_id":"synthetic-waste"})
+           for i,g,p in ((0,100,5),(60,200,20))]
+    quality=[envelope({"equipment_id":EQ,"start":at(i*15),"end":at((i+1)*15),
+                       "source_id":"synthetic-quality","events":[] if i!=0 else [
+                           {"event_id":"invented-one","observed_at":at(1),"defect_code":CODE,"count":3},
+                           {"event_id":"invented-two","observed_at":at(2),"defect_code":"OTHER-SYNTH","count":2}]})
+             for i in range(8) if i!=3]
+    return {"version":"mixed-source-review-v1","waste":{"rows":waste,"count_mode":"incremental",
+            "timestamp_position":"start","start":START,"end":END,"unit":"synthetic-count"},
+            "quality":{"batches":quality,"start":START,"end":END}}
+
+
+def test_independent_coverage_weighted_waste_explicit_zero_and_missing_quality():
+    review=build_review(synthetic_document(),SCOPE)
+    a,b=interval_time(START),interval_time(END)
+    waste=source_rows(review["waste"],EQ,a,b,kind="waste")
+    quality=source_rows(review["quality"],EQ,a,b,kind="quality")
+    assert (waste["available_intervals"],waste["expected_intervals"])==(2,2)
+    assert waste["totals"]=={"good":300,"partial":25,"partial_rate":"7.692308"}
+    assert (quality["available_intervals"],quality["expected_intervals"])==(7,8)
+    assert quality["totals"] is None
+    assert quality["intervals"][0]["eligible_defect_count"]==3
+    assert quality["intervals"][0]["defect_count"]==5
+    assert quality["intervals"][1]["defect_count"]==0
+    assert source_rows(review["waste"],"DEMO-02",a,b,kind="waste")["totals"] is None
+    scope=replace(SCOPE,feed_review=review)
+    projected=evidence_projection(scope,EQ,a,b,[],datetime(2025,1,1,9,30,tzinfo=timezone.utc),model=True)
+    assert projected["source_freshness"]["waste"]["status"]=="within_cadence"
+    assert projected["source_freshness"]["quality"]["status"]=="overdue"
+    assert projected["source_freshness"]["states"]["update_minutes"] is None
+    assert "defect_counts" not in projected["source_review"]["quality"]["intervals"][0]
+
+
+def test_corrected_revision_replay_conflict_and_history_gap():
+    document=synthetic_document()
+    first=document["waste"]["rows"][0]
+    corrected=envelope(dict(first["record"],partial=6,tags={"invented":6}),2)
+    document["waste"]["rows"] += [corrected,deepcopy(corrected)]
+    review=build_review(document,SCOPE)["waste"]
+    assert review["revision_review"]["corrections"]==1
+    assert review["revision_review"]["duplicates"]==1
+    assert review["intervals"][0]["partial"]==6
+    conflict=deepcopy(corrected)
+    conflict["record"]["good"]=99
+    document["waste"]["rows"].append(conflict)
+    with pytest.raises(RuleError,match="conflicting_revision"):
+        build_review(document,SCOPE)
+    document["waste"]["rows"]=[corrected]
+    with pytest.raises(RuleError,match="revision_history_gap"):
+        build_review(document,SCOPE)
+
+
+def test_off_grid_duplicate_event_and_out_of_scope_rejected():
+    document=synthetic_document()
+    document["waste"]["rows"][0]["record"]["timestamp"]=at(15)
+    with pytest.raises(RuleError):
+        build_review(document,SCOPE)
+    document=synthetic_document()
+    document["quality"]["batches"][1]["record"]["events"]=[{
+        "event_id":"invented-one","observed_at":at(16),"defect_code":CODE,"count":3}]
+    with pytest.raises(RuleError,match="quality_event_repeated"):
+        build_review(document,SCOPE)
+    document=synthetic_document()
+    document["quality"]["batches"][0]["record"]["equipment_id"]="OUTSIDE"
+    with pytest.raises(RuleError,match="forbidden"):
+        build_review(document,SCOPE)
+
+
+def test_cumulative_hourly_gap_is_not_fabricated():
+    document=synthetic_document()
+    w=document["waste"]
+    w.update(count_mode="cumulative",timestamp_position="snapshot")
+    w["rows"]=[envelope({"equipment_id":EQ,"timestamp":at(i),"good":g,"partial":p,
+                         "tags":{"invented":p},"source_id":"synthetic-waste","counter_epoch":"invented"})
+               for i,g,p in ((0,1000,20),(120,1500,45))]
+    result=build_review(document,SCOPE)["waste"]
+    assert result["intervals"]==[]
+    assert result["withheld"]["missing_adjacent_baseline"]==1
