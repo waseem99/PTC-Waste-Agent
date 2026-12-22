@@ -66,5 +66,6 @@ curl --fail --retry 20 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/
 curl --fail http://127.0.0.1:8000/api/v1/demo-summary > "$out/demo-summary.json"
 curl --fail "http://127.0.0.1:8000/api/v1/kpis?equipment_id=DEMO-01&start=2020-01-01T00:00:00Z&end=2020-01-01T16:00:00Z" > "$out/kpi.json"
 "$root/runtime/bin/python" -c 'import json; from pathlib import Path; r=json.loads(Path("release-bundle/kpi.json").read_text()); assert float(r["waste_percent"])==4.666667'
+python -m release.check_fleet > "$out/four-machines.json"
 python -m release.manifest "$out" "$commit" "$id"
 python -m release.verify "$out"

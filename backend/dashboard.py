@@ -1,5 +1,7 @@
 """Synthetic dashboard read contracts and explicitly opt-in local demo commands."""
 import os
+import re
+from backend.ingestion.fleet import PROFILES
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 import json
@@ -247,7 +249,11 @@ def router(engine):
             out=[]
             for row in conn.execute(select(e).order_by(e.c.code)).mappings():
                 first,last=conn.execute(select(func.min(w.c.starts_at),func.max(w.c.ends_at)).join(h,h.c.source_id==w.c.source_id).where(w.c.equipment_id==row["id"],h.c.source_kind=="waste")).one()
-                out.append(serialize(dict(row,first_report=first,last_report=last)))
+                name = row["name"]
+                prefix = os.getenv("DEMO_MACHINE_PREFIX", "")
+                if row["id"] in PROFILES and re.fullmatch(r"[A-Z][A-Z0-9-]{0,11}", prefix):
+                    name = prefix + row["id"][-1]
+                out.append(serialize(dict(row,name=name,first_report=first,last_report=last)))
             return out
 
     @api.get("/kpis",response_model=KPI)

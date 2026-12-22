@@ -1,5 +1,5 @@
 # Synthetic predictive analytics (WA-021, WA-028, WA-029, WA-030)
-The optional DEMO-02 fixture contains 152 daily reports across Jan–May 2020, 152 quality observations, 608 state intervals and 152 scheduled VI slots. Load after ordinary seed using python -m backend.ingestion.history; Docker Compose opts in. Original DEMO-01 stays unchanged. No real backfill; WA-016 requires Graph/source access. History is invented, not actual performance or validation.
+The optional DEMO-02 fixture contains 152 daily reports across Jan–May 2020, 152 quality observations, 608 state intervals and 152 scheduled VI slots. Use DEMO_HISTORY_ENABLED=1 on a separate fresh volume when starting the image. Docker Compose opts in. Never add this history to the standard four-machine dataset. Original DEMO-01 stays unchanged. No real backfill; WA-016 requires Graph/source access. History is invented, not actual performance or validation.
 
 Read /api/v1/analytics with equipment_id, UTC start/end, optional defect_id, horizon (1–30 days), reduction (0–100 relative %). All report values use active revisions and preserve report/source IDs, target version and timestamps. Defect-tag quantity is not unique rejected units; absent counts remain N/A. Monthly machine metrics reuse quality/MTBF rules in a consistent read transaction. Window and report gaps are not imputed.
 
