@@ -152,6 +152,39 @@ def record_id(kind, *parts):
 
 
 def parse_waste(raw, item, layout, zone, hour):
+    return _waste_sheets(raw, item, layout, zone, lambda a, b: period(a, b, zone, hour))
+
+
+def hourly_waste_rows(raw, item, layout, zone, *, unit, revision, previous_revision):
+    """Adapt an explicitly mapped export to mixed review rows, outside daily staging.
+
+    The caller supplies the source revision chain and sends all rows together
+    through build_review for scope, replay, correction and coverage checks.
+    """
+    def hourly_period(start, end):
+        require(":" in start and ":" in end, "missing_hourly_time")
+        a, b = stamp(start.strip(), zone), stamp(end.strip(), zone)
+        require(b - a == timedelta(hours=1) and not (a.minute or a.second or a.microsecond),
+                "invalid_hourly_range")
+        return a, b
+
+    expected = {k: iso(stamp(item[k], None)) for k in ("start", "end")}
+    facts, warnings = _waste_sheets(raw, {**item, **expected}, layout, zone, hourly_period)
+    tags = defaultdict(dict)
+    for tag in facts["waste_tags"]:
+        # A label can occur under multiple modules. Preserve the pair's identity.
+        tags[tag["report_id"]][digest([tag["module"], tag["tag"]])] = tag["quantity"]
+    rows = []
+    for report in facts["waste_reports"]:
+        require(report["unit"] == text(unit, 128), "hourly_unit_mismatch")
+        record = {"equipment_id": report["equipment"], "source_id": text(item["key"], 128),
+                  "start": report["start"], "end": report["end"], "good": report["production"],
+                  "partial": report["partial_waste"], "tags": tags[report["id"]]}
+        rows.append({"revision": revision, "previous_revision": previous_revision, "record": record})
+    return rows, warnings
+
+
+def _waste_sheets(raw, item, layout, zone, read_period):
     out, tags, warnings = [], [], Counter()
     book = workbook(raw)
     try:
@@ -169,7 +202,7 @@ def parse_waste(raw, item, layout, zone, hour):
             require(source_machine == config["source_machine"], "machine_alias_mismatch")
             raw_period = text(get("period"), 128).split(layout["period_separator"])
             require(len(raw_period) == 2, "invalid_period")
-            a, b = period(*raw_period, zone, hour)
+            a, b = read_period(*raw_period)
             require(iso(a) == item["start"] and iso(b) == item["end"], "source_window_mismatch")
             good, waste, partial = (count(get(name)) for name in ("production", "waste", "partial"))
             require(good + waste <= MAX_COUNT and good + partial <= MAX_COUNT, "count_overflow")

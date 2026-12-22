@@ -11,3 +11,7 @@
 Parallel lanes: lead/DevOps, data/backend, frontend, agent integration, QA. Stable WA IDs identify issues; dependencies are prerequisites. First execute WA-001–006; then dependency-ready G1 issues. A blocked issue does not prevent unrelated synthetic implementation. Do not claim production readiness until G3/G4 gates pass.
 
 Use a short plan per issue, AI implementation and tests, human review, PR evidence and explicit blockers. Delivery dates and resource assignments are maintained privately.
+
+WA-008 / WA-012 / WA-034 — [Hourly incremental report ranges](adr/0013-incremental-waste-ranges.md)
+are implemented for offline review. Reconcile a real report and its revisions
+against the hourly worksheet before source acceptance.

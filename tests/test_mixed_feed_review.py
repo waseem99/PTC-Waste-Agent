@@ -104,3 +104,82 @@ def test_cumulative_hourly_gap_is_not_fabricated():
     result=build_review(document,SCOPE)["waste"]
     assert result["intervals"]==[]
     assert result["withheld"]["missing_adjacent_baseline"]==1
+
+
+def hourly_document():
+    document = synthetic_document()
+    waste = document["waste"]
+    waste["timestamp_position"] = "range"
+    for index, entry in enumerate(waste["rows"]):
+        row = entry["record"]
+        row["start"] = row.pop("timestamp")
+        row["end"] = at(60 * (index + 1))
+    return document
+
+
+def test_hourly_ranges_sum_decreasing_counts_once_with_offset_replay_and_correction():
+    document = hourly_document()
+    rows = document["waste"]["rows"]
+    first, second = rows
+    replay = deepcopy(first)
+    replay["record"].update(start="2025-01-01T12:00:00+05:00", end="2025-01-01T13:00:00+05:00")
+    corrected = envelope(dict(second["record"], good=40, partial=2, tags={"invented": 2},
+                              source_id="reissued"), 2)
+    rows[:] = [corrected, replay, first, second, deepcopy(corrected)]
+    original = deepcopy(document)
+    result = build_review(document, SCOPE, confirmed_waste=True)
+    waste = result["waste"]
+    assert [row["partial"] for row in waste["intervals"]] == [5, 2]
+    assert waste["revision_review"]["duplicates"] == 2
+    assert waste["revision_review"]["corrections"] == 1
+    assert waste["intervals"][1]["lineage"][0]["source_id"] == "reissued"
+    assert waste["equipment"][EQ]["totals"] == {
+        "good": 140, "partial": 7, "partial_rate": "4.761905", "tags": {"invented": 7}}
+    assert result["quality"] == build_review(synthetic_document(), SCOPE)["quality"]
+    assert (waste["interval_minutes"], result["quality"]["interval_minutes"]) == (60, 15)
+    assert document == original
+
+
+@pytest.mark.parametrize("change", [
+    {"start": None}, {"end": None}, {"end": "invalid"}, {"start": "2025-01-01T07:00:00"},
+    {"end": at(0)}, {"end": at(-60)}, {"end": at(15)}, {"end": at(120)},
+    {"start": at(30), "end": at(90)},  # overlaps the next hour
+    {"start": at(-60), "end": at(0)}, {"timestamp": at(0)}, {"counter_epoch": "epoch"},
+])
+def test_invalid_or_overlapping_report_range_fails_closed(change):
+    document = hourly_document()
+    document["waste"]["rows"][0]["record"].update(change)
+    with pytest.raises(RuleError):
+        build_review(document, SCOPE)
+
+
+def test_hourly_gap_is_unknown_even_when_another_machine_delivers_and_one_hour_is_zero():
+    document = hourly_document()
+    waste = document["waste"]
+    waste["end"] = at(180)
+    waste["rows"][1]["record"]["equipment_id"] = "DEMO-02"
+    waste["rows"].append(envelope(dict(waste["rows"][0]["record"], start=at(120), end=at(180),
+                                       good=0, partial=0, tags={})))
+    report = build_review(document, SCOPE)["waste"]
+    assert report["equipment"][EQ]["missing_intervals"] == 1
+    assert report["equipment"][EQ]["totals"] is None
+    assert report["equipment"]["DEMO-02"]["missing_intervals"] == 2
+    projected = source_rows(report, EQ, interval_time(START), interval_time(at(180)), kind="waste")
+    assert projected["totals"] is None and projected["available_intervals"] == 2
+    assert projected["intervals"][1]["partial_rate"] is None
+    assert projected["intervals"][1]["partial"] == 0
+
+
+def test_range_rejects_conflicting_replay_broken_replacement_and_snapshot_mode():
+    document = hourly_document()
+    waste = document["waste"]
+    record = dict(waste["rows"][0]["record"], good=25)
+    waste["rows"].append(envelope(record))
+    with pytest.raises(RuleError, match="conflicting_revision"):
+        build_review(document, SCOPE)
+    waste["rows"][-1] = envelope(record, 3)
+    with pytest.raises(RuleError, match="revision_history_gap"):
+        build_review(document, SCOPE)
+    waste["count_mode"] = "cumulative"
+    with pytest.raises(RuleError, match="timestamp_position"):
+        build_review(document, SCOPE)

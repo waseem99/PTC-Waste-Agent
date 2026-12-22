@@ -17,6 +17,11 @@ test("partial-scope read-only dashboard and one-tool model profile",async({page,
   await expect(page.getByText("60 min",{exact:true})).toBeVisible();
   await expect(page.getByText("Unconfirmed",{exact:true})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Partial waste interval review"})).toBeVisible();
+  const wasteTable=page.getByRole("table").filter({has:page.getByRole("columnheader",{name:"Window start (UTC)"})});
+  await expect(wasteTable.locator("tbody tr")).toHaveCount(2);
+  await expect(wasteTable.locator("tbody tr").first().locator("td")).toHaveText([
+    "2025-01-01T07:00:00Z","2025-01-01T08:00:00Z","100","5","4.761905%"
+  ]);
   await expect(page.getByRole("heading",{name:"Quality defect interval review"})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Machine sample actions"})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Action-eligible defect codes"})).toBeVisible();

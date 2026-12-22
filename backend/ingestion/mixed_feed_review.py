@@ -9,7 +9,7 @@ from decimal import Decimal
 
 from backend.ingestion.interval_review import canonical_row, iso, label, require, review_feed, stamp, MAX_SLOTS
 from backend.ingestion.partial_scope import exact_count, interval_time
-from backend.ingestion.source_cadence import aligned, freshness
+from backend.ingestion.source_cadence import SourceCadences, aligned, freshness
 from backend.intelligence.common import digest
 
 
@@ -47,10 +47,14 @@ def waste_review(spec,scope):
     minutes=scope.cadences.waste
     count_mode,position=spec["count_mode"],spec["timestamp_position"]
     require(count_mode in ("incremental","cumulative"),"count_mode_confirmation_required")
-    require(position in (("snapshot",) if count_mode=="cumulative" else ("start","end")),
+    require(position in (("snapshot",) if count_mode=="cumulative" else ("start","end","range")),
             "timestamp_position_confirmation_required")
+    if position=="range":
+        require(scope.cadences==SourceCadences(),"invalid_range_cadence")
     def validate(record):
         at,canonical=canonical_row(record,scope,count_mode=="cumulative",position,minutes)
+        if position=="range":
+            return (canonical["equipment_id"],at),canonical
         # Keep source timestamp semantics, normalize the actual timestamp offset.
         item={**record,"timestamp":iso(interval_time(record["timestamp"])),"tags":canonical["tags"]}
         return (canonical["equipment_id"],at),item
@@ -116,10 +120,14 @@ def quality_review(spec,scope):
             "intervals":output,"revision_review":audit,"production_eligible":False}
 
 
-def build_review(document,scope):
+def build_review(document,scope,*,confirmed_waste=False):
     require(isinstance(document,dict) and set(document)=={"version","waste","quality"}
             and document["version"]=="mixed-source-review-v1","invalid_feed_review")
-    return {"waste":waste_review(document["waste"],scope) if document["waste"] is not None else None,
+    waste=document["waste"]
+    if confirmed_waste and waste is not None:
+        require(isinstance(waste,dict) and waste.get("count_mode")=="incremental"
+                and waste.get("timestamp_position")=="range","incremental_range_required")
+    return {"waste":waste_review(waste,scope) if waste is not None else None,
             "quality":quality_review(document["quality"],scope) if document["quality"] is not None else None}
 
 

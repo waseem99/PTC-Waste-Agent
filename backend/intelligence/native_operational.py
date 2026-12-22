@@ -167,7 +167,7 @@ def evidence(engine,principal,equipment_id,start,end,*,model=False,partial_scope
             if partial_scope is not None:
                 from backend.ingestion.partial_scope import candidate_mtbf, MTBF_DEFINITION, POLL_MINUTES
                 data.update(mode="partial-scope-review",poll_minutes=POLL_MINUTES,
-                    source_resolution="historical_daily",interval_feed_status="awaiting_hourly_waste_and_quality_source_contracts",
+                    source_resolution="historical_daily",interval_feed_status="awaiting_source_format_validation",
                     mtbf_definition=MTBF_DEFINITION,action_status="draft_mapping_and_sme_approval_required")
                 from backend.ingestion.mixed_feed_review import evidence_projection
                 data.update(evidence_projection(partial_scope,equipment_id,a,b,ordered,datetime.now(timezone.utc),model=model))

@@ -40,8 +40,8 @@ def main():
             eligible_action_codes=frozenset({"SYNTHETIC-01"}),expansion_candidates=("Future asset",))
         from dataclasses import replace
         from backend.ingestion.mixed_feed_review import build_review
-        from test_mixed_feed_review import synthetic_document
-        scope=replace(scope,feed_review=build_review(synthetic_document(),scope))
+        from test_mixed_feed_review import hourly_document
+        scope=replace(scope,feed_review=build_review(hourly_document(),scope,confirmed_waste=True))
     fixture=NativeReviewTest()
     fixture.setUp()
     try:
