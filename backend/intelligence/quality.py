@@ -1,5 +1,6 @@
 """Synthetic observation compliance and failure-event MTBF, with explicit unknowns."""
 from collections import defaultdict
+from datetime import timedelta, timezone
 from decimal import Decimal
 from sqlalchemy import select
 from backend.intelligence.common import reflected,guard,window,pct,rounded,RuleError, begin_read
@@ -9,14 +10,30 @@ from backend.intelligence.targets import source_is_rejected
 def seconds(a,b):
     return Decimal(str((b-a).total_seconds()))
 
-def quality_metrics(engine,equipment_id,start,end):
+def quality_metrics(engine,equipment_id,start,end,*,quarter_hours=False):
     guard(engine)
     a,b=window(start,end)
     with engine.connect() as conn:
         begin_read(conn)
-        return quality_metrics_in_tx(conn,equipment_id,a,b)
+        return quality_metrics_in_tx(conn,equipment_id,a,b,quarter_hours=quarter_hours)
 
-def quality_metrics_in_tx(conn,equipment_id,a,b,*,tables=None):
+def _quarter_hours(a, b, observations):
+    step = timedelta(minutes=15)
+    slots = [dict(start=(a + i * step).replace(tzinfo=timezone.utc), defects=None)
+             for i in range((b - a) // step)]
+    for row in observations:
+        slot = slots[(row["observed_at"] - a) // step]
+        counts = slot["defects"] or {}
+        key = row["defect_id"]
+        counts[key] = counts.get(key, 0) + row["quantity"]
+        slot["defects"] = counts
+    return slots
+
+
+def quality_metrics_in_tx(conn,equipment_id,a,b,*,tables=None,quarter_hours=False):
+    if quarter_hours:
+        if b - a > timedelta(days=1) or any(d.minute % 15 or d.second or d.microsecond for d in (a, b)):
+            raise RuleError("expected_aligned_quarters_within_one_day")
     t=tables if tables is not None else reflected(conn,"equipment","quality_observations","machine_intervals","source_heads","schedules","source_versions","ingestion_attempts","ingestion_runs")
     if not conn.execute(select(t["equipment"].c.id).where(t["equipment"].c.id==equipment_id)).first():
         raise RuleError("unknown_equipment")
@@ -36,6 +53,7 @@ def quality_metrics_in_tx(conn,equipment_id,a,b,*,tables=None):
     observed=sum(any(slot["starts_at"]<=row["observed_at"]<slot["ends_at"] for row in obs) for slot in due)
     qbad=any(source_is_rejected(conn,x,tables=t) for x in qids)
     compliance=rounded(pct(observed,len(due))) if complete_schedule and qids and not qbad and observed==len(due) else None
+    details = {"intervals": _quarter_hours(a, b, [] if qbad else obs)} if quarter_hours else {}
     cursor=a
     operating=Decimal(0)
     planned=Decimal(0)
@@ -68,7 +86,7 @@ def quality_metrics_in_tx(conn,equipment_id,a,b,*,tables=None):
         previous=state
     covered=covered and cursor==b and not any(source_is_rejected(conn,x,tables=t) for x in sids)
     return {"mode":"synthetic","definition":"synthetic-quality-mtbf-v1","equipment_id":equipment_id,
-        "quality":{"observations":len(obs) if qids and not qbad else None,"defect_quantities":dict(counts) if qids and not qbad else None,
+        "quality":{**details,"observations":len(obs) if qids and not qbad else None,"defect_quantities":dict(counts) if qids and not qbad else None,
             "scheduled_slots":len(due) if complete_schedule else None,"observed_slots":observed if complete_schedule and qids and not qbad else None,
             "compliance_percent":compliance,"reason":"observed_all_slots" if compliance is not None else "coverage_or_schedule_unverified",
             "source_ids":qids},

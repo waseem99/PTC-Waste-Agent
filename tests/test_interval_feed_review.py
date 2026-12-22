@@ -133,3 +133,25 @@ def test_browser_routes_and_disabled_cadence_config():
     docker=Path("Dockerfile.functions-private-dev").read_text()
     assert 'INGEST_SCHEDULE="0 */15 * * * *"' in docker
     assert "AzureWebJobs.poll.Disabled=true" in docker and "CONNECTOR_MODE=disabled" in docker
+
+
+def test_unconfirmed_stop_categories_and_carry_in():
+    from backend.ingestion.interval_review import review_stop_variants
+    a = datetime(2025, 1, 1, 11)
+    def row(i, j, state, default=False):
+        return dict(starts_at=a+timedelta(minutes=i), ends_at=a+timedelta(minutes=j),
+                    classification=state, default_stop=default)
+    rows = [row(-5,5,"UNPLANNED"), row(5,15,"RUN"), row(15,25,"PLANNED"),
+            row(25,30,"UNPLANNED",True), row(30,60,"RUN")]
+    end = a + timedelta(hours=1)
+    result = review_stop_variants(rows, a, end)
+    included = result["include_default"]
+    assert included["touching"]["stops"] == 2 and included["starting"]["stops"] == 1
+    assert included["uptime_seconds"] == 2400 and included["official_mtbf_hours"] is None
+    excluded = result["exclude_default"]
+    assert excluded["uptime_seconds"] == 2400 and excluded["starting"]["mtbf_hours"] is None
+    assert excluded["touching"]["stops"] == 1 and not excluded["policy_approved"]
+    assert review_stop_variants(rows[1:], a, end)["include_default"]["uptime_seconds"] is None
+    rows[0]["default_stop"] = "false"
+    with pytest.raises(RuleError):
+        review_stop_variants(rows, a, end)

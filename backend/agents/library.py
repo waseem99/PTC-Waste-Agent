@@ -18,14 +18,19 @@ DEMO_STEPS = {
     "human_review":{"kind":"escalate","text":"The simulated procedure cannot resolve this observation. Request authorized human assistance."}
 }
 
-def install_demo_library(conn):
+def install_demo_library(conn, equipment="DEMO-01"):
+    from backend.ingestion.fleet import PROFILES
+    if equipment not in PROFILES:
+        raise RuleError("unknown_demo_equipment")
     t=reflected(conn,"procedure_versions","procedure_steps")
     p,s=t["procedure_versions"],t["procedure_steps"]
     for defect in ("D-A","D-B"):
         pid="demo-procedure-"+defect+"-v1"
+        if equipment != "DEMO-01":
+            pid = equipment + "-" + pid
         if conn.execute(select(p.c.id).where(p.c.id==pid)).first():
             continue
-        conn.execute(p.insert().values(id=pid,equipment_id="DEMO-01",defect_id=defect,version=1,
+        conn.execute(p.insert().values(id=pid,equipment_id=equipment,defect_id=defect,version=1,
             status="synthetic_approved",title="Synthetic evidence review "+defect))
         for key,step in DEMO_STEPS.items():
             conn.execute(s.insert().values(id=pid+"-"+key,procedure_id=pid,step_key=key,

@@ -10,3 +10,10 @@ nav{flex-wrap:wrap;min-width:0}.cards article,.panel,.barrow{min-width:0;overflo
 .machines button{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;padding:12px 16px;text-align:left;font-size:15px;overflow-wrap:anywhere}
 .machines span{font-size:11px;letter-spacing:.06em;font-weight:500}
 @media(max-width:760px){.machines{grid-template-columns:repeat(2,minmax(0,1fr))}.machines button{padding:9px 12px}}
+.review-strip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;background:#e3f3ef;border:1px solid #acd5c9;border-radius:10px;margin-top:16px;padding:16px 20px}
+.review-strip h2{font-size:19px;margin:4px 0}
+.review-strip span{font-size:14px}
+.quarters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:12px}
+.quarters article{padding:10px 14px;border-left:3px solid #187f77;background:#f1f6f8;overflow-wrap:anywhere}
+.quarters b{display:block;margin-top:3px}
+@media(max-width:760px){.quarters{grid-template-columns:repeat(2,minmax(0,1fr))}.review-strip button{width:100%}}

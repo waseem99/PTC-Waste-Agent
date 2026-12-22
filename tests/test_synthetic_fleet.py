@@ -67,3 +67,82 @@ def test_legacy_volume_cannot_mix_with_fleet(demo):
     with pytest.raises(subprocess.CalledProcessError):
         boot()
     assert demo.get("/api/v1/demo-summary").json()["counts"]["equipment"] == 1
+
+
+def test_fleet_investigations_and_restarts(demo, monkeypatch):
+    seed(profile="fleet")
+    headers = {"Origin": "http://127.0.0.1:8000", "X-Demo-Command": "synthetic-only"}
+    cases, procedures = set(), set()
+    for i, (threshold, breaches) in enumerate([(5, 6), (3, 6), (5, 14), (2.5, 12)], 1):
+        eq = f"DEMO-0{i}"
+        params = dict(equipment_id=eq, start="2020-01-01T00:00:00Z", end="2020-01-01T16:00:00Z")
+        result = demo.get("/api/v1/evaluations", params=params).json()
+        assert result["total"] == 16
+        assert all(float(r["threshold"]) == threshold for r in result["items"])
+        alerts = [r for r in result["items"] if r["status"] == "breach"]
+        assert len(alerts) == breaches
+        case = max(alerts, key=lambda r: r["starts_at"])["case_id"]
+        cases.add(case)
+        path = f"/api/v1/demo/cases/{case}"
+        detail = f"/api/v1/cases/{case}"
+        assert demo.get(detail).json()["case"]["equipment_id"] == eq
+        monkeypatch.delenv("DEMO_WRITE_ENABLED", raising=False)
+        scan = dict(equipment_id=eq)
+        assert demo.post("/api/v1/demo/scan", headers=headers, json=scan).status_code == 403
+        monkeypatch.setenv("DEMO_WRITE_ENABLED", "1")
+        assert demo.post("/api/v1/demo/scan", headers=headers, json=scan).json()["breaches"] == breaches
+
+        def command(role, version, operation, **extra):
+            body = dict(role=role, expected_version=version, command_key=operation,
+                        operation=operation, **extra)
+            return demo.post(path + "/commands", headers=headers, json=body).raise_for_status().json()
+
+        command("manager", 1, "assign", owner="demo-operator")
+        command("operator", 2, "start")
+        guidance = demo.get(detail + "/agent").json()
+        for n, (op, choice) in enumerate([("start", None), ("choose_defect", "D-A" if i%2 else "D-B"),
+                                           ("answer", "yes"), ("answer", "yes")]):
+            body = dict(role="operator", expected_version=guidance["version"], expected_case_version=3,
+                        command_key=f"step-{n}", operation=op, choice=choice)
+            guidance = demo.post(path + "/agent/commands", headers=headers, json=body).raise_for_status().json()
+            if not n:
+                assert {v["id"] for v in guidance["choices"]} == {"D-A", "D-B"}
+        assert guidance["recommendation"] and guidance["procedure_id"]
+        procedures.add(guidance["procedure_id"])
+        command("operator", 3, "record_action", note=guidance["recommendation"])
+        command("operator", 4, "submit_review")
+        evidence, = demo.get(detail).json()["verification_candidates"]
+        assert evidence["passed"]
+        assert command("reviewer", 5, "approve", note="Checked", evidence_ref=evidence["report_id"])["status"] == "closed"
+    assert len(cases) == len(procedures) == 4
+    seed(profile="fleet")
+    for case in cases:
+        assert demo.get("/api/v1/cases/" + case).json()["case"]["status"] == "closed"
+    for m in demo.get("/api/v1/equipment").json():
+        result = demo.get("/api/v1/evaluations", params=dict(equipment_id=m["id"], start=m["first_report"], end=m["last_report"]))
+        assert result.json()["total"] == 16
+
+
+def test_quarter_hour_evidence(demo):
+    seed(profile="fleet")
+    query = dict(equipment_id="DEMO-04", start="2020-01-01T00:00:00Z", end="2020-01-01T01:00:00Z")
+    response = demo.get("/api/v1/quality", params=dict(query, quarter_hours=True)).json()
+    slots = response["quality"]["intervals"]
+    assert [s["defects"] for s in slots] == [{"D-A":4},{"D-B":5},{"D-A":6},{"D-B":4}]
+    assert "intervals" not in demo.get("/api/v1/quality", params=query).json()["quality"]
+    query.update(quarter_hours=True, end="2020-01-01T16:15:00Z")
+    assert demo.get("/api/v1/quality", params=query).json()["quality"]["intervals"][-1]["defects"] is None
+    query.update(end="2020-01-02T16:15:00Z")
+    assert demo.get("/api/v1/quality", params=query).status_code == 422
+    query.update(end="2020-01-01T01:01:00Z")
+    assert demo.get("/api/v1/quality", params=query).status_code == 422
+
+
+def test_quarter_hours_preserve_zero_sum_and_gaps():
+    from datetime import datetime, timedelta
+    from backend.intelligence.quality import _quarter_hours
+    a = datetime(2020, 1, 1)
+    rows = [dict(observed_at=a+timedelta(minutes=m), defect_id=k, quantity=q)
+            for m,k,q in [(0,"A",0),(15,"B",1),(29,"B",2),(15,"A",3)]]
+    slots = _quarter_hours(a, a+timedelta(minutes=45), rows)
+    assert [s["defects"] for s in slots] == [{"A":0},{"B":3,"A":3},None]

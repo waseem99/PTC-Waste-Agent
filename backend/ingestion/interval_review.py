@@ -187,3 +187,35 @@ def review_mtbf_policy(intervals,start,end,*,left_state):
     return {"touching":{"stops":count,"mtbf_hours":mtbf_hours(seconds,count)},
             "starting":{"stops":starts,"mtbf_hours":mtbf_hours(seconds,starts)},
             "uptime_seconds":seconds,"official_mtbf_hours":None,"policy_approved":False}
+
+
+def review_stop_variants(intervals, start, end):
+    """Offline only. Compare both category options, preserving downtime in either case.
+
+    Pass one machine's normalized state history, including the preceding interval
+    if known. An excluded default stop remains downtime and breaks an episode.
+    """
+    require(start < end and not start.microsecond and not end.microsecond, "invalid_mtbf_window")
+    rows = sorted(intervals, key=lambda r: r["starts_at"])
+    result = {}
+    for label, include in (("include_default", True), ("exclude_default", False)):
+        clipped = []
+        prior = None
+        previous_end = None
+        for row in rows:
+            a, b = row["starts_at"], row["ends_at"]
+            require(a < b and not a.microsecond and not b.microsecond, "invalid_state_range")
+            require(previous_end is None or previous_end <= a, "overlapping_states")
+            previous_end = b
+            state = row["classification"]
+            default = row.get("default_stop")
+            require(type(default) is bool and (not default or state == "UNPLANNED"), "invalid_default_stop")
+            if default and not include:
+                # Non-operating and not eligible for the denominator. No source reclassification.
+                state = "PLANNED"
+            if b == start or a < start < b:
+                prior = state if state in {"RUN", "PLANNED", "UNPLANNED"} else None
+            if a < end and b > start:
+                clipped.append(dict(starts_at=max(start, a), ends_at=min(end, b), classification=state))
+        result[label] = review_mtbf_policy(clipped, start, end, left_state=prior)
+    return result

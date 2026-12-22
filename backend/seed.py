@@ -2,10 +2,13 @@
 import json
 import os
 from pathlib import Path
+from datetime import timedelta
 from sqlalchemy import MetaData, Table, select
 from backend.db import build_engine
 from backend.agents.library import install_demo_library
-from backend.ingestion.fleet import PROFILES, records
+from backend.ingestion.fleet import PROFILES, START, records
+from backend.intelligence.cases import Principal
+from backend.intelligence.targets import publish_target, scan_report_windows
 from backend.ingestion.runtime import ingest
 from backend.ingestion.synthetic import json_bytes, waste_workbook
 
@@ -22,6 +25,32 @@ def _ingest_sources(engine, prefix, data):
         result = ingest(engine, kind=kind, external_key=key, revision="1", payload=payload, fmt="xlsx" if kind == "waste" else "json")
         if result.status not in {"accepted", "duplicate"}:
             raise RuntimeError("Synthetic seed rejected; inspect ingestion diagnostics")
+
+
+# Illustrative hourly limits for the fixed fleet only. Preserve edited versions on reboot.
+DEMO_LIMITS = {"DEMO-01": 5, "DEMO-02": 3, "DEMO-03": 5, "DEMO-04": 2.5}
+
+
+def _seed_investigations(engine, equipment):
+    manager = Principal("demo-manager", "manager", frozenset({equipment}))
+    with engine.connect() as conn:
+        targets = Table("target_versions", MetaData(), autoload_with=conn)
+        existing = conn.execute(select(targets).where(targets.c.equipment_id == equipment)).mappings().all()
+        if existing:
+            # Only resume a partially seeded fixture. Never scan a user's revised targets at boot.
+            target = existing[0]
+            if (len(existing) != 1 or target["metric"] != "waste_percent"
+                    or target["threshold"] != DEMO_LIMITS[equipment]
+                    or target["effective_from"] != START.replace(tzinfo=None) or target["effective_to"]):
+                return
+            evaluations = Table("target_evaluations", MetaData(), autoload_with=conn)
+            hours = set(conn.scalars(select(evaluations.c.starts_at).where(evaluations.c.target_id == target["id"])))
+            if all(START.replace(tzinfo=None) + timedelta(hours=h) in hours for h in range(16)):
+                return
+    if not existing:
+        publish_target(engine, manager, equipment, "waste_percent", DEMO_LIMITS[equipment], START)
+    scan_report_windows(engine, manager, equipment, as_of=START + timedelta(hours=16),
+                        max_age=timedelta(hours=24))
 
 
 def seed(url=None, *, profile="unit"):
@@ -53,7 +82,8 @@ def seed(url=None, *, profile="unit"):
                 put("equipment", id=key, code=key, name=name)
             for code in ("D-A", "D-B"):
                 put("defects", id=code, code=code, name="Demo " + code)
-            install_demo_library(conn)
+            for key in expected:
+                install_demo_library(conn, key)
         if profile != "fleet":
             _ingest_sources(engine, "synthetic-", json.loads(FIXTURES.read_bytes()))
         if profile == "history":
@@ -61,6 +91,8 @@ def seed(url=None, *, profile="unit"):
             seed_history(url)
         for equipment in machines:
             _ingest_sources(engine, f"fleet-{equipment}-", records(equipment))
+            if profile == "fleet":
+                _seed_investigations(engine, equipment)
     finally:
         engine.dispose()
 
