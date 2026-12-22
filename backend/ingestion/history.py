@@ -40,7 +40,10 @@ def seed_history(url=None):
         with write_tx(engine) as conn:
             t=reflected(conn,"equipment","schedules")
             e,s=t["equipment"],t["schedules"]
-            if not conn.execute(select(e.c.id).where(e.c.id==EQUIPMENT)).first():
+            existing = conn.execute(select(e.c.name).where(e.c.id == EQUIPMENT)).first()
+            if existing and existing.name != "Five-month synthetic history":
+                raise RuntimeError("History requires a separate synthetic volume")
+            if not existing:
                 conn.execute(e.insert().values(id=EQUIPMENT,code=EQUIPMENT,name="Five-month synthetic history"))
             for i in range((END-START).days):
                 key=f"history-slot-{i}"

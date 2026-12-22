@@ -5,3 +5,8 @@
 nav{flex-wrap:wrap;min-width:0}.cards article,.panel,.barrow{min-width:0;overflow-wrap:anywhere}.filter>*{min-width:0;max-width:100%}@media(max-width:420px){nav{gap:4px}nav button{padding:8px;font-size:12px}.panel .cards{grid-template-columns:repeat(2,minmax(0,1fr))}.panel .cards small{overflow-wrap:anywhere}}
 
 .forecast-chart{display:block;width:100%;max-width:100%;height:auto;margin-top:12px}.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:#264459}.legend span:nth-child(3){color:#187f77}.panel select{max-width:100%}
+
+.machines{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.machines button{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;padding:12px 16px;text-align:left;font-size:15px;overflow-wrap:anywhere}
+.machines span{font-size:11px;letter-spacing:.06em;font-weight:500}
+@media(max-width:760px){.machines{grid-template-columns:repeat(2,minmax(0,1fr))}.machines button{padding:9px 12px}}

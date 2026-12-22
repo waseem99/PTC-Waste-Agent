@@ -115,3 +115,30 @@ test("verified mode never falls back to unauthenticated demo",async({page})=>{
   await expect(page.getByLabel("Demo persona")).toHaveCount(0);
   expect(requests.filter(url=>!url.endsWith("/auth/config"))).toEqual([]);
 });
+
+test("four synthetic machines show independent results on desktop and mobile",async({page})=>{
+  await page.setViewportSize({width:1440,height:1000});
+  await page.goto("/");
+  const choices=page.getByRole("group",{name:"Synthetic machines"}).getByRole("button");
+  const menu=page.getByLabel("Equipment",{exact:true});
+  const metric=(name:string)=>page.locator(".cards article").filter({has:page.getByRole("heading",{name,exact:true})}).locator("strong");
+  await expect(choices).toHaveCount(4);
+  await expect(metric("Production units")).toHaveText("1,500");
+  const history=await metric("Reports").innerText()==="2";
+  for(const [i,value] of ["70",history?null:"54","110","60"].entries()){
+    if(i===3) await page.setViewportSize({width:390,height:844});
+    await choices.nth(i).click();
+    await expect(menu).toHaveValue("DEMO-0"+(i+1));
+    await expect(choices.nth(i)).toHaveAttribute("aria-pressed","true");
+    if(value) await expect(metric("Reported waste units")).toHaveText(value);
+    await expect(metric("Reports")).toHaveText(history&&i<2?["2","152"][i]:"16");
+    if(i===2){
+      mkdirSync("test-results/screenshots",{recursive:true});
+      await page.screenshot({path:"test-results/screenshots/four-machines.png"});
+    }
+  }
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  await menu.selectOption("DEMO-01");
+  await expect(choices.first()).toHaveAttribute("aria-pressed","true");
+  await expect(metric("Weighted waste rate")).toHaveText("4.67%");
+});
