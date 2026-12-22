@@ -26,15 +26,19 @@ class TestManagedReleaseGate(unittest.TestCase):
 
     def image(self, role, severities=(), ignored=False, valid=True):
         scan = {"source": {"type": "image", "target": {"imageID": IMAGE}},
-                "descriptor": {"version": "test", "db": {"status": {"valid": valid},
+                "descriptor": {"version": "test", "db": {"status": {"valid": True},
                                                         "providers": {"mariner": {"captured": "test"}}}},
                 "distro": {"name": "azurelinux", "version": "3.0"},
                 "matches": [{"vulnerability": {"severity": sev}} for sev in severities],
-                "ignoredMatches": [{}] if ignored else []}
+                "ignoredMatches": []}
         sbom = {"bomFormat": "CycloneDX", "components": [{"name": "rpm", "purl": "pkg:rpm/rpm"}]}
         write(self.root, "findings.json", scan)
         write(self.root, "sbom.cdx.json", sbom)
         gate = image_security.evaluate(scan, sbom, COMMIT, IMAGE, role)
+        if ignored or not valid:
+            scan["ignoredMatches"] = [{}] if ignored else []
+            scan["descriptor"]["db"]["status"]["valid"] = valid
+            write(self.root, "findings.json", scan)
         gate["sha256"] = {n: managed_fixture.checksum(self.root / n) for n in ("findings.json", "sbom.cdx.json")}
         write(self.root, "gate.json", gate)
         if valid:

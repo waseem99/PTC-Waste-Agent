@@ -20,6 +20,9 @@ def evaluate(scan, sbom, commit, image, role):
         raise ValueError("Missing scanner match inventory")
     if not isinstance(scan.get("descriptor"), dict) or not scan["descriptor"].get("version"):
         raise ValueError("Missing scanner version")
+    if (scan.get("ignoredMatches") not in (None, [])
+            or scan["descriptor"].get("db", {}).get("status", {}).get("valid") is not True):
+        raise ValueError("Invalid or suppressed image scan")
     if not isinstance(scan.get("source"), dict) or scan["source"].get("type") != "image":
         raise ValueError("Missing image scan source")
     target = scan["source"].get("target")
@@ -34,7 +37,7 @@ def evaluate(scan, sbom, commit, image, role):
     return {
         "commit": commit, "image_id": image, "role": role,
         "components": len(sbom["components"]), "scanner_version": scan["descriptor"]["version"],
-        "severity_matches": counts, "policy_passed": counts["high"] + counts["critical"] == 0,
+        "severity_matches": counts, "policy_passed": not any(counts[key] for key in ("high", "critical", "unknown")),
         "unknown_severity_review_required": counts["unknown"] > 0,
         "human_security_review_required": True, "production_authorized": False,
     }
@@ -55,7 +58,7 @@ def main():
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
     if not report["policy_passed"]:
-        raise SystemExit("Security hold: unresolved high or critical scanner matches")
+        raise SystemExit("Security hold: unresolved high, critical or unknown scanner matches")
 
 
 if __name__ == "__main__":

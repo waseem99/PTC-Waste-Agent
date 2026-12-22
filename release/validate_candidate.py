@@ -5,6 +5,7 @@ import json
 import re
 from pathlib import Path
 
+from release.managed_infrastructure import check_template
 from release.private_bundle import verify as verify_private
 from release.verify import verify as verify_synthetic
 
@@ -40,6 +41,7 @@ def validate(synthetic, private, commit):
         raise ValueError("Candidate source mismatch")
     for root in (synthetic, private):
         audit(root)
+        check_template(read(root, "arm.json"))
     rollback = read(synthetic, "rollback.json")
     if (rollback.get("status") != "passed" or rollback.get("mode") != "synthetic_local_sqlite"
             or rollback.get("production_restore_validated") is not False
@@ -66,6 +68,7 @@ def validate(synthetic, private, commit):
     return {"commit": commit, "status": "verified_engineering_bundles",
             "manifest_sha256": {name: hashlib.sha256((root / "manifest.json").read_bytes()).hexdigest()
                                 for name, root in (("synthetic", synthetic), ("private", private))},
+            "managed_template_policy_passed": True,
             "dependency_audit_policy_passed": True, "local_restore_evidence_present": True,
             "artifact_checksums_verified": True, "production_authorized": False,
             "human_review_complete": False, "live_host_validated": False}

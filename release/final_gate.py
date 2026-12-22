@@ -26,7 +26,7 @@ def check(candidate, load, commit):
         raise ValueError("Invalid expected commit")
     if candidate.get("commit") != commit or candidate.get("status") != "verified_engineering_bundles":
         raise ValueError("Candidate evidence mismatch")
-    for key in ("dependency_audit_policy_passed", "local_restore_evidence_present",
+    for key in ("managed_template_policy_passed", "dependency_audit_policy_passed", "local_restore_evidence_present",
                 "artifact_checksums_verified"):
         if candidate.get(key) is not True:
             raise ValueError("Missing candidate evidence")

@@ -21,3 +21,8 @@ environments before installing application packages. Update the wheel version
 and SHA-256 together in `infra/api-bootstrap.txt`. Recheck both exact image
 scans and dependency locks. The generic Functions staging script omits local
 Python caches. The custom Functions runtime remains subject to its own hold.
+
+WA-031 / WA-037 — [Managed host isolation](adr/0014-managed-host-isolation.md)
+removes the custom Functions image option and ingestion registry grant from
+the proposed template. Verify both compiled artifacts and retain the separate
+custom image hold, private runtime review and repository owner controls.

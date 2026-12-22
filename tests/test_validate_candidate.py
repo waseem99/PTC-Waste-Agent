@@ -1,6 +1,7 @@
 """Paired review bundles use invented bytes, not real tenant artifacts."""
 import hashlib
 import json
+from pathlib import Path
 
 import pytest
 
@@ -27,6 +28,7 @@ def fixture(tmp_path, *, bad_audit=False, wrong_source=False):
                              "node-audit.json"}), (p, REQUIRED)):
         for name in names:
             put(root, name, "fixture")
+        put(root, "arm.json", json.loads(Path(__file__).with_name("managed-arm.fixture.json").read_text()))
         put(root, "python-audit.json", {"dependencies": [{"name": "fixture", "vulns": []}]})
         put(root, "node-audit.json", {"metadata": {"vulnerabilities": {
             "high": int(bad_audit and root == p), "critical": 0}}})

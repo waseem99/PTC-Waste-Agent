@@ -1,0 +1,134 @@
+{
+  "parameters": {},
+  "resources": [
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-api', variables('name'))), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')]"
+      },
+      "scope": "[resourceId('Microsoft.ContainerRegistry/registries', variables('compact'))]"
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "properties": {
+        "principalId": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-ingest', variables('name'))), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b')]"
+      },
+      "scope": "[resourceId('Microsoft.Storage/storageAccounts', variables('compact'))]"
+    },
+    {
+      "type": "Microsoft.Web/sites",
+      "kind": "app,linux,container",
+      "name": "[format('{0}-api', variables('name'))]",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[format('{0}', resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-api', variables('name'))))]": {}
+        }
+      },
+      "properties": {
+        "httpsOnly": true,
+        "publicNetworkAccess": "Disabled",
+        "siteConfig": {
+          "minTlsVersion": "1.2",
+          "ftpsState": "Disabled",
+          "http20Enabled": true,
+          "linuxFxVersion": "[if(empty(parameters('apiImageDigestPath')), null(), format('DOCKER|{0}/{1}', reference(resourceId('Microsoft.ContainerRegistry/registries', variables('compact')), '2023-07-01').loginServer, parameters('apiImageDigestPath')))]",
+          "acrUseManagedIdentityCreds": true,
+          "acrUserManagedIdentityID": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-api', variables('name'))), '2023-01-31').clientId]",
+          "appSettings": [
+            {
+              "name": "APP_MODE",
+              "value": "disabled"
+            },
+            {
+              "name": "DEMO_WRITE_ENABLED",
+              "value": "0"
+            }
+          ],
+          "scmMinTlsVersion": "1.2",
+          "remoteDebuggingEnabled": false
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites/basicPublishingCredentialsPolicies",
+      "name": "[format('{0}/{1}', format('{0}-api', variables('name')), 'ftp')]",
+      "properties": {
+        "allow": false
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites/basicPublishingCredentialsPolicies",
+      "name": "[format('{0}/{1}', format('{0}-api', variables('name')), 'scm')]",
+      "properties": {
+        "allow": false
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites",
+      "kind": "functionapp,linux",
+      "name": "[format('{0}-fn', variables('name'))]",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[format('{0}', resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('{0}-ingest', variables('name'))))]": {}
+        }
+      },
+      "properties": {
+        "httpsOnly": true,
+        "publicNetworkAccess": "Disabled",
+        "siteConfig": {
+          "linuxFxVersion": "Python|3.12",
+          "minTlsVersion": "1.2",
+          "ftpsState": "Disabled",
+          "appSettings": [
+            {
+              "name": "FUNCTIONS_EXTENSION_VERSION",
+              "value": "~4"
+            },
+            {
+              "name": "FUNCTIONS_WORKER_RUNTIME",
+              "value": "python"
+            },
+            {
+              "name": "AzureWebJobsStorage__credential",
+              "value": "managedidentity"
+            },
+            {
+              "name": "AzureWebJobs.poll.Disabled",
+              "value": "true"
+            },
+            {
+              "name": "CONNECTOR_MODE",
+              "value": "disabled"
+            },
+            {
+              "name": "APP_MODE",
+              "value": "disabled"
+            }
+          ],
+          "scmMinTlsVersion": "1.2",
+          "remoteDebuggingEnabled": false
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites/basicPublishingCredentialsPolicies",
+      "name": "[format('{0}/{1}', format('{0}-fn', variables('name')), 'ftp')]",
+      "properties": {
+        "allow": false
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites/basicPublishingCredentialsPolicies",
+      "name": "[format('{0}/{1}', format('{0}-fn', variables('name')), 'scm')]",
+      "properties": {
+        "allow": false
+      }
+    }
+  ]
+}
