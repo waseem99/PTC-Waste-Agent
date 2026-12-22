@@ -10,7 +10,11 @@ USER root
 WORKDIR /app
 RUN . /etc/os-release && test "$ID" = azurelinux && test "$VERSION_ID" = 3.0 && \
     tdnf upgrade -y && tdnf clean all
-RUN python3 -m venv /opt/venv && /opt/venv/bin/python -m pip --version
+# Update the installer seeded by venv before resolving application packages.
+COPY infra/api-bootstrap.txt /tmp/api-bootstrap.txt
+RUN python3 -m venv /opt/venv && \
+    /opt/venv/bin/python -m pip install --no-cache-dir --only-binary=:all: --no-deps \
+    --require-hashes -r /tmp/api-bootstrap.txt && /opt/venv/bin/python -m pip --version
 ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

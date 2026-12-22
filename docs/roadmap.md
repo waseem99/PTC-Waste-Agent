@@ -15,3 +15,9 @@ Use a short plan per issue, AI implementation and tests, human review, PR eviden
 WA-008 / WA-012 / WA-034 — [Hourly incremental report ranges](adr/0013-incremental-waste-ranges.md)
 are implemented for offline review. Reconcile a real report and its revisions
 against the hourly worksheet before source acceptance.
+
+WA-037 — Both API builds install the same hash-pinned pip wheel in their virtual
+environments before installing application packages. Update the wheel version
+and SHA-256 together in `infra/api-bootstrap.txt`. Recheck both exact image
+scans and dependency locks. The generic Functions staging script omits local
+Python caches. The custom Functions runtime remains subject to its own hold.
