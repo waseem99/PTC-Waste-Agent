@@ -54,7 +54,7 @@ configuration belongs in Git or CI.**
   multiple defect codes); no automatic mapping. Separate machine/channel-specific
   action/SOP approval, triggers/targets and verification windows. Missing draft
   coverage remains an escalation, not inferred advice.
-- Actual hourly waste and 15-minute quality feed shapes, incremental vs cumulative mode, source IDs,
+- Actual hourly waste and 15-minute quality feed shapes, source IDs,
   correction/replay handling, count units, timezone and interval cutoffs. The
   proposed incremental normalization function does not start polling or write data.
 - Exact UPDT classification and stop count source, exclusions and carrying stops
@@ -63,6 +63,27 @@ configuration belongs in Git or CI.**
 - Verified identity/network/SharePoint/Copilot Studio tenant and exact-image security,
   real data/history coverage and signed IT/business acceptance. No active native action,
   target, forecast or quality-event claim. No production import or deployment.
+
+## Confirmed hourly partial-waste review
+
+Use the v3 profile below with `count_mode=incremental`, waste=60, quality=15,
+states=null and the existing 15-minute dispatcher. In the mixed feed, set
+`waste.count_mode=incremental` and `waste.timestamp_position=range`.
+The outer start and end define expected coverage. Every waste record must provide
+its own start and end, equipment_id, source_id, good, partial and tags. Use ISO
+timestamps with explicit offsets. The existing revision envelope starts at 1
+with a null predecessor. Supply the entire chain for each corrected hour.
+Recompute the feed and profile digests after changes.
+
+For a workbook matching the existing mapped waste layout, call
+`backend.ingestion.native_review.hourly_waste_rows` with the workbook bytes,
+source item (including expected UTC boundaries), layout, reviewed time zone,
+unit, revision and previous_revision. The configured period cell and separator
+must identify both timestamps. The adapter returns revision envelopes and warnings.
+Review warnings and combine envelopes in the sidecar before loading the profile.
+The daily staging path remains separate. See the synthetic workbook test in
+`tests/test_native_review.py` and [ADR 0013](../adr/0013-incremental-waste-ranges.md).
+Actual export fields, offset and revision identifiers still need verification.
 
 ## Pre-clarification feed rehearsal
 Use `backend.ingestion.interval_review.review_feed` locally with synthetic or
@@ -116,7 +137,7 @@ and optional `CONNECTOR_SOURCE_CADENCES` with exact keys waste=60, quality=15,
 states=null. Each fixture manifest must represent one source kind. No live
 connector API accepts this configuration; leave timers disabled.
 
-For an offline v3 scope profile, copy the v2 fields, change version to
+For the offline v3 scope profile, copy the v2 fields, set `count_mode=incremental`, change version to
 `partial-scope-review-v3`, add `source_cadences` with those three keys and
 `feed_review_sha256` (null if unavailable, otherwise SHA-256 of the private
 sibling feed-review.json). The sidecar is a `mixed-source-review-v1` object
@@ -128,7 +149,7 @@ start/end, source_id and events with event_id, observed_at, defect_code,
 count. Explicit empty batches mean no reported occurrences; missing batches
 mean unknown. See ADR 0011 and synthetic tests for reproducible examples.
 This canonical shape is a proposed adapter boundary, not a statement about
-actual source columns, counts or time-zone semantics.
+actual source columns or time-zone conventions. The legacy pending profile is for earlier rehearsals only.
 
 Run targeted tests:
 `python -m pytest -q tests/test_source_cadence.py tests/test_mixed_feed_review.py tests/test_scheduled_source_review.py tests/test_partial_scope_review.py`.

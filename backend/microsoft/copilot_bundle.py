@@ -84,6 +84,7 @@ def build_bundle(profile, swagger, topics):
         result["topics"][0]["state"] = (
             "Read only the selected scoped equipment's partial rejection counts, rates, denominator, "
             "tag shares and source window. Partial waste updates hourly and quality defects every 15 minutes by default; use each returned source freshness and coverage independently. Historical daily evidence is not interval data. "
+            "Use both UTC boundaries for each partial-waste interval. Counts are incremental. Never subtract consecutive reports. Use returned totals only for complete windows. "
             "MTBF is uptime divided by distinct UPDT stops; null means pending counting approval or unavailable. "
             "Canonical source_review counts are offline review-only, not live/official quality events. Missing batches are unknown, never zero. Do not correlate quality defect occurrences with waste reject counts or infer synchronized windows. No whole-waste KPI, predictions, root causes, guidance, case queue or mutations. "
             "No raw defect descriptions or sample action text. Action review is restricted to explicitly selected defect codes; no inferred mappings or approved procedures. Route action requests to the authorized human."

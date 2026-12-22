@@ -59,10 +59,12 @@ def load_profile(path, expected_sha):
     base={"version","equipment_ids","poll_minutes","count_mode","updt_policy","library_sha256"}
     v3=config.get("version")=="partial-scope-review-v3"
     v2=v3 or config.get("version")=="partial-scope-review-v2"
+    confirmed_waste=v3 and config.get("count_mode")=="incremental"
     if (set(config)!=((base|{"scope_mode","expansion_candidates"} if v2 else base)
                             | ({"source_cadences","feed_review_sha256"} if v3 else set()))
             or config["version"] not in {"partial-scope-review-v1","partial-scope-review-v2","partial-scope-review-v3"}
-            or config["poll_minutes"]!=POLL_MINUTES or config["count_mode"]!="pending" or config["updt_policy"]!="pending"
+            or config["poll_minutes"]!=POLL_MINUTES or (not confirmed_waste and config["count_mode"]!="pending")
+            or config["updt_policy"]!="pending"
             or not isinstance(config["equipment_ids"],list)
             or any(not isinstance(x,str) for x in config["equipment_ids"])
             or len(config["equipment_ids"])!=len(set(config["equipment_ids"]))
@@ -102,6 +104,8 @@ def load_profile(path, expected_sha):
             raise RuleError("invalid_scope_action_eligibility") from None
     scope=PartialScope(scope.equipment_ids,len(catalogue),counts,scope.scope_mode,allowed,scope.expansion_candidates,
                        SourceCadences.from_dict(config["source_cadences"]) if v3 else SourceCadences())
+    if confirmed_waste and scope.cadences!=SourceCadences():
+        raise RuleError("invalid_range_cadence")
     if v3 and config["feed_review_sha256"] is not None:
         sidecar=path.parent/"feed-review.json"
         if sidecar.is_symlink() or not 0<sidecar.stat().st_size<=10_000_000:
@@ -110,7 +114,7 @@ def load_profile(path, expected_sha):
         if hashlib.sha256(raw).hexdigest()!=config["feed_review_sha256"]:
             raise RuleError("feed_review_digest_mismatch")
         from backend.ingestion.mixed_feed_review import build_review
-        scope=replace(scope,feed_review=build_review(json.loads(raw),scope))
+        scope=replace(scope,feed_review=build_review(json.loads(raw),scope,confirmed_waste=confirmed_waste))
     return scope
 
 
@@ -123,7 +127,7 @@ def exact_count(value):
 def interval_time(value):
     try:
         return utc(datetime.fromisoformat(value))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise RuleError("invalid_interval_time") from None
 
 

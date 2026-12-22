@@ -270,5 +270,39 @@ class NativeReviewTest(unittest.TestCase):
             self.assertEqual(len(active(conn,"quality_observations")),0)
 
 
+    def test_hourly_workbook_range_to_incremental_review(self):
+        from zoneinfo import ZoneInfo
+        from openpyxl import load_workbook
+        from backend.ingestion.native_review import hourly_waste_rows
+        from backend.ingestion.mixed_feed_review import build_review
+        from test_mixed_feed_review import hourly_document, SCOPE, EQ
+
+        path = self.root / "w.xlsx"
+        item = dict(self.doc["sources"][0], end="2025-01-01T08:00:00+00:00")
+        layout = self.doc["layouts"]["waste"]
+
+        def read_window(period):
+            book = load_workbook(path)
+            book.active["B2"] = period
+            book.save(path)
+            book.close()
+            return hourly_waste_rows(path.read_bytes(), item, layout, ZoneInfo("UTC"),
+                                     unit="pieces", revision=1, previous_revision=None)
+
+        doc = hourly_document()
+        rows, warnings = read_window("2025-01-01 07:00:00 / 2025-01-01 08:00:00")
+        self.assertEqual(warnings["partial_exceeds_total_waste"], 1)
+        doc["waste"].update(rows=rows, unit="pieces", end=item["end"])
+        result = build_review(doc, SCOPE, confirmed_waste=True)["waste"]
+        assert result["equipment"][EQ]["totals"]["partial"] == 8
+        assert result["equipment"][EQ]["totals"]["partial_rate"] == "7.407407"
+        assert result["intervals"][0]["start"] == "2025-01-01T07:00:00Z"
+        assert result["intervals"][0]["end"] == "2025-01-01T08:00:00Z"
+        for invalid in ("2025-01-01 07:00:00", "2025-01-01 07:00:00 / 2025-01-01 07:15:00",
+                        "2025-01-01 08:00:00 / 2025-01-01 09:00:00"):
+            with self.assertRaises(ReviewError):
+                read_window(invalid)
+
+
 if __name__=="__main__":
     unittest.main()

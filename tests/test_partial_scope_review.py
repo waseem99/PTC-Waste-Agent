@@ -233,10 +233,10 @@ def test_scale_review_replica_same_calculations(replica):
 def test_mixed_source_model_projection(replica,identity):  # noqa:F811
     from dataclasses import replace
     from backend.ingestion.mixed_feed_review import build_review
-    from test_mixed_feed_review import synthetic_document,CODE
+    from test_mixed_feed_review import hourly_document,CODE
     verifier,token=identity
     scope=replace(SCOPE,catalogue_count=1,eligible_action_codes=frozenset({CODE}))
-    scope=replace(scope,feed_review=build_review(synthetic_document(),scope))
+    scope=replace(scope,feed_review=build_review(hourly_document(),scope,confirmed_waste=True))
     app=FastAPI()
     app.include_router(router(replica,verifier,partial_scope=scope))
     pack=build_bundle("partial-scope",*templates())

@@ -1,7 +1,7 @@
-"""Offline, explicit counter-format rehearsal.
+"""Offline interval validation and counter-format rehearsal.
 
 No connector, database writes, polling, source-format autodetection or publication.
-The raw source field mapping and semantics must still be confirmed.
+The raw export layout and timezone still require sample validation.
 """
 from collections import Counter, defaultdict
 from datetime import timedelta
@@ -41,13 +41,13 @@ def iso(value):
 
 def canonical_row(row, scope, cumulative, position, minutes):
     step=timedelta(minutes=minutes)
-    keys={"equipment_id","timestamp","good","partial","tags","source_id"}
+    keys={"equipment_id","good","partial","tags","source_id"}
+    keys.update(("start","end") if position=="range" else ("timestamp",))
     if cumulative:
         keys.add("counter_epoch")
     require(isinstance(row,dict) and set(row)==keys,"invalid_feed_fields")
     eq=label(row["equipment_id"],64)
     require(eq in scope.equipment_ids,"forbidden")
-    at=stamp(row["timestamp"],minutes)
     source=label(row["source_id"])
     good,partial=exact_count(row["good"]),exact_count(row["partial"])
     tags=row["tags"]
@@ -55,10 +55,22 @@ def canonical_row(row, scope, cumulative, position, minutes):
     tags={label(k,255):exact_count(v) for k,v in tags.items()}
     require(sum(tags.values())==partial,"partial_tag_total_mismatch")
     if cumulative:
+        at=stamp(row["timestamp"],minutes)
         return at,{"equipment_id":eq,"timestamp":iso(at),"good":good,"partial":partial,
                    "tags":tags,"source_id":source,"counter_epoch":label(row["counter_epoch"])}
-    start=at if position=="start" else at-step
-    return start,{"equipment_id":eq,"start":iso(start),"end":iso(start+step),"good":good,
+    if position=="range":
+        # Distinct aligned, one-slot half-open ranges cannot overlap. Resolve
+        # collisions at the same equipment/start through the revision chain.
+        start=stamp(row["start"],minutes)
+        end=stamp(row["end"],minutes)
+        require(end-start==step,"invalid_interval_window")
+        exact_count(good+partial)
+        require(good or not partial,"invalid_interval_denominator")
+    else:
+        at=stamp(row["timestamp"],minutes)
+        start=at if position=="start" else at-step
+        end=start+step
+    return start,{"equipment_id":eq,"start":iso(start),"end":iso(end),"good":good,
                   "partial":partial,"tags":tags,"source_id":source}
 
 
@@ -79,7 +91,7 @@ def review_feed(rows,scope,*,count_mode,timestamp_position,start,end,unit,interv
     require(isinstance(scope,PartialScope),"invalid_review_scope")
     require(count_mode in ("incremental","cumulative"),"count_mode_confirmation_required")
     cumulative=count_mode=="cumulative"
-    require(timestamp_position in (("snapshot",) if cumulative else ("start","end")),
+    require(timestamp_position in (("snapshot",) if cumulative else ("start","end","range")),
             "timestamp_position_confirmation_required")
     label(unit)
     left,right=stamp(start,interval_minutes),stamp(end,interval_minutes)

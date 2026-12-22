@@ -89,6 +89,28 @@ def test_filter_selection_and_action_gate(tmp_path):
     p3=load_profile(profile,sha256(profile.read_bytes()).hexdigest())
     assert p3.cadences.waste==60 and p3.cadences.quality==15
     assert p3.feed_review["quality"]["intervals"][0]["eligible_defect_count"]==3
+    from test_mixed_feed_review import hourly_document
+
+    def confirmed(doc):
+        sidecar.write_text(json.dumps(doc))
+        config = dict(v3, count_mode="incremental", feed_review_sha256=sha256(sidecar.read_bytes()).hexdigest())
+        profile.write_text(json.dumps(config))
+        return load_profile(profile, sha256(profile.read_bytes()).hexdigest())
+
+    with pytest.raises(RuleError, match="incremental_range_required"):
+        confirmed(document)
+    hourly = hourly_document()
+    reviewed = confirmed(hourly)
+    assert reviewed.feed_review["waste"]["equipment"][EQ]["totals"]["partial"] == 25
+    hourly["waste"].update(count_mode="cumulative", timestamp_position="snapshot", rows=[])
+    with pytest.raises(RuleError, match="incremental_range_required"):
+        confirmed(hourly)
+    for kind, minutes in (("waste", 15), ("quality", 60)):
+        v3["source_cadences"][kind] = minutes
+        with pytest.raises(RuleError, match="invalid_range_cadence"):
+            confirmed(hourly_document())
+        v3["source_cadences"][kind] = p3.cadences.minutes(kind)
+    profile.write_text(json.dumps(v3))
     sidecar.write_text("{}")
     with pytest.raises(RuleError,match="feed_review_digest"):
         load_profile(profile,sha256(profile.read_bytes()).hexdigest())

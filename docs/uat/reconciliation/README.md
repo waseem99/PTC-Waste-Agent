@@ -5,7 +5,7 @@ Copy these header-only CSVs to the approved private client workspace. Never popu
 | File | What to record |
 |---|---|
 | source-contract.csv | One row per source/field: actual header, format, granularity, unit, boundary, timezone, revision key, missing/zero behavior and approval. |
-| waste-hourly.csv | One row per equipment/hour; independently calculated numerator, denominator and rate vs system. |
+| waste-hourly.csv | One row per equipment/hour. Verify both boundaries, revision and incremental counts. Compare partial / (good + partial) with the system rate. |
 | quality-15min.csv | One row per equipment/15-minute interval/selected defect code; distinguish delivered zero, missing and not applicable. |
 | machine-states-mtbf.csv | One row per equipment/review window; independent uptime and UPDT stop count and MTBF (same units). |
 | defect-action-scope.csv | Selected codes, applicability, version and approval status. Sample library rows are not approved actions. |
