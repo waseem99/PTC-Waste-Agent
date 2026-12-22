@@ -10,7 +10,7 @@ SHA = "a" * 40
 
 def evidence():
     candidate = dict(commit=SHA, status="verified_engineering_bundles",
-                     dependency_audit_policy_passed=True, local_restore_evidence_present=True,
+                     managed_template_policy_passed=True, dependency_audit_policy_passed=True, local_restore_evidence_present=True,
                      artifact_checksums_verified=True, production_authorized=False,
                      human_review_complete=False, live_host_validated=False,
                      manifest_sha256={"synthetic": "b" * 64, "private": "c" * 64})
@@ -32,7 +32,7 @@ def test_final_gate_never_authorizes_production():
 @pytest.mark.parametrize("key,value", [
     ("commit", "d" * 40), ("artifact_checksums_verified", False),
     ("production_authorized", True), ("manifest_sha256", {}),
-    ("dependency_audit_policy_passed", False), ("local_restore_evidence_present", False),
+    ("managed_template_policy_passed", False), ("dependency_audit_policy_passed", False), ("local_restore_evidence_present", False),
 ])
 def test_candidate_evidence_mismatch(key, value):
     candidate, load = evidence()

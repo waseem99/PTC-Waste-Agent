@@ -16,3 +16,8 @@ Functions bundle: sh infra/package-functions.sh /tmp/waste-function. The root Py
 
 ## Native operational schema
 The current reviewed migration head is 0008. Use the schema-specific generated DDL, not the initial script on an existing database. Native evidence requires separate least-privilege grants (API SELECT; ingestion SELECT/INSERT and UPDATE only on native_source_heads), verified by the private deployment checker. Migration/restore is a DBA responsibility. See [native operational integration](../docs/integration/native-operational.md).
+
+The Functions site accepts only the managed Python runtime. Omit the obsolete
+custom image path from private parameter files. Review [ADR 0014](../docs/adr/0014-managed-host-isolation.md)
+for the two-site publishing controls and remaining checks. Check a compiled file
+offline with `python -c 'import json; from release.managed_infrastructure import check_template; check_template(json.load(open("/tmp/waste-arm.json")))' `.

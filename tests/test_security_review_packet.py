@@ -20,7 +20,7 @@ def artifact(tmp_path, *, tamper=False, duplicated=False):
                             "locations": [{"path": "/invented/one"}]}}
     second = deepcopy(matched)
     second["artifact"]["locations"] = [{"path": "/invented/two"}]
-    scan = {"matches": [matched, second], "descriptor": {"version": "test"},
+    scan = {"matches": [matched, second], "descriptor": {"version": "test", "db": {"status": {"valid": True}}},
             "source": {"type": "image", "target": {"imageID": IMAGE}}}
     sbom = {"bomFormat": "CycloneDX", "components": [{"name": "invented-package"}]}
     files = {"findings.json": json.dumps(scan).encode(), "sbom.cdx.json": json.dumps(sbom).encode()}
