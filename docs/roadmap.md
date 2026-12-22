@@ -26,3 +26,8 @@ WA-031 / WA-037 — [Managed host isolation](adr/0014-managed-host-isolation.md)
 removes the custom Functions image option and ingestion registry grant from
 the proposed template. Verify both compiled artifacts and retain the separate
 custom image hold, private runtime review and repository owner controls.
+
+WA-022 — [Synthetic investigation review](adr/0015-synthetic-investigation-review.md)
+covers machine-specific sample targets, quarter-hour evidence, guided case review
+and an offline stop-policy comparison. Keep actual report reconciliation,
+approved mappings, thresholds and stop rules pending evidence and owner review.

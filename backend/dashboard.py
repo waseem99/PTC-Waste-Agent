@@ -422,12 +422,12 @@ def router(engine):
             fail(exc)
 
     @api.get("/quality")
-    def quality(equipment_id:str,start:datetime,end:datetime):
+    def quality(equipment_id:str,start:datetime,end:datetime,quarter_hours:bool=False):
         try:
             a,b=window(start,end)
             if b-a>timedelta(days=366):
                 raise RuleError("window_too_large")
-            return quality_metrics(engine,equipment_id,start,end)
+            return quality_metrics(engine,equipment_id,start,end,quarter_hours=quarter_hours)
         except RuleError as exc:
             fail(exc)
 

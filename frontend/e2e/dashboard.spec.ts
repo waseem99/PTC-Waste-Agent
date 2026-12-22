@@ -133,6 +133,7 @@ test("four synthetic machines show independent results on desktop and mobile",as
     if(value) await expect(metric("Reported waste units")).toHaveText(value);
     await expect(metric("Reports")).toHaveText(history&&i<2?["2","152"][i]:"16");
     if(i===2){
+      await expect(page.getByRole("region",{name:"Quarter-hour evidence"})).toContainText("64 of 64");
       mkdirSync("test-results/screenshots",{recursive:true});
       await page.screenshot({path:"test-results/screenshots/four-machines.png"});
     }
