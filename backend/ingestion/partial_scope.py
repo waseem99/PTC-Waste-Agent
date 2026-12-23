@@ -7,12 +7,13 @@ import hashlib
 import json
 
 from backend.intelligence.common import RuleError, utc
+from backend.ingestion.stop_windows import summarize
 from backend.ingestion.native_review import MAX_COUNT
 from backend.ingestion.source_cadence import SourceCadences, aligned, checked_minutes, DISPATCH_MINUTES
 
 POLL_MINUTES = DISPATCH_MINUTES
 SCHEDULE = "0 */15 * * * *"
-MTBF_DEFINITION = "uptime_hours_divided_by_updt_stops_v1"
+MTBF_DEFINITION = "uptime_hours_divided_by_overlapping_updt_stops_v2"
 
 
 @dataclass(frozen=True)
@@ -184,31 +185,11 @@ def mtbf_hours(uptime_seconds, updt_stops):
 
 
 def candidate_mtbf(intervals, start, end):
-    """Review only: group contiguous UNPLANNED intervals as observed stop episodes.
-
-    Counts episodes intersecting the selected window, including a carry-in at its
-    left boundary. PTC must confirm category/exclusion and carry-in policy.
-    """
-    cursor = start
-    running = stops = 0
-    was_unplanned = False
-    carry_in = False
-    for row in sorted(intervals, key=lambda r: r["starts_at"]):
-        a, b = row["starts_at"], row["ends_at"]
-        state = row["classification"]
-        if a != cursor or not a < b <= end or state not in {"RUN", "PLANNED", "UNPLANNED"}:
-            return {"candidate_updt_stops": None, "candidate_mtbf_hours": None,
-                    "candidate_reason": "incomplete_state_coverage"}
-        if state == "RUN":
-            running += int((b-a).total_seconds())
-        if state == "UNPLANNED" and not was_unplanned:
-            stops += 1
-            carry_in = carry_in or a == start
-        was_unplanned = state == "UNPLANNED"
-        cursor = b
-    if cursor != end or not intervals:
-        return {"candidate_updt_stops": None, "candidate_mtbf_hours": None,
-                "candidate_reason": "incomplete_state_coverage"}
-    return {"candidate_updt_stops": stops, "candidate_mtbf_hours": mtbf_hours(running, stops),
-            "candidate_reason": "observed_episodes_policy_unconfirmed",
-            "candidate_left_boundary_unplanned": carry_in}
+    """The boundary rule is confirmed. Default-stop classification is still provisional."""
+    spans = [(r["starts_at"], r["ends_at"], r["classification"])
+             for r in sorted(intervals, key=lambda r: r["starts_at"])]
+    total = summarize(spans, start, end)
+    return {"candidate_updt_stops": total["stops"],
+            "candidate_mtbf_hours": str(total["mtbf_hours"]) if total["mtbf_hours"] is not None else None,
+            "candidate_reason": "default_stop_classification_pending" if total["coverage_complete"] else "incomplete_state_coverage",
+            "candidate_left_boundary_unplanned": total["left_unplanned"]}

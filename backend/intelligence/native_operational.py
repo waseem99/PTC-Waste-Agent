@@ -5,14 +5,16 @@ from sqlalchemy import select,func
 from backend.intelligence.common import begin_read,guard,reflected,window,RuleError
 from backend.intelligence.cases import authorize
 from backend.ingestion.native_operational import active,at,rate,TABLES
+from backend.ingestion.stop_windows import stop_windows
 from backend.ingestion.native_review import as_percent,fraction,RATE_VERSION
 import json
 
 
-def rows(conn,t,name,equipment_id,start,end,*,machine=False):
+def rows(conn,t,name,equipment_id,start,end,*,machine=False,overlap=False):
     table=t[name]
     a,b=(table.c.window_start,table.c.window_end) if machine else (table.c.starts_at,table.c.ends_at)
-    q=select(table).select_from(active(table,t)).where(table.c.equipment_id==equipment_id,a>=start,b<=end)
+    condition = (table.c.starts_at < end, table.c.ends_at > start) if overlap else (a >= start, b <= end)
+    q=select(table).select_from(active(table,t)).where(table.c.equipment_id==equipment_id,*condition)
     return [dict(r) for r in conn.execute(q.order_by(table.c.starts_at)).mappings()]
 
 
@@ -78,23 +80,38 @@ def daily_waste(r,tags):
         partial_exceeds_whole=r["partial_waste"]>r["whole_waste"],pareto=pareto)
 
 
-def daily_machine(intervals,a,b):
+def daily_machine(intervals,a,b,*,review=False):
     intervals.sort(key=lambda r:r["starts_at"])
     cursor=a
     counts=defaultdict(int)
     shifts=defaultdict(lambda:defaultdict(int))
     covered=True
+    episode = 0
+    previous = None
+    shift_stops = defaultdict(set)
     for r in intervals:
+        if r["classification"] == "UNPLANNED" and previous != "UNPLANNED":
+            episode += 1
+        previous = r["classification"]
         covered=covered and r["starts_at"]==cursor and r["window_start"]==a and r["window_end"]==b and r["classification"]!="UNKNOWN"
         cursor=r["ends_at"]
         duration=r["duration_seconds"]
         counts[r["classification"]]+=duration
         for shift,seconds in json.loads(r["shift_slices"]).items():
             shifts[shift][r["classification"]+"_seconds"]+=seconds
+            if review and seconds > 0 and previous == "UNPLANNED":
+                shift_stops[shift].add(episode)
         shifts[str(r["start_shift"])]["interval_starts"]+=1
         shifts[str(r["start_shift"])]["process_failure_flags"]+=int(r["process_failure_flag"])
     elapsed=sum(counts.values())
     covered=covered and cursor==b and elapsed==(b-a).total_seconds()
+    if review and covered:
+        from backend.ingestion.partial_scope import mtbf_hours
+        for key, values in shifts.items():
+            count = len(shift_stops[key])
+            values["candidate_updt_stops"] = count
+            run = values.get("RUN_seconds", 0)
+            values["candidate_mtbf_hours"] = mtbf_hours(run, count) if run else None
     return dict(coverage_complete=covered,interval_count=len(intervals),covered_seconds=elapsed,
         running_seconds=counts["RUN"] if covered else None,planned_stop_seconds=counts["PLANNED"] if covered else None,
         unplanned_stop_seconds=counts["UNPLANNED"] if covered else None,
@@ -134,7 +151,10 @@ def evidence(engine,principal,equipment_id,start,end,*,model=False,partial_scope
             if conn.execute(select(e.c.id).where(e.c.id==equipment_id)).scalar() is None:
                 raise RuleError("unknown_equipment")
             waste=rows(conn,t,"native_waste_reports",equipment_id,a,b)
-            machine=rows(conn,t,"native_machine_intervals",equipment_id,a,b,machine=True)
+            review = partial_scope is not None and not model
+            states=rows(conn,t,"native_machine_intervals",equipment_id,a,b,machine=True,overlap=review)
+            # Keep partial-day states out of complete-day evidence and waste totals.
+            machine=[r for r in states if r["window_start"] >= a and r["window_end"] <= b]
             groups=tags_by_report(conn,t,waste)
             days={}
             for r in waste:
@@ -152,7 +172,7 @@ def evidence(engine,principal,equipment_id,start,end,*,model=False,partial_scope
                 row=days.setdefault(key,dict(production_day=key,start=at(left),end=at(right),waste=None,machine=None))
                 if (row["start"],row["end"])!=(at(left),at(right)):
                     raise RuleError("native_day_window_conflict")
-                row["machine"]=daily_machine(rr,left,right)
+                row["machine"]=daily_machine(rr,left,right,review=review)
                 if row["machine"]["coverage_complete"]:
                     machine_windows.append((left,right))
             ordered=sorted(days.values(),key=lambda r:r["start"])
@@ -172,6 +192,9 @@ def evidence(engine,principal,equipment_id,start,end,*,model=False,partial_scope
                 from backend.ingestion.mixed_feed_review import evidence_projection
                 data.update(evidence_projection(partial_scope,equipment_id,a,b,ordered,datetime.now(timezone.utc),model=model))
                 if not model:
+                    data["stop_windows"] = stop_windows(
+                        ((r["starts_at"], r["ends_at"], r["classification"]) for r in states), a, b)
+                    data["stop_windows"]["source_ids"] = sorted({r["source_id"] for r in states})
                     data["library_review"]={"catalogue_codes":partial_scope.catalogue_count,
                         **partial_scope.library_counts.get(equipment_id,{"draft_actions":0,"matched_draft_tags":0,"mapping_pending":0}),
                         "active_actions":0,"eligible_defect_codes":len(partial_scope.eligible_action_codes),
@@ -185,7 +208,7 @@ def evidence(engine,principal,equipment_id,start,end,*,model=False,partial_scope
                         for name in ("whole_waste","whole_denominator","whole_rate","partial_exceeds_whole"):
                             row["waste"].pop(name,None)
                     if row["machine"] is not None:
-                        row["machine"]["mtbf_reason"]="updt_event_count_policy_unconfirmed"
+                        row["machine"]["mtbf_reason"]="default_stop_classification_pending"
                         if not model:
                             left,right=intervals[row["production_day"]][0]["window_start"],intervals[row["production_day"]][0]["window_end"]
                             row["machine"].update(candidate_mtbf(intervals[row["production_day"]],left,right))

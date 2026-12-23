@@ -65,7 +65,7 @@ def test_mtbf_boundaries_planned_stop_and_zero_failures(db):
     k=quality_metrics(db[0],EQ,A,A+timedelta(hours=9))["machine"]
     assert k["operating_hours"]==7 and k["failure_events"]==2 and k["mtbf_hours"]==Decimal("3.5")
     assert quality_metrics(db[0],EQ,A,A+timedelta(hours=3))["machine"]["mtbf_hours"] is None
-    assert quality_metrics(db[0],EQ,A+timedelta(hours=3,minutes=30),A+timedelta(hours=4))["machine"]["failure_events"]==0
+    assert quality_metrics(db[0],EQ,A+timedelta(hours=3,minutes=30),A+timedelta(hours=4))["machine"]["failure_events"]==1
     rows=json.loads(Path("fixtures/synthetic/sources.json").read_text())["states"]
     rows[1]["state"]="STOP"
     assert ingest(db[0],kind="states",external_key="synthetic-states",revision="2",expected_previous="1",payload=json_bytes(rows),fmt="json").status=="accepted"

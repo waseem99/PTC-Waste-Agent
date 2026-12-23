@@ -30,9 +30,12 @@ custom image hold, private runtime review and repository owner controls.
 WA-022 — [Synthetic investigation review](adr/0015-synthetic-investigation-review.md)
 covers machine-specific sample targets, quarter-hour evidence, guided case review
 and an offline stop-policy comparison. Keep actual report reconciliation,
-approved mappings, thresholds and stop rules pending evidence and owner review.
+approved mappings, thresholds and default-stop classification pending evidence and owner review.
 
 WA-034–037 — [Fleet QA](uat/fleet-checks.md) independently reconciles hourly decisions,
 quarter-hour records, state durations and case evidence. The [custom image hold](adr/0016-custom-functions-quarantine.md)
 blocks polling regardless of runtime flags. Keep vendor remediation, actual exports,
-private integration, the official stop rule and human acceptance open.
+private integration, default-stop eligibility and human acceptance open.
+
+WA-014 — [Stop windows](adr/0017-stop-windows.md) apply confirmed overlap counting
+to hourly and aggregate results. See [fleet checks F27–F30](uat/fleet-checks.md).

@@ -24,3 +24,14 @@ G1: [synthetic ingestion, source pointers and diagnostics](ingestion.md). Curren
 G1: [waste KPI, effective targets and case commands](intelligence.md). All rules remain synthetic until business approval.
 
 G1: [simulated agent topics, decision-tree workflow and tool contracts](agents.md).
+
+## Stop counts and MTBF v2
+
+Synthetic quality retains machine.failure_events as the distinct overlapping
+episode count. machine.stop_windows includes rule, overall and hours. Each
+summary reports coverage_complete, stops, running_seconds, planned_stop_seconds,
+unplanned_stop_seconds, left_unplanned and mtbf_hours. UTC hours have start and
+exclusive end timestamps clipped to the selection. For ranges over 24 hours
+hours is empty. Incomplete coverage yields null measures. See [ADR 0017](adr/0017-stop-windows.md).
+Only human partial-scope review receives the equivalent stop_windows with
+source_ids plus provisional daily and shift values. Official native MTBF stays null.

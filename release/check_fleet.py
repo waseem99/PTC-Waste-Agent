@@ -22,7 +22,7 @@ HOURS = {
     "DEMO-04": [(12, 150, 4), (4, 150, 3)],
 }
 # Minutes of unplanned downtime, D-A observations, D-B observations, first tag count.
-EXPECTED = {"DEMO-01": (15, 64, 63, 50), "DEMO-02": (30, 96, 95, 34),
+EXPECTED = {"DEMO-01": (10, 64, 63, 50), "DEMO-02": (30, 96, 95, 34),
             "DEMO-03": (45, 128, 127, 90), "DEMO-04": (60, 160, 159, 40)}
 START = datetime(2020, 1, 1, tzinfo=timezone.utc)
 
@@ -82,9 +82,15 @@ def reconcile(key, k, q, reviews, cases, limit):
         require(datetime.fromisoformat(slot["start"]) == START + timedelta(minutes=i*15)
                 and slot["defects"] == {("D-A","D-B")[i%2]: int(key[-1]) + pattern[i%12]}, f"quarter {i}")
     m = q["machine"]
-    require(m["failure_events"] == 1 and m["failure_hours"] == minutes/60
-            and m["planned_stop_hours"] == 0 and m["operating_hours"] == m["mtbf_hours"] == 16-minutes/60,
+    require(m["failure_events"] == 1 and m["failure_hours"] == round(minutes/60,6)
+            and m["planned_stop_hours"] == 0 and m["operating_hours"] == m["mtbf_hours"] == round(16-minutes/60,6),
             "operating time and MTBF")
+    if minutes == 10:
+        windows = m["stop_windows"]
+        require(windows["overall"]["stops"] == 1 and windows["overall"]["unplanned_stop_seconds"] == 600
+                and [(i, h["stops"], h["unplanned_stop_seconds"], h["mtbf_hours"])
+                     for i, h in enumerate(windows["hours"]) if h["stops"]]
+                == [(10,1,300,0.916667),(11,1,300,0.916667)], "cross-hour stop count and downtime")
 
 
 def check():

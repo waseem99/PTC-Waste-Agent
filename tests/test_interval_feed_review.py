@@ -191,3 +191,31 @@ def test_hourly_boundary_carries_downtime_without_double_counting_start():
     assert window(0,60)["touching"] == {"stops":1,"mtbf_hours":"0.916667"}
     assert window(-60,60)["starting"] == {"stops":1,"mtbf_hours":"1.833333"}
     assert window(-60,60)["official_mtbf_hours"] is None
+    assert [window(a,b)["selected"]["stops"] for a,b in [(-60,0),(0,60),(-60,60)]] == [1,1,1]
+    assert window(0,60)["selected"]["mtbf_hours"] == "0.916667"
+
+
+def test_stop_windows_across_days_boundaries_and_missing_history():
+    from backend.ingestion.stop_windows import stop_windows
+    t = datetime(2025,1,2)
+    def at(minutes):
+        return t + timedelta(minutes=minutes)
+    def window(spans):
+        return stop_windows([(at(a), at(b), kind) for a,b,kind in spans], at(-60), at(60))
+    stop = "UNPLANNED"
+    rows = [(-65,-60,stop),(-60,-5,"RUN"),(-5,0,stop),(0,5,stop),(5,60,"RUN"),(60,70,stop)]
+    report = window(rows)
+    assert [x["stops"] for x in report["hours"]] == [1,1]
+    assert report["overall"]["stops"] == 1
+    assert report["overall"]["unplanned_stop_seconds"] == 600
+    assert report["overall"]["running_seconds"] == 6600
+    split = window([(-60,-40,stop),(-40,-35,"PLANNED"),(-35,10,stop),(10,60,"RUN")])
+    assert split["overall"]["stops"] == 2
+    assert split["overall"]["planned_stop_seconds"] == 300
+    assert [x["stops"] for x in split["hours"]] == [2,1]
+    for bad in [[], [(0,5,"UNKNOWN")], [(0,6,stop)]]:
+        incomplete = window(rows[:3] + bad + rows[4:])
+        assert incomplete["overall"]["stops"] is None
+        assert incomplete["overall"]["mtbf_hours"] is None
+        assert incomplete["hours"][0]["stops"] == 1
+        assert incomplete["hours"][1]["stops"] is None

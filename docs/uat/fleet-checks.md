@@ -8,7 +8,7 @@ Start on a fresh synthetic fleet, history off, 1 January 2020 from 00:00 to 16:0
 | --- | --- | --- | --- | --- |
 | F01 | Setup | P0 | Compare the reported commit with the manifest. Open the dashboard through the approved connection. | Exact build matches. Synthetic banner is visible. Health is OK. No public link or live feeds. |
 | F02 | Setup | P0 | Check all four machine buttons and the equipment selector on the fresh fleet. | Four matching IDs and names. Each initial window has 16 reports, 64 quality slots and one unplanned event. |
-| F03 | Metrics | P0 | Choose machine 1 and record production, waste, rate, breach count and MTBF. | 1,500 produced, 70 waste, 4.67%, 6 breaches above 5%, 15.75 h MTBF. |
+| F03 | Metrics | P0 | Choose machine 1 and record production, waste, rate, breach count and MTBF. | 1,500 produced, 70 waste, 4.67%, 6 breaches above 5%, 15.83 h MTBF. |
 | F04 | Metrics | P0 | Repeat for machine 2. Compare hourly decisions with the overall rate. | 1,800 produced, 54 waste, 3.00%, 6 breaches above 3%, 15.50 h MTBF. |
 | F05 | Metrics | P0 | Repeat for machine 3. Check the latest breach start time. | 2,000 produced, 110 waste, 5.50%, 14 breaches above 5%, 15.25 h MTBF. Latest starts at 13:00 UTC. |
 | F06 | Metrics | P0 | Repeat for machine 4. Compare hourly decisions with the overall rate. | 2,400 produced, 60 waste, 2.50%, 12 breaches above 2.5%, 15.00 h MTBF. |
@@ -32,5 +32,9 @@ Start on a fresh synthetic fleet, history off, 1 January 2020 from 00:00 to 16:0
 | F24 | Interactive | P1 | Filter for closed cases on each machine and reopen details after a page refresh. | Prior closure, evidence and action notes remain linked to the correct case. |
 | F25 | Analytics | P1 | Check predictive analytics using the short fleet history. | The dashboard withholds unsupported forecasts. No projection is presented as a measured result. |
 | F26 | History | P1 | On the separate history profile select the five-month example and 14-day forecast. | 152 daily points and a 14-day projection appear. This profile uses its own data and is optional for fleet testing. |
+| F27 | Stops | P0 | Machine 1, 1 Jan 2020, 10:00–12:00 UTC. Apply filters and inspect both hourly rows under Unplanned stops. | The 10:55–11:05 stop appears once in each hour. Each row has 5 min down, 55 min up and 0.92 h MTBF. |
+| F28 | Stops | P0 | In the same two-hour view compare Selected period with both hourly rows. | One distinct stop overall, 10 min down, 110 min up and 1.83 h MTBF. |
+| F29 | Stops | P0 | Filter machine 1 to 11:00–12:00 UTC alone, then 10:00–11:00 alone. | Each selection shows one stop, 5 min down, 55 min up and 0.92 h MTBF, including the hour that begins during the stop. |
+| F30 | Stops | P1 | On machine 1 check 10:00–10:55, 11:05–12:00 and 10:55–11:05 UTC. Restore 00:00–16:00. | First two selections each show zero stops and zero downtime. Third shows one stop, 10 min down and zero uptime. MTBF is unavailable in all three. Full range shows one stop and 15.83 h MTBF. |
 
 For reproduction run the read-only fleet check with `python -m release.check_fleet` against the disposable local instance. The fixture uses total production inclusive of waste. The partial-waste adapter separately divides partial by good plus partial. See `tests/test_interval_feed_review.py` for equivalent incremental ranges and the cross-hour stop example. Check `tests/test_mixed_feed_review.py` for corrections and missing batches. Repeat the write-enabled exercise on a fresh volume before comparing case counts.

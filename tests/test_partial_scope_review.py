@@ -200,9 +200,20 @@ def test_scoped_authenticated_api_and_connector(replica,identity):  # noqa:F811
         assert "whole_rate" not in dash["days"][0]["waste"]
         assert dash["days"][0]["machine"]["candidate_mtbf_hours"]=="9.000000"
         assert dash["days"][0]["machine"]["mtbf_hours"] is None
+        shifts = dash["days"][0]["machine"]["shifts"]
+        assert [shifts[str(i)]["candidate_updt_stops"] for i in (1,2,3)] == [0,1,1]
+        assert shifts["2"]["candidate_mtbf_hours"] == "1.000000"
+        assert dash["stop_windows"]["overall"]["stops"] == 1
+        narrow = dict(PARAMS, start="2025-01-01T16:30:00Z", end="2025-01-01T18:00:00Z")
+        sliced = c.get(root+"/native/evidence",params=narrow,headers=h).json()
+        assert not sliced["days"] and not sliced["machine_window_complete"]
+        assert sliced["stop_windows"]["overall"]["unplanned_stop_seconds"] == 5400
+        assert sliced["stop_windows"]["overall"]["stops"] == 1
+        assert [h["stops"] for h in sliced["stop_windows"]["hours"]] == [1,1]
         model=dispatch(c,pack,"ReadNativeWasteEvidence",PARAMS,authorization=token()).json()
         schema=pack["connector.swagger.json"]["paths"]["/copilot/native-evidence"]["get"]["responses"]["200"]["schema"]
         assert_projected(model,schema)
+        assert "stop_windows" not in model
         assert "library_review" not in model and "candidate_mtbf_hours" not in model["days"][0]["machine"]
         assert model["recommendations"] is None and "Example defect" not in json.dumps(model)
 

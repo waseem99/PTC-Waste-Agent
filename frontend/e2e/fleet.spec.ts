@@ -53,3 +53,25 @@ test("review all four hourly scenarios and inspect quarter-hour counts",async({p
   }
   expect(errors).toEqual([]);
 });
+
+test("one stop across two clock hours stays one overall",async({page})=>{
+  await page.goto("/");
+  await page.getByRole("group",{name:"Synthetic machines"}).getByRole("button").first().click();
+  const panel=page.getByRole("region",{name:"Unplanned stops"});
+  const rows=panel.locator("tbody tr");
+  await expect(rows).toHaveCount(17);
+  await page.getByLabel("From (UTC)").fill("2020-01-01T10:00");
+  await page.getByLabel("To (UTC)").fill("2020-01-01T12:00");
+  await page.getByRole("button",{name:"Apply filters"}).click();
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first().locator("td")).toHaveText(["1","10","110","1.83"]);
+  for(const [i,label] of ["10:00–11:00","11:00–12:00"].entries()){
+    await expect(rows.nth(i+1).locator("th")).toHaveText(label);
+    await expect(rows.nth(i+1).locator("td")).toHaveText(["1","5","55","0.92"]);
+  }
+  await panel.screenshot({path:"test-results/screenshots/stop-windows.png"});
+  await page.getByLabel("From (UTC)").fill("2020-01-01T11:00");
+  await page.getByRole("button",{name:"Apply filters"}).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first().locator("td")).toHaveText(["1","5","55","0.92"]);
+});
