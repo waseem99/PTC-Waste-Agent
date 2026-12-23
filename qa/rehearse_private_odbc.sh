@@ -2,9 +2,14 @@
 set -euo pipefail
 test "${GITHUB_ACTIONS:-}" = true
 test "${APP_MODE:-synthetic}" = synthetic
-api="${1:?review API image ID required}"
-fn="${2:?review Functions image ID required}"
-for image in "$api" "$fn"; do
+if [[ "$#" == 2 && "$1" == --worker ]]; then
+  candidates=("$2")
+else
+  api="${1:?review API image ID required}"
+  fn="${2:?review Functions image ID required}"
+  candidates=("$api" "$fn")
+fi
+for image in "${candidates[@]}"; do
   [[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]]
   test "$(docker image inspect "$image" --format '{{.Id}}')" = "$image"
 done
@@ -31,7 +36,7 @@ for _ in $(seq 1 60); do
   sleep 2
 done
 test "$ready" = true
-for image in "$api" "$fn"; do
+for image in "${candidates[@]}"; do
   echo "Testing ODBC SQL connectivity for exact image $image" >&2
   # Disabled production app settings are left unchanged. Only ephemeral driver
   # connection and a constant read query; self-signed local test certificate.
@@ -50,4 +55,8 @@ finally:
 PY
   echo "ODBC SQL connectivity passed for exact image $image" >&2
 done
+if [[ "$1" == --worker ]]; then
+  printf '{"mode":"isolated_disposable_sql_server","worker_image_id":"%s","worker_connection_passed":true,"azure_validated":false,"production_authorized":false}\n' "$2"
+  exit 0
+fi
 printf '{"mode":"isolated_disposable_sql_server","api_image_id":"%s","functions_image_id":"%s","api_connection_passed":true,"functions_connection_passed":true,"azure_validated":false,"production_authorized":false}\n' "$api" "$fn"

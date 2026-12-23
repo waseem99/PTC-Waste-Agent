@@ -32,6 +32,7 @@ for feed in waste quality; do
     docker run "${common[@]}" -e APP_MODE=synthetic "$image" --feed "$feed" --mode "$mode" > "$out/$feed-$mode.json"
   done
 done
+bash qa/rehearse_private_odbc.sh --worker "$image" > "$out/odbc.json"
 docker save "$image" | gzip -n > "$out/worker.tar.gz"
 cp worker/requirements.lock "$out/"
 for template in main private-network jobs jobs-monitor; do

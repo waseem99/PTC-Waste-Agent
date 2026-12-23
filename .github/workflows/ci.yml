@@ -514,3 +514,35 @@ jobs:
           name: standalone-worker-review
           path: reviewed-worker
       - run: python -m release.worker_review verify reviewed-worker "$(git rev-parse HEAD)" "$GITHUB_RUN_ID"
+  worker-engineering-gate:
+    needs: [worker-review, frontend, browser, container, performance, release-candidate, private-image, image-security]
+    if: always() && !cancelled() && needs.worker-review.result == 'success' && needs.private-image.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git merge-base --is-ancestor "$BASE_SHA" HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{standalone-worker-review,synthetic-release-candidate,private-dev-deployment-review,synthetic-performance-evidence,candidate-security-*}'
+          path: worker-inputs
+      - name: Bind exact API and worker evidence without enabling deployment
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          printf '%s' "$JOB_RESULTS" > worker-jobs.json
+          python -m release.worker_gate worker-inputs worker-jobs.json "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" > worker-engineering.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worker-engineering-gate
+          path: worker-engineering.json
+          if-no-files-found: error

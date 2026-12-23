@@ -14,7 +14,7 @@ from backend.ingestion.synthetic import json_bytes, waste_workbook
 from backend.intelligence.common import write_tx, reflected
 from backend.microsoft.graph import Source
 
-MACHINES = tuple(f"CYG{i}" for i in range(1, 5))
+MACHINES = tuple(f"DEMO-{i:02}" for i in range(1, 5))
 
 
 class Fixture:

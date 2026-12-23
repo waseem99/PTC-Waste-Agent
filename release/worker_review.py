@@ -13,7 +13,7 @@ FILES = {
     "base.txt", "image.txt", "worker.tar.gz", "requirements.lock", "installed.json", "rpm.txt",
     "main.json", "private-network.json", "jobs.json", "jobs-monitor.json", "blocked.json",
     "disabled.json", "sbom.cdx.json", "findings.json", "azurelinux-coverage.json", "gate.json",
-    "python-audit.json",
+    "python-audit.json", "odbc.json",
 } | {f"{feed}-{mode}.json" for feed in ("quality", "waste") for mode in ("validate", "synthetic")}
 
 
@@ -107,6 +107,8 @@ def review(root, commit, run_id):
     dependencies((root / "requirements.lock").read_text(), read("installed.json"), read("python-audit.json"))
     infrastructure(*(read(name + ".json") for name in ("main", "jobs", "jobs-monitor", "private-network")))
     smoke(read)
+    require(read("odbc.json") == dict(mode="isolated_disposable_sql_server", worker_image_id=image,
+            worker_connection_passed=True, azure_validated=False, production_authorized=False))
     verify_image(root, image, "private-worker", commit, (root / "rpm.txt").read_text())
     with tarfile.open(root / "worker.tar.gz", "r:gz") as archive:
         entry, = json.load(archive.extractfile("manifest.json"))

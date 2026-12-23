@@ -6,6 +6,9 @@ from pathlib import Path
 import os
 
 import httpx
+from sqlalchemy import text
+from backend.intelligence.common import digest
+from backend.microsoft.deployment_check import permissions
 
 from backend.microsoft import activation, orchestrator
 from backend.microsoft.graph import managed_identity_token
@@ -33,6 +36,12 @@ def run(feed, now):
         selected = select_feed(sources, feed)
         db = activation.engine("ingest")
         try:
+            with db.connect() as conn:
+                if not permissions(conn, "ingest", worker_feed=feed):
+                    raise ValueError("sql_grants_blocked")
+                codes = sorted(conn.execute(text("SELECT TOP (5) code FROM dbo.equipment")).scalars())
+                if len(set(codes)) != 4 or digest(codes) != os.environ["WORKER_EQUIPMENT_SHA256"]:
+                    raise ValueError("equipment_scope_mismatch")
             token = managed_identity_token(identity)
             for reader in selected:
                 reader.token = token

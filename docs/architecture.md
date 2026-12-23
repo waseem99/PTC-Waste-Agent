@@ -1,13 +1,13 @@
 # Proposed architecture
 
-Generic implementation baseline; deployment details must be approved in the target environment. The preferred Functions alternative is a managed Python code-only review candidate, not a validated Azure host. The custom Functions container remains excluded until its security hold is resolved. See [managed release handoff](release/managed-review-handoff.md).
+Generic implementation baseline; deployment details must be approved in the target environment. The new [standalone Jobs candidate](adr/0019-standalone-worker.md) is sealed for synthetic review. Managed Python Functions remains an independent review alternative. The custom Functions container remains excluded until its security hold is resolved. See [managed release handoff](release/managed-review-handoff.md).
 
 ```mermaid
 flowchart TD
     A[Quality observations — 15-minute updates] --> G[SharePoint / Graph adapter]
     B[Partial waste — hourly updates] --> G
     C[Equipment state files] --> G
-    G --> F[Managed Functions candidate — polling disabled]
+    G --> F[Python worker — synthetic review only]
     F --> S[(Azure SQL)]
     S <--> API[FastAPI services on Azure App Service]
     UI[React TypeScript UI] <--> API
@@ -17,12 +17,12 @@ flowchart TD
     K[Key Vault] --> API
     K --> F
     API --> M[Application Insights]
-    F --> M
+    F --> L[Azure Monitor console logs]
 ```
 
 - React dashboard, admin and investigation workspace; desktop/tablet responsive.
 - Python API owns metric calculation, authorization, case state, approved procedure retrieval and agent tool contracts.
-- Functions ingest source records, handle retries and backfill. Storage for approved transient staging and runtime.
+- The worker checks due windows and imports revisions. Backfill requires a separate review.
 - Azure SQL stores normalized facts, versioned targets/procedures, cases and audits. No source writeback by default.
 - Copilot Studio provides conversational Waste and Technical Agents using scoped backend tools. No additional AI model infrastructure by default.
 - Container Registry and App Service host a versioned container. Entra, Key Vault, monitoring and approved network routes protect services.
