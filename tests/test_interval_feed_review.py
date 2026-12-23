@@ -155,3 +155,39 @@ def test_unconfirmed_stop_categories_and_carry_in():
     rows[0]["default_stop"] = "false"
     with pytest.raises(RuleError):
         review_stop_variants(rows, a, end)
+
+
+def test_incremental_partial_agrees_with_synthetic_total_production():
+    """Bridge two distinct source schemas only when production includes the waste."""
+    from backend.ingestion.fleet import records
+    rows = []
+    for eq in sorted(SCOPE.equipment_ids):
+        for item in records(eq)["waste"]:
+            rows.append(dict(equipment_id=eq, start=item["start"], end=item["end"],
+                             good=item["production"]-item["waste"], partial=item["waste"],
+                             tags=item["tags"], source_id=item["id"]))
+    result = review_feed(rows + [rows[1]], SCOPE, count_mode="incremental", timestamp_position="range",
+                         start="2020-01-01T00:00:00Z", end="2020-01-01T16:00:00Z",
+                         unit="synthetic-count", interval_minutes=60)
+    assert result["duplicate_rows"] == 1 and result["scope_complete"]
+    assert len(result["intervals"]) == 64
+    for i,(good, waste, rate) in enumerate([(1430,70,"4.666667"),(1746,54,"3.000000"),
+                                           (1890,110,"5.500000"),(2340,60,"2.500000")], 1):
+        totals = result["equipment"][f"DEMO-0{i}"]["totals"]
+        assert (totals["good"], totals["partial"], totals["partial_rate"]) == (good,waste,rate)
+
+
+def test_hourly_boundary_carries_downtime_without_double_counting_start():
+    from backend.ingestion.interval_review import review_stop_variants
+    t = datetime(2025,1,1,11)
+    def state(a,b,kind):
+        return dict(starts_at=t+timedelta(minutes=a), ends_at=t+timedelta(minutes=b),
+                    classification=kind, default_stop=False)
+    rows = [state(-60,-5,"RUN"),state(-5,0,"UNPLANNED"),state(0,5,"UNPLANNED"),state(5,60,"RUN")]
+    def window(a,b):
+        return review_stop_variants(rows,t+timedelta(minutes=a),t+timedelta(minutes=b))["include_default"]
+    assert window(-60,0)["starting"] == {"stops":1,"mtbf_hours":"0.916667"}
+    assert window(0,60)["starting"] == {"stops":0,"mtbf_hours":None}
+    assert window(0,60)["touching"] == {"stops":1,"mtbf_hours":"0.916667"}
+    assert window(-60,60)["starting"] == {"stops":1,"mtbf_hours":"1.833333"}
+    assert window(-60,60)["official_mtbf_hours"] is None

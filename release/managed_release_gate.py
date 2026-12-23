@@ -44,6 +44,26 @@ def verify_image(root, image, role, commit, rpm_names=None):
     return gate
 
 
+def verify_custom_inventory(scan, sbom, inventory):
+    """Check the disabled host's actual installed package names and versions."""
+    distro = scan.get("distro", {})
+    providers = scan.get("descriptor", {}).get("db", {}).get("providers", {})
+    if distro.get("name") != "debian" or not providers.get("debian", {}).get("captured"):
+        raise ValueError("Missing Debian scan coverage")
+    installed = set()
+    for line in inventory.splitlines():
+        fields = line.split("\t")
+        if len(fields) != 2 or not all(fields):
+            raise ValueError("Malformed Debian inventory")
+        installed.add(tuple(fields))
+    observed = {(c["name"], c["version"]) for c in sbom["components"]
+                if c.get("purl", "").startswith("pkg:deb/")}
+    if not installed or installed - observed:
+        raise ValueError(f"Incomplete Debian SBOM coverage ({len(installed - observed)} missing)")
+    return {"installed_deb_packages": len(installed), "debian_feed_present": True,
+            "missing_packages": 0, "production_authorized": False}
+
+
 def check(synthetic, private, performance, synthetic_scan, private_scan, custom_scan,
           managed, source, jobs, commit, run_id):
     validate_jobs(jobs)
@@ -56,6 +76,8 @@ def check(synthetic, private, performance, synthetic_scan, private_scan, custom_
                        (synthetic / "api-os-names.txt").read_text())
     fixture = managed_fixture.verify_fixture(private, private_scan, source, commit, commit)
     custom = verify_image(custom_scan, p["images"]["functions"], "private-functions", commit)
+    coverage = verify_custom_inventory(read(custom_scan, "findings.json"), read(custom_scan, "sbom.cdx.json"),
+                                       (private / "functions-os.txt").read_text())
     # A failed scan matrix must be explained by the excluded custom-image policy alone.
     expected = "success" if custom["policy_passed"] else "failure"
     if jobs["image-security"]["result"] != expected:
@@ -84,7 +106,7 @@ def check(synthetic, private, performance, synthetic_scan, private_scan, custom_
         "candidate": candidate, "performance": performance_gate,
         "synthetic_api_security": api, "private_api_security": fixture["fixture_gate"],
         "managed_package": result, "custom_functions_security": custom,
-        "custom_functions_selected": False, "custom_functions_image_cleared": False,
+        "custom_functions_inventory": coverage, "custom_functions_selected": False, "custom_functions_image_cleared": False,
         "managed_host_security_verified": False, "live_host_validated": False,
         "private_integration_validated": False, "human_review_complete": False,
         "deployment_authorized": False, "production_authorized": False,

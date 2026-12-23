@@ -146,3 +146,39 @@ def test_quarter_hours_preserve_zero_sum_and_gaps():
             for m,k,q in [(0,"A",0),(15,"B",1),(29,"B",2),(15,"A",3)]]
     slots = _quarter_hours(a, a+timedelta(minutes=45), rows)
     assert [s["defects"] for s in slots] == [{"A":0},{"B":3,"A":3},None]
+
+
+def test_independent_business_checks_reject_inconsistent_receipts(demo, monkeypatch):
+    from copy import deepcopy
+    from release import check_fleet
+    seed(profile="fleet")
+    cache = {}
+
+    def read(route, **params):
+        key = route, params.get("equipment_id")
+        if key not in cache:
+            cache[key] = demo.get("/api/v1/" + route, params=params).raise_for_status().json()
+        return deepcopy(cache[key])
+
+    monkeypatch.setattr(check_fleet, "read", read)
+    receipt = check_fleet.check()
+    assert len(receipt) == 4
+    key = "DEMO-01"
+    for route, path, bad in [
+        ("kpis", ["waste_percent"], "4.5"),
+        ("kpis", ["reports", 1, "computed_rate"], "4"),
+        ("kpis", ["pareto", 0, "quantity"], 0),
+        ("quality", ["machine", "mtbf_hours"], 16),
+        ("quality", ["machine", "planned_stop_hours"], 2),
+        ("quality", ["quality", "intervals", 0, "start"], "2020-01-02T00:00:00Z"),
+        ("evaluations", ["items", 0, "denominator"], 99),
+        ("cases", ["items", 0, "starts_at"], "2020-01-01T23:00:00Z"),
+    ]:
+        obj = cache[route,key]
+        for k in path[:-1]:
+            obj = obj[k]
+        prior = obj[path[-1]]
+        obj[path[-1]] = bad
+        with pytest.raises(ValueError):
+            check_fleet.check()
+        obj[path[-1]] = prior

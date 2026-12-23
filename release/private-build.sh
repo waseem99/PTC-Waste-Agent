@@ -50,6 +50,14 @@ sort "$out/requirements-sql.lock" > "$root/expected.lock"
 diff -u "$root/expected.lock" "$root/api.lock"
 if docker run --rm --network none "$api_image"; then echo "Unexpected activation"; exit 1; fi
 docker run --rm --network none --entrypoint python "$fn_image" -c 'import os,pyodbc,function_app; assert "ODBC Driver 18 for SQL Server" in pyodbc.drivers(); assert not os.path.exists("fixtures"); assert os.environ["APP_MODE"]=="disabled"; assert os.environ["AzureWebJobs.poll.Disabled"]=="true"; assert function_app.run_poll()["status"]=="disabled"; assert len(function_app.app.get_functions())==2'
+# Challenge the packaged guard without any network, identity or real configuration.
+for mode in private-dev mock; do
+  docker run --rm --network none --entrypoint python -e APP_MODE=private-dev -e CONNECTOR_MODE="$mode" -e AzureWebJobs.poll.Disabled=false "$fn_image" -c '
+import function_app as app
+if (app.CUSTOM_REVIEW_ONLY is not True or app.run_poll() != {"status":"disabled","mode":"not_live"}
+    or app.foundation_health(None).status_code != 503 or app.poll(None) is not None):
+    raise SystemExit("Custom image activation guard failed")'
+done
 docker run --rm --network none --entrypoint python "$fn_image" -m pip list --path /home/site/wwwroot/.python_packages/lib/site-packages --format freeze | tr '[:upper:]' '[:lower:]' | sort > "$root/fn.lock"
 tr '[:upper:]' '[:lower:]' < "$out/requirements-sql.lock" | sort > "$root/expected-fn.lock"
 diff -u "$root/expected-fn.lock" "$root/fn.lock"
@@ -58,7 +66,7 @@ fn_id="$(docker image inspect "$fn_image" --format '{{.Id}}')"
 bash qa/rehearse_private_odbc.sh "$api_id" "$fn_id" > "$out/odbc-connection-smoke.json"
 docker run --rm --network none --entrypoint rpm "$api_image" -qa > "$out/api-os.txt"
 docker run --rm --network none --entrypoint rpm "$api_image" -qa --qf '%{NAME}\n' | sort -u > "$out/api-os-names.txt"
-docker run --rm --network none --entrypoint dpkg-query "$fn_image" -W > "$out/functions-os.txt"
+docker run --rm --network none --entrypoint dpkg-query "$fn_image" -W -f='${Package}\t${Version}\t${db:Status-Status}\n' | awk -F '\t' '$3=="installed"{print $1 "\t" $2}' > "$out/functions-os.txt"
 docker save "$api_image" | gzip -n > "$out/api-image.tar.gz"
 docker save "$fn_image" | gzip -n > "$out/functions-image.tar.gz"
 git archive --format=tar HEAD | gzip -n > "$out/source.tar.gz"
@@ -67,6 +75,6 @@ az bicep build --file infra/private-network.bicep --outfile "$out/network.json"
 az bicep build --file infra/monitor.bicep --outfile "$out/monitor.json"
 "$root/lock/bin/python" -m backend.microsoft.preflight validate --config infra/private-dev.example.json
 PATH="$root/lock/bin:$PATH" sh infra/migration-plan.sh "$out/migrations"
-printf '%s\n' '{"api_odbc":true,"api_disabled_startup":true,"functions_odbc":true,"functions_binding_index":true,"poll_disabled":true,"locks_verified":true,"live_host_validated":false,"production_authorized":false}' > "$out/smoke.json"
+printf '%s\n' '{"api_odbc":true,"api_disabled_startup":true,"functions_odbc":true,"functions_binding_index":true,"poll_disabled":true,"custom_activation_blocked":true,"locks_verified":true,"live_host_validated":false,"production_authorized":false}' > "$out/smoke.json"
 python -m release.private_bundle build "$out" "$commit" "$api_id" "$fn_id"
 python -m release.private_bundle verify "$out"

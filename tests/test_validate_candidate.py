@@ -37,7 +37,7 @@ def fixture(tmp_path, *, bad_audit=False, wrong_source=False):
         "before": before, "upgraded": after, "restored": before, "reupgraded": after,
         "production_restore_validated": False})
     put(p, "smoke.json", dict.fromkeys(("api_odbc", "api_disabled_startup", "functions_odbc",
-        "functions_binding_index", "poll_disabled", "locks_verified"), True)
+        "functions_binding_index", "poll_disabled", "custom_activation_blocked", "locks_verified"), True)
         | {"live_host_validated": False, "production_authorized": False})
     put(p, "odbc-connection-smoke.json", {"mode":"isolated_disposable_sql_server",
         "api_image_id":IMAGE,"functions_image_id":IMAGE,"api_connection_passed":True,
@@ -108,3 +108,14 @@ def test_private_bundle_requires_rpm_coverage_inventory(tmp_path):
     (p / "api-os-names.txt").unlink()
     with pytest.raises(ValueError, match="incomplete_private_bundle"):
         build(p, SHA, IMAGE, IMAGE)
+
+
+def test_private_bundle_requires_custom_activation_hold(tmp_path):
+    s, p = fixture(tmp_path)
+    report = json.loads((p/"smoke.json").read_text())
+    report.pop("custom_activation_blocked")
+    put(p, "smoke.json", report)
+    (p/"manifest.json").unlink()
+    build(p, SHA, IMAGE, IMAGE)
+    with pytest.raises(ValueError, match="Private image check missing"):
+        validate(s, p, SHA)
