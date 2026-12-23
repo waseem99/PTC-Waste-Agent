@@ -38,3 +38,19 @@ Start on a fresh synthetic fleet, history off, 1 January 2020 from 00:00 to 16:0
 | F30 | Stops | P1 | On machine 1 check 10:00–10:55, 11:05–12:00 and 10:55–11:05 UTC. Restore 00:00–16:00. | First two selections each show zero stops and zero downtime. Third shows one stop, 10 min down and zero uptime. MTBF is unavailable in all three. Full range shows one stop and 15.83 h MTBF. |
 
 For reproduction run the read-only fleet check with `python -m release.check_fleet` against the disposable local instance. The fixture uses total production inclusive of waste. The partial-waste adapter separately divides partial by good plus partial. See `tests/test_interval_feed_review.py` for equivalent incremental ranges and the cross-hour stop example. Check `tests/test_mixed_feed_review.py` for corrections and missing batches. Repeat the write-enabled exercise on a fresh volume before comparing case counts.
+
+## Repeatable local checks
+
+After installing development dependencies and Chromium, run
+`bash qa/run_fleet_acceptance.sh` from the checkout with port 8000 free.
+The script creates separate disposable read-only, interactive and history databases.
+F01 requires the actual deployment manifest and tunnel check from the operator.
+Locally, compare the signed-off build reference with the verified bundle and check
+synthetic mode. The browser suite covers the local portion of F01, F02–F25 and
+F27–F30. The history suite covers F26. Write-only scenarios run on the interactive
+profile. Capture screenshots privately. Manual visual review and deployed UAT
+remain separate.
+
+Run `python -m pytest -q tests/test_fleet_reconciliation.py tests/test_feed_reconciliation.py tests/test_agents.py`
+for independent calculation, replay and agent safeguards. See
+[offline reconciliation](offline-reconciliation.md) for source handover.

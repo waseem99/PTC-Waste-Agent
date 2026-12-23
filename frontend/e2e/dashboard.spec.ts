@@ -91,6 +91,7 @@ test("five-month historical analytics and interactive forecast",async({page})=>{
   await expect(page.getByText("152 historical reports · 152 contiguous daily observations")).toBeVisible({timeout:30000});
   await expect(page.getByRole("img",{name:"Historical waste, target and illustrative forecast chart"})).toBeVisible();
   await expect(page.getByText("Directional forecast",{exact:true})).toBeVisible();
+  await expect(page.getByText(/Horizon 14:.*backtest origins/)).toBeVisible();
   await page.getByLabel("Forecast horizon").selectOption("7");
   await expect(page.getByText(/Horizon 7:.*backtest origins/)).toBeVisible();
   await page.getByLabel("Assumed relative reduction (%)").fill("35");

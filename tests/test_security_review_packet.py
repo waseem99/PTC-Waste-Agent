@@ -61,3 +61,19 @@ def test_review_rejects_wrong_commit_or_image(tmp_path):
         inspect_archive(p, "c" * 40, IMAGE, ROLE)
     with pytest.raises(ValueError):
         inspect_archive(p, COMMIT, "sha256:" + "c" * 64, ROLE)
+
+
+@pytest.mark.parametrize("locations,expected", [
+    (["/azure-functions-host/a"],"vendor_host"),
+    (["/FuncExtensionBundles/a","/FuncExtensionBundles/b"],"vendor_extension"),
+    (["/opt/python/3.12/lib/x"],"vendor_python"),
+    (["/home/site/wwwroot/lib/x"],"application"),
+    (["/azure-functions-host/a","/home/site/wwwroot/lib/x"],"manual_review"),
+    (["/azure-functions-host/../other"],"manual_review"),
+    ([], "manual_review"),
+])
+def test_functions_provenance_is_conservative(locations,expected):
+    from qa.security_review_packet import component_origin
+    assert component_origin("private-functions","python",locations)==expected
+    assert component_origin("private-api","python",locations)=="manual_review"
+    assert component_origin("private-functions","deb",locations)=="distribution"

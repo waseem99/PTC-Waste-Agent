@@ -2,7 +2,7 @@ import {useEffect,useState} from "react";
 
 type Role="manager"|"operator"|"reviewer";
 type Message={sequence:number;speaker:"waste"|"technical"|"human";text:string;metadata:Record<string,unknown>};
-type View={case_id:string;case_version:number;case_status:string;session_id:string|null;version:number;state:string;blocked_reason?:string|null;procedure_id:string|null;defect_id:string|null;choices:{id:string;label:string}[];recommendation:string|null;messages:Message[]};
+type View={case_id:string;case_version:number;case_status:string;session_id:string|null;version:number;state:string;blocked_reason?:string|null;procedure_id:string|null;step_key:string|null;defect_id:string|null;choices:{id:string;label:string}[];recommendation:string|null;messages:Message[]};
 type Props={caseId:string;caseVersion:number;caseStatus:string;role:Role;owner:string|null;actor:string|undefined;writeEnabled:boolean;onCaseChange:()=>void;onRecommendation:(value:string)=>void};
 const speaker={waste:"Waste Agent",technical:"Technical Agent",human:"Human operator"};
 const words=(s:string)=>s.replaceAll("_"," ");
@@ -38,7 +38,8 @@ export default function AgentPanel({caseId,caseVersion,caseStatus,role,owner,act
       <div className="buttons">{view.choices.map(c=><button disabled={busy} key={c.id} onClick={()=>run(view.state==="choose_defect"?"choose_defect":"answer",c.id)}>{c.label}</button>)}
       {["choose_defect","question","recommendation"].includes(view.state)&&<button className="secondary" disabled={busy||!observation.trim()} onClick={()=>run("ask")}>Ask other question</button>}
       {view.state==="needs_human"&&<button disabled={busy||!observation.trim()} onClick={()=>run("escalate")}>Confirm human escalation</button>}
-      {view.recommendation&&<button className="secondary" disabled={busy} onClick={()=>onRecommendation(view.recommendation!)}>Copy demo recommendation to action note</button>}</div>
+      {view.step_key==="collect_evidence"&&<p role="status">Evidence is missing. Request the report or observation from the reviewer before documenting a corrective action.</p>}
+      {view.step_key==="document_action"&&view.state==="recommendation"&&!view.blocked_reason&&view.recommendation&&<button className="secondary" disabled={busy} onClick={()=>onRecommendation(view.recommendation!)}>Copy demo recommendation to action note</button>}</div>
     </div>}{!canAct&&<p className="muted">Conversation history is read-only for this persona or case status.</p>}</>}
   </section>;
 }

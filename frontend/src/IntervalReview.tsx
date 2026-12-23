@@ -24,6 +24,7 @@ export default function IntervalReview({slots}:{slots:Quarter[]}){
       <button className="secondary" disabled={offset===0} onClick={()=>setOffset(offset-4)}>Earlier</button>
       <button className="secondary" disabled={offset+4>=slots.length} onClick={()=>setOffset(offset+4)}>Later</button>
     </div></div>
+    <p className="muted" role="status" aria-live="polite">Showing {page.length?offset+1:0}–{offset+page.length} of {slots.length} intervals</p>
     <div className="quarters">{page.map(slot=><article key={slot.start}>
       <small>{clock(slot.start)} UTC</small>
       {slot.defects===null?<b>Unavailable</b>:Object.entries(slot.defects).map(([code,count])=>

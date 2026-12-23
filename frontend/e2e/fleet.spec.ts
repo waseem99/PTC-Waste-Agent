@@ -1,10 +1,93 @@
 import {test,expect} from "@playwright/test";
 import {mkdirSync} from "node:fs";
 
-test("review all four hourly scenarios and inspect quarter-hour counts",async({page})=>{
+const interactive=process.env.DEMO_WRITE_ENABLED==="1";
+
+test("F01–F14 F16 F25 | fresh fleet, filters, gaps and repeated scans",async({page,request})=>{
+  test.setTimeout(180000);
+  const health=await request.get("/api/v1/health");
+  expect(await health.json()).toMatchObject({status:"ok",mode:"synthetic"});
+  await page.goto("/");
+  await expect(page.locator(".demo")).toContainText("SYNTHETIC · NOT LIVE");
+  const machines=page.getByRole("group",{name:"Synthetic machines"}).getByRole("button");
+  const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  const card=(name:string)=>page.locator(".cards article").filter({has:page.getByRole("heading",{name,exact:true})}).locator("strong");
+  const slots=page.getByRole("region",{name:"Quarter-hour evidence"});
+  const seen=async (s:string)=>expect(page.getByText(s,{exact:false}).first()).toBeVisible();
+  async function range(from:string,to:string){
+    await page.getByLabel("From (UTC)").fill("2020-01-01T"+from);
+    await page.getByLabel("To (UTC)").fill("2020-01-01T"+to);
+    await button("Apply filters").click();
+  }
+  await expect(machines).toHaveCount(4);
+  await machines.first().focus();
+  await page.keyboard.press("Tab");
+  await expect(machines.nth(1)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(card("Production units")).toHaveText("1,800");
+  await page.setViewportSize({width:390,height:844});
+  const expected=[
+    ["1,500","70","4.67%","15.83","05"],["1,800","54","3%","15.5","05"],
+    ["2,000","110","5.5%","15.25","13"],["2,400","60","2.5%","15","11"]
+  ];
+  for(const [i,[production,waste,rate,mtbf,hour]] of expected.entries()){
+    const n=[6,6,14,12][i];
+    await machines.nth(i).click();
+    await expect(page.getByLabel("Equipment",{exact:true})).toHaveValue("DEMO-0"+(i+1));
+    await expect(card("Production units")).toHaveText(production);
+    await expect(card("Reported waste units")).toHaveText(waste);
+    await expect(card("Weighted waste rate")).toHaveText(rate);
+    await expect(card("MTBF (hours)")).toHaveText(mtbf);
+    await expect(card("Unplanned stops in selection")).toHaveText("1");
+    await expect(slots).toContainText("64 of 64");
+    await seen(n+" of 16 evaluated hours");
+    if(i===3)await expect(slots.locator("article b")).toHaveText(["D-A · 4","D-B · 5","D-A · 6","D-B · 4"]);
+    await button("Later").click();await expect(slots).toContainText("01:00 UTC");
+    await expect(slots).toContainText("Showing 5–8 of 64 intervals");
+    await button("Earlier").click();await expect(slots).toContainText("00:00 UTC");
+    if(interactive){
+      for(let j=0;j<2;j++){
+        const response=page.waitForResponse(r=>r.url().endsWith("/demo/scan"));
+        await button("Run demo breach scan").click();
+        expect(await (await response).json()).toMatchObject({breaches:n});
+        await expect(button("Open case")).toHaveCount(n);
+        await seen("Investigations ("+n+")");
+      }
+    }else await expect(button("Run demo breach scan")).toHaveCount(0);
+    await button("Review latest breach").click();
+    await seen("2020-01-01 "+hour+":00 UTC");
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+    await button("Overview").click();
+  }
+  await machines.first().click();
+  await range("05:00","06:00");await expect(card("Weighted waste rate")).toHaveText("5.32%");
+  await range("06:00","07:00");await expect(card("Weighted waste rate")).toHaveText("4.26%");
+  await range("00:00","16:00");await seen("71.43%");await seen("D-A: 64 recorded quantity");await seen("D-B: 63 recorded quantity");
+  await range("00:00","16:15");
+  await expect(card("Weighted waste rate")).toHaveText("—");
+  await expect(slots).toContainText("64 of 65");
+  await seen("Machine history is incomplete");
+  await expect(card("Unplanned stops in selection")).toHaveText("—");
+  const table=page.getByRole("region",{name:"Hourly machine history"});
+  await table.focus();
+  await expect(table).toBeFocused();
+  for(let i=0;i<16;i++)await button("Later").click();
+  await expect(slots).toContainText("Unavailable");
+  await range("00:00","01:00");await seen("4 of 4 intervals");
+  await expect(card("MTBF (hours)")).toHaveText("—");await expect(card("VI compliance")).toHaveText("—");
+  for(const t of ["01:00","02:00"]){await range(t,"01:00");await seen("Select a valid UTC reporting window.")}
+  await range("00:00","16:00");await seen("64 of 64");await expect(page.getByRole("alert")).toHaveCount(0);
+  for(const i of [2,0,3])await machines.nth(i).click();
+  await expect(card("Production units")).toHaveText("2,400");
+  await seen("12 of 16 evaluated hours");await seen("D-A · 4");
+  await button("Review latest breach").click();await seen("2020-01-01 11:00 UTC");
+  await button("Predictive analytics").click();await seen("Forecast unavailable");
+});
+
+test("F15 F17–F20 F24 | read-only guards and reviewed closures on four machines",async({page})=>{
   const errors:string[]=[];
   page.on("pageerror",e=>errors.push(e.message));
-  const write=process.env.DEMO_WRITE_ENABLED==="1";
+  test.setTimeout(210000);
   const button=(name:string)=>page.getByRole("button",{name,exact:true});
   const persona=page.getByLabel("Demo persona");
   mkdirSync("test-results/screenshots",{recursive:true});
@@ -24,7 +107,7 @@ test("review all four hourly scenarios and inspect quarter-hour counts",async({p
     await page.screenshot({path:"test-results/screenshots/fleet-"+i+".png",fullPage:true});
     await button("Review latest breach").click();
     await expect(page.getByRole("heading",{name:"Investigation detail"})).toBeVisible();
-    if(write){
+    if(interactive){
       await button("assign").click();
       await expect(page.getByText(/Owner: demo-operator · Version 2/)).toBeVisible();
       await persona.selectOption("operator");
@@ -44,6 +127,16 @@ test("review all four hourly scenarios and inspect quarter-hour counts",async({p
       await page.getByLabel("Post-action report").selectOption({index:1});
       await button("approve").click();
       await expect(page.locator(".state").first()).toHaveText("closed");
+      await page.reload();
+      await page.getByRole("group",{name:"Synthetic machines"}).getByRole("button").nth(i).click();
+      await page.getByRole("button",{name:/Investigations/}).click();
+      await page.getByLabel("Status filter").selectOption("closed");
+      await page.getByRole("button",{name:/Synthetic threshold breach/}).click();
+      await expect(page.locator(".state").first()).toHaveText("closed");
+      await expect(page.getByText(/passed · report/).first()).toBeVisible();
+      await expect(page.getByText(/case approve · demo-reviewer/).first()).toBeVisible();
+      await expect(page.locator(".review-note")).toHaveText("Closed after review · Checked synthetic evidence");
+      await expect(page.getByRole("heading",{name:"Corrective actions"}).locator("xpath=following-sibling::p[1]")).toContainText("Demo recommendation");
       await persona.selectOption("manager");
     } else {
       await expect(button("assign")).toHaveCount(0);
@@ -54,7 +147,7 @@ test("review all four hourly scenarios and inspect quarter-hour counts",async({p
   expect(errors).toEqual([]);
 });
 
-test("one stop across two clock hours stays one overall",async({page})=>{
+test("F27–F30 | one stop across two clock hours stays one overall",async({page})=>{
   await page.goto("/");
   await page.getByRole("group",{name:"Synthetic machines"}).getByRole("button").first().click();
   const panel=page.getByRole("region",{name:"Unplanned stops"});
@@ -74,4 +167,43 @@ test("one stop across two clock hours stays one overall",async({page})=>{
   await page.getByRole("button",{name:"Apply filters"}).click();
   await expect(rows).toHaveCount(2);
   await expect(rows.first().locator("td")).toHaveText(["1","5","55","0.92"]);
+  for(const [from,to,expected] of [
+    ["10:00","11:00",["1","5","55","0.92"]],["10:00","10:55",["0","0","55","N/A"]],
+    ["11:05","12:00",["0","0","55","N/A"]],["10:55","11:05",["1","10","0","N/A"]],
+    ["00:00","16:00",["1","10","950","15.83"]]
+  ] as const){
+    await page.getByLabel("From (UTC)").fill("2020-01-01T"+from);
+    await page.getByLabel("To (UTC)").fill("2020-01-01T"+to);
+    await page.getByRole("button",{name:"Apply filters"}).click();
+    await expect(rows.nth(1).locator("th")).toContainText(from);
+    await expect(rows.first().locator("td")).toHaveText([...expected]);
+  }
+});
+
+test("F21–F23 | failed verification, uncertainty and missing evidence",async({page:p})=>{
+  test.skip(!interactive,"Requires a disposable write-enabled fleet");
+  const btn=(name:string)=>p.getByRole('button',{name,exact:true});
+  const click=async (name:string)=>btn(name).click();
+  const seen=async (s:string)=>expect(p.getByText(s,{exact:false}).first()).toBeVisible();
+  const persona=async (r:string)=>p.getByLabel('Demo persona').selectOption(r);
+  await p.goto("/");
+ async function begin(hour:string){
+    await persona('manager');await click('Overview');await seen("6 of 16 evaluated hours");
+    await p.getByRole("row").filter({hasText:"2020-01-01 "+hour+":00 UTC"}).filter({has:btn("Open case")}).getByRole("button",{name:"Open case"}).click();
+    await click("assign");await seen("Owner: demo-operator · Version 2");await persona('operator');
+    await click('start');await click("Start agent guidance");await click("D-A");await seen("Have you reviewed");
+ }
+ await begin("00");
+ await click("Yes, reviewed");await click("Observation available");await click("Copy demo recommendation to action note");
+ await click("record action");await click("submit review");await seen("Owner: demo-operator · Version 5");await persona('reviewer');
+ await p.getByLabel("Action / review note").fill("Checked evidence on test case");
+ await p.getByLabel("Post-action report").selectOption({index:1});await click('approve');
+ await seen("Owner: demo-operator · Version 6");await expect(p.locator(".state").first()).toHaveText("investigating");
+ await expect(p.locator(".review-note")).toHaveText("Returned to investigation · Checked evidence on test case");
+ await begin("01");await click("Unsure");await seen("Request authorized human assistance");await expect(btn("Copy demo recommendation to action note")).toHaveCount(0);
+ await begin("02");await click("Not yet");await seen("request the missing report");await seen("Do not infer missing facts");
+ await expect(btn("Copy demo recommendation to action note")).toHaveCount(0);
+ await expect(p.getByLabel("Action / review note")).toHaveValue("");
+ await expect(p.getByText("No actions recorded.")).toBeVisible();
+ await p.screenshot({path:"test-results/screenshots/missing-evidence.png",fullPage:true});
 });
