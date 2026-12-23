@@ -54,3 +54,6 @@ independent human security approval before considering a runtime switch.
 WA-036 — [Fleet navigation](uat/fleet-checks.md) adds F31 for repeated
 selections, draft isolation and phone navigation. Repeat on the selected QA
 build after review.
+
+WA-036 — [F32 and F33](uat/fleet-checks.md) cover manual evidence escalation
+and browser-specific command availability. Confirm deployed behavior separately.

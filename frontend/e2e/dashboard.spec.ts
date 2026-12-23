@@ -21,6 +21,9 @@ test("interactive synthetic dashboard and complete investigation workflow",async
   await page.getByRole("row").filter({hasText:"2020-01-01 00:00 UTC"}).filter({has:page.getByRole("button",{name:"Open case"})}).getByRole("button",{name:"Open case"}).click();
   await expect(page.getByRole("heading",{name:"Investigation detail"})).toBeVisible();
   await expect(page.getByRole("button",{name:"assign",exact:true})).toBeVisible();
+  await page.getByLabel("Demo persona").selectOption("operator");
+  await expect(page.getByRole("button",{name:"escalate",exact:true})).toHaveCount(0);
+  await page.getByLabel("Demo persona").selectOption("manager");
   const draft=page.getByLabel("Action / review note");
   await draft.fill("Unsubmitted observation");
   await page.locator(".caseitem.selected").click();
@@ -41,6 +44,7 @@ test("interactive synthetic dashboard and complete investigation workflow",async
   await page.getByRole("button",{name:"assign",exact:true}).click();
   await expect(page.getByText("Owner: demo-operator · Version 2",{exact:false})).toBeVisible();
   await page.getByLabel("Demo persona").selectOption("operator");
+  await expect(page.getByRole("button",{name:"escalate",exact:true})).toBeVisible();
   await page.getByRole("button",{name:"start",exact:true}).click();
   await expect(page.getByText("Owner: demo-operator · Version 3",{exact:false})).toBeVisible();
   await page.getByRole("button",{name:"Start agent guidance"}).click();
@@ -122,6 +126,27 @@ test("five-month historical analytics and interactive forecast",async({page})=>{
   await expect(page.getByRole("heading",{name:"Advanced analytics & predictive intelligence"})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
   await page.screenshot({path:"test-results/screenshots/predictive-mobile.png",fullPage:true});
+});
+
+test("a browser outside the demo write origins can inspect the dashboard without command controls",async({page})=>{
+  await page.route("**/api/v1/workspace",async route=>{
+    const response=await route.fetch();
+    const data=await response.json();
+    expect(data.write_enabled).toBe(true);
+    await route.fulfill({response,json:{...data,demo_write_origins:["http://localhost:5173"]}});
+  });
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/");
+  await expect(page.getByText(/Read-only at this address/)).toBeVisible();
+  await expect(page.getByText("4.67%",{exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Run demo breach scan"})).toHaveCount(0);
+  mkdirSync("test-results/screenshots",{recursive:true});
+  await page.screenshot({path:"test-results/screenshots/address-readonly.png"});
+  await page.getByRole("button",{name:/Investigations/}).click();
+  await expect(page.getByRole("heading",{name:"Case queue"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Create case"})).toHaveCount(0);
+  await page.getByRole("button",{name:"Administration",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Save draft"})).toHaveCount(0);
 });
 
 test("verified mode never falls back to unauthenticated demo",async({page})=>{
