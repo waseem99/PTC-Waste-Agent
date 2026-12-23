@@ -20,7 +20,8 @@ export default function StopWindows({report,review=false}:{report:StopReport;rev
     <p>Each hour counts a continuous stop once if it overlaps that hour. The selected period counts it once overall.
       Only the minutes inside each window count toward downtime.</p>
     {review&&<p>Official MTBF is unavailable pending classification of default stops.</p>}
-    <div className="tablewrap"><table aria-label="Stop counts by window">
+    {!overall.coverage_complete&&<p className="coverage-warning" role="status">Machine history is incomplete. Totals for this selection are unavailable. Only fully covered hours show results.</p>}
+    <div className="tablewrap" role="region" aria-label="Hourly machine history" tabIndex={0}><table aria-label="Stop counts by window">
       <thead><tr><th>Window (UTC)</th><th>Stops</th><th>Unplanned downtime (min)</th><th>Uptime (min)</th><th>{review?"Draft ":""}MTBF (h)</th></tr></thead>
       <tbody><tr className="stop-total"><th scope="row">Selected period</th><Cells row={overall}/></tr>
         {hours.map(h=><tr key={h.start} className={h.stops?"has-stop":""}>

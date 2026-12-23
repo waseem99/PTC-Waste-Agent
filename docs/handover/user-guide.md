@@ -40,3 +40,13 @@ with both hours. A single 10:55–11:05 stop takes five minutes from each hour.
 The combined row shows one stop, ten minutes down, 110 minutes up and 1.83 h
 MTBF. The hourly rows each show one stop and 0.92 h MTBF. For longer selections
 choose up to 24 hours to inspect individual hours.
+
+## Reviewing synthetic investigations
+
+The interval panel shows which four records are visible. An incomplete machine
+window leaves totals unavailable. Check the individual covered hours before
+drawing conclusions. A request to collect evidence is a prompt to obtain the
+report. Only a supported documentation step offers copying to the action note.
+A reviewer can request approval, but a failed measurement returns the case to
+investigation. In the updated synthetic view, check the outcome and reviewer
+note under Audit history. Use invented notes only.

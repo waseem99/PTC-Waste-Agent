@@ -12,6 +12,20 @@ FILES = {"findings.json", "sbom.cdx.json", "gate.json"}
 MAX_MEMBER_BYTES = 128 * 1024 * 1024
 
 
+def component_origin(role, package_type, paths):
+    """Route findings for review only. Never grant an exception based on a path."""
+    if package_type == "deb":
+        return "distribution"
+    if role == "private-functions" and paths and not any(".." in p.split("/") for p in paths):
+        for prefix, group in (("/azure-functions-host/", "vendor_host"),
+                              ("/FuncExtensionBundles/", "vendor_extension"),
+                              ("/opt/python/", "vendor_python"),
+                              ("/home/site/wwwroot/", "application")):
+            if all(p.startswith(prefix) for p in paths):
+                return group
+    return "manual_review"
+
+
 def inspect_archive(path, commit, image, role):
     """Expected commit/image must come from separately verified CI evidence."""
     with zipfile.ZipFile(path) as archive:
@@ -55,6 +69,11 @@ def inspect_archive(path, commit, image, role):
     findings = sorted(groups.values(), key=lambda x: (x["severity"], x["package"], x["id"], x["namespace"]))
     for row in findings:
         row["paths"] = sorted(row["paths"])
+        row["origin_hint"] = component_origin(role, row["type"], row["paths"])
+        if row["origin_hint"].startswith("vendor_"):
+            row["suggested_review"] = "review_supported_vendor_host_update"
+        elif role == "private-functions" and row["origin_hint"] == "manual_review":
+            row["suggested_review"] = "establish_component_origin"
         row["advisories"] = sorted(row["advisories"])
     total = sum(row["match_count"] for row in findings)
     high_critical = expected["severity_matches"]["high"] + expected["severity_matches"]["critical"]

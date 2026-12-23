@@ -23,3 +23,6 @@ nav{flex-wrap:wrap;min-width:0}.cards article,.panel,.barrow{min-width:0;overflo
 .stop-windows td,.stop-windows th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
 .stop-windows .has-stop>*{background:#fff3d9;color:#694000}
 .stop-windows .stop-total>*{background:#d9f2ee;color:#094c4d;font-weight:700}
+.review-note{display:block;margin-top:.35rem;overflow-wrap:anywhere}
+.coverage-warning{color:#643e00;background:#fff3d9;padding:.65rem;border-left:4px solid #ab6700}
+.stop-windows .tablewrap:focus-visible{outline:3px solid #126d78;outline-offset:3px}

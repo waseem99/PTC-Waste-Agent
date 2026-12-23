@@ -11,6 +11,17 @@ import NativeEvidencePanel from "./NativeEvidencePanel";
 import {request as api,initialize,signIn,signOut,verified} from "./auth";
 
 type Num = string | number | null;
+
+// Only the scoped synthetic case view displays review notes. Never render raw audit JSON.
+function ReviewOutcome({entry}:{entry:Record<string,unknown>}){
+  if(verified() || !["case_approve","case_reject"].includes(String(entry.event_type)) ||
+     typeof entry.detail!=="string")return null;
+  try{
+    const detail=JSON.parse(entry.detail);
+    if(typeof detail?.note!=="string" || !["closed","investigating"].includes(detail.after))return null;
+    return <span className="review-note"><b>{detail.after==="closed"?"Closed after review":"Returned to investigation"}</b> · {detail.note}</span>;
+  }catch{return null;}
+}
 type Equipment = {id:string;code:string;name:string;first_report:string|null;last_report:string|null;native_available?:boolean};
 type Report = {report_id:string;source_id:string;starts_at:string;ends_at:string;production:number;waste:number;reported_rate:Num;computed_rate:Num;tag_minus_waste:number|null};
 type Pareto = {defect_id:string;quantity:number;share_of_tag_counts:Num;cumulative_share:Num};
@@ -114,12 +125,12 @@ function App(){
     <section className="panel"><h2>Investigation detail</h2>{!c?<p>{caseId?"Loading case…":"Select a case to view evidence and actions."}</p>:<><div className="heading"><h3>{c.summary}</h3><span className="state">{words(c.status)}</span></div>{c.starts_at&&<p>{date(c.starts_at)} – {date(c.ends_at)}</p>}
     {!verified()&&detail?.evaluations.length===1&&<p>Recorded {words(detail.evaluations[0].metric)} · {fmt(detail.evaluations[0].value,true)} against a {fmt(detail.evaluations[0].threshold,true)} sample limit</p>}
     <p>Owner: {c.owner??"Unassigned"} · Version {c.row_version} · {c.origin}</p>{c.recurrence_of&&<p>Recurrence of <button className="link" onClick={()=>open(c.recurrence_of!)}>{c.recurrence_of}</button></p>}
-    {workspace?.mode!=="private-dev"&&<AgentPanel key={c.id} caseId={c.id} caseVersion={c.row_version} caseStatus={c.status} role={role} owner={c.owner} actor={workspace?.actors[role]} writeEnabled={canWrite} onCaseChange={()=>setRefresh(r=>r+1)} onRecommendation={setNote}/>}
+    {workspace?.mode!=="private-dev"&&<AgentPanel key={c.id+"-"+role+"-"+c.row_version} caseId={c.id} caseVersion={c.row_version} caseStatus={c.status} role={role} owner={c.owner} actor={workspace?.actors[role]} writeEnabled={canWrite} onCaseChange={()=>setRefresh(r=>r+1)} onRecommendation={setNote}/>}
     {!!allowed.length&&<div className="commands">{allowed.includes("assign")&&<label>Assign owner<select value={owner} onChange={e=>setOwner(e.target.value)}>{verified()?<><option value="">Select authorized owner</option>{workspace?.owners?.filter(o=>o.equipment_ids.includes(selected)).map(o=><option key={o.oid} value={o.oid}>{o.actor}</option>)}</>:<><option value="demo-operator">Demo operator</option><option value="demo-manager">Demo manager</option></>}</select></label>}<label>Action / review note<textarea value={note} onChange={e=>setNote(e.target.value)} maxLength={2000}/></label>{(allowed.includes("approve")||allowed.includes("reject"))&&<label>Post-action report<select value={evidenceRef} onChange={e=>setEvidenceRef(e.target.value)}><option value="">Select verified report</option>{detail!.verification_candidates.map(v=><option key={v.report_id} value={v.report_id}>{date(v.starts_at)} · {fmt(v.value,true)} / {fmt(v.threshold,true)} · {v.passed?"passes":"fails"}</option>)}</select></label>}{allowed.includes("record_action")&&<label>Action effective time (UTC, historical demo)<input type="datetime-local" value={effectiveAt} onChange={e=>setEffectiveAt(e.target.value)}/><small>Default: end of original breach window; manual cases require an explicit time.</small></label>}<div className="buttons">{allowed.map(op=><button key={op} disabled={busy||(op==="assign"&&!owner)||(["record_action","approve","reject","escalate","resume"].includes(op)&&!note.trim())||(["approve","reject"].includes(op)&&!evidenceRef.trim())} onClick={()=>action(op)}>{words(op)}</button>)}</div></div>}
     <h3>Evidence</h3>{detail!.evidence.length?detail!.evidence.map((e,i)=><p className="event" key={i}>{String(e.metric)} · {fmt(e.value as Num,true)} · source <span className="mono">{String(e.source_id)}</span></p>):<p>No metric evidence attached.</p>}
     <h3>Corrective actions</h3>{detail!.actions.length?detail!.actions.map((a,i)=><p className="event" key={i}>{String(a.description)} · {String(a.actor)}</p>):<p>No actions recorded.</p>}
     <h3>Measured verification</h3>{detail!.verifications.length?detail!.verifications.map((v,i)=><p key={i} className="event">{fmt(v.value as Num,true)} versus {fmt(v.threshold as Num,true)} · {v.passed?"passed":"failed"} · report {String(v.report_id)}</p>):<p>No measured verification recorded.</p>}
-    <h3>Audit history</h3>{detail!.audit.map((a,i)=><p className="event" key={i}>{words(String(a.event_type))} · {String(a.actor)} · {date(String(a.created_at))}</p>)}</>}</section></div>}
+    <h3>Audit history</h3>{detail!.audit.map((a,i)=><p className="event" key={i}>{words(String(a.event_type))} · {String(a.actor)} · {date(String(a.created_at))}<ReviewOutcome entry={a}/></p>)}</>}</section></div>}
     <footer>{nativeSelected?"Native evidence review · No production control or operational actions":"Synthetic data only · No production identity, deployment or machine control"}</footer></main></>;
 }
 function Gate(){

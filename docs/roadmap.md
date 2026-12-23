@@ -39,3 +39,9 @@ private integration, default-stop eligibility and human acceptance open.
 
 WA-014 — [Stop windows](adr/0017-stop-windows.md) apply confirmed overlap counting
 to hourly and aggregate results. See [fleet checks F27–F30](uat/fleet-checks.md).
+
+WA-034–037 — [Local acceptance](uat/fleet-checks.md) covers three synthetic profiles,
+independent minute and feed controls, missing evidence and reviewer outcomes.
+The security worklist includes component origin hints for manual triage. No scan
+policy or deployment setting changes. Real export reconciliation, private host
+validation and human UAT remain open.

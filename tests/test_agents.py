@@ -202,3 +202,24 @@ def test_withdrawn_recommendation_not_replayed(db):
     assert result["recommendation"] is None and result["state"]=="needs_human"
     assert result["blocked_reason"]=="procedure_withdrawn_or_invalid"
     assert step(db,cid,2,"escalate",observation="Procedure withdrawn")["state"]=="escalated"
+
+
+@pytest.mark.parametrize("path", [("no",), ("yes","no"), ("unknown",), ("yes","unknown")])
+def test_missing_or_uncertain_evidence_never_creates_an_action(db, path):
+    cid = make_case(db)
+    step(db,cid,0,"start")
+    step(db,cid,1,"choose_defect",choice="D-B")
+    for version, choice in enumerate(path,2):
+        result = step(db,cid,version,"answer",choice=choice)
+    assert result["step_key"] in {"collect_evidence","human_review"}
+    assert not result["choices"]
+    if path[-1] == "unknown":
+        assert result["state"] == "needs_human" and result["recommendation"] is None
+    else:
+        assert "Do not infer missing facts" in result["recommendation"]
+    with pytest.raises(RuleError):
+        step(db,cid,result["version"],"answer",choice="yes")
+    assert read(db[0],OPERATOR,cid) == result
+    assert read_case(db[0],OPERATOR,cid)["status"] == "investigating"
+    assert scalar(db,"SELECT COUNT(*) FROM corrective_actions") == 0
+    assert scalar(db,"SELECT COUNT(*) FROM case_reviews") == 0
