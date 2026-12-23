@@ -26,3 +26,18 @@ nav{flex-wrap:wrap;min-width:0}.cards article,.panel,.barrow{min-width:0;overflo
 .review-note{display:block;margin-top:.35rem;overflow-wrap:anywhere}
 .coverage-warning{color:#643e00;background:#fff3d9;padding:.65rem;border-left:4px solid #ab6700}
 .stop-windows .tablewrap:focus-visible{outline:3px solid #126d78;outline-offset:3px}
+
+.role{display:grid;gap:5px}
+.role select{justify-self:start}
+.investigations h2[tabindex]{scroll-margin-block:18px}
+.investigations h2[tabindex]:focus-visible{outline:3px solid #126d78;outline-offset:3px}
+.queue-return{display:none}
+@media(max-width:800px){
+  .case-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+  .case-heading h2{margin:0}
+  .queue-return{display:inline-block}
+}
+@media(max-width:520px){
+  .filter label{flex-basis:100%}
+  .filter button{flex:1}
+}
