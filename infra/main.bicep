@@ -20,6 +20,8 @@ param sqlSku string = 'GP_S_Gen5_1'
 param databaseName string = 'waste'
 @description('Optional reviewed private ACR image reference path with digest, e.g. repo@sha256:...; runtime stays disabled.')
 param apiImageDigestPath string = ''
+@description('Set false for the independent Jobs path. Existing resources are never retired by this template.')
+param includeFunctions bool = true
 param functionSku string = 'EP1'
 @description('Optional existing delegated App Service integration subnet; reviewed by IT.')
 param integrationSubnetId string = ''
@@ -40,7 +42,7 @@ resource apiIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-3
   location: location
   tags: tags
 }
-resource ingestIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+resource ingestIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = if (includeFunctions) {
   name: '${name}-ingest'
   location: location
   tags: tags
@@ -109,11 +111,11 @@ resource stage 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-0
     publicAccess: 'None'
   }
 }
-resource hostStorage 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource hostStorage 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (includeFunctions) {
   name: guid(storage.id, ingestIdentity.id, 'blob-owner')
   scope: storage
   properties: {
-    principalId: ingestIdentity.properties.principalId
+    principalId: ingestIdentity!.properties.principalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b')
   }
@@ -208,7 +210,7 @@ resource apiPlan 'Microsoft.Web/serverfarms@2023-12-01' = {
     reserved: true
   }
 }
-resource functionPlan 'Microsoft.Web/serverfarms@2023-12-01' = {
+resource functionPlan 'Microsoft.Web/serverfarms@2023-12-01' = if (includeFunctions) {
   name: '${name}-fn-plan'
   location: location
   kind: 'elastic'
@@ -258,7 +260,7 @@ resource web 'Microsoft.Web/sites@2023-12-01' = {
     }
   }
 }
-resource fn 'Microsoft.Web/sites@2023-12-01' = {
+resource fn 'Microsoft.Web/sites@2023-12-01' = if (includeFunctions) {
   name: '${name}-fn'
   location: location
   kind: 'functionapp,linux'
@@ -286,13 +288,13 @@ resource fn 'Microsoft.Web/sites@2023-12-01' = {
         { name: 'FUNCTIONS_WORKER_RUNTIME', value: 'python' }
         { name: 'AzureWebJobsStorage__accountName', value: storage.name }
         { name: 'AzureWebJobsStorage__credential', value: 'managedidentity' }
-        { name: 'AzureWebJobsStorage__clientId', value: ingestIdentity.properties.clientId }
+        { name: 'AzureWebJobsStorage__clientId', value: ingestIdentity!.properties.clientId }
         { name: 'AzureWebJobs.poll.Disabled', value: 'true' }
         { name: 'INGEST_SCHEDULE', value: ingestSchedule }
         { name: 'CONNECTOR_MODE', value: 'disabled' }
         { name: 'APP_MODE', value: 'disabled' }
         { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: insights.properties.ConnectionString }
-        { name: 'APPLICATIONINSIGHTS_AUTHENTICATION_STRING', value: 'ClientId=${ingestIdentity.properties.clientId};Authorization=AAD' }
+        { name: 'APPLICATIONINSIGHTS_AUTHENTICATION_STRING', value: 'ClientId=${ingestIdentity!.properties.clientId};Authorization=AAD' }
       ]
     }
   }
@@ -315,14 +317,14 @@ resource webSCM 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2023-12-
     allow: false
   }
 }
-resource fnFTP 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2023-12-01' = {
+resource fnFTP 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2023-12-01' = if (includeFunctions) {
   parent: fn
   name: 'ftp'
   properties: {
     allow: false
   }
 }
-resource fnSCM 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2023-12-01' = {
+resource fnSCM 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2023-12-01' = if (includeFunctions) {
   parent: fn
   name: 'scm'
   properties: {
@@ -331,11 +333,11 @@ resource fnSCM 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2023-12-0
 }
 
 output apiResourceId string = web.id
-output functionsResourceId string = fn.id
+output functionsResourceId string = includeFunctions ? fn.id : ''
 output databaseResourceId string = db.id
 output sqlServerResourceId string = sql.id
 output storageResourceId string = storage.id
 output registryResourceId string = registry.id
 output vaultResourceId string = vault.id
 output apiPrincipalId string = apiIdentity.properties.principalId
-output ingestionPrincipalId string = ingestIdentity.properties.principalId
+output ingestionPrincipalId string = includeFunctions ? ingestIdentity!.properties.principalId : ''

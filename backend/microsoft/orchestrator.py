@@ -1,6 +1,6 @@
 """Explicit manifest-based multi-source polling, independently recoverable sources."""
 from hashlib import sha256
-import json
+from backend.microsoft.config import strict_json
 import logging
 from pathlib import Path
 import os
@@ -63,7 +63,7 @@ def private_manifests():
         raw=path.read_bytes()
         if len(raw)>500000 or sha256(raw).hexdigest()!=os.environ["PRIVATE_DEV_SOURCE_SHA256"]:
             raise ValueError()
-        return json.loads(raw)
+        return strict_json(raw)
     except (KeyError,ValueError,OSError):
         raise RuntimeError("Private source manifest blocked") from None
 

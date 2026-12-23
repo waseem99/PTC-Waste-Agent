@@ -1,4 +1,4 @@
-"""Resumable bounded import into synthetic SQLite; no live tenant runner."""
+"""Resumable per-source import with fenced checkpoints and bounded scheduling."""
 from datetime import timedelta,timezone
 from sqlalchemy import select
 from backend.intelligence.common import reflected,write_tx,guard,uid,timestamp,digest,window, begin_read
@@ -20,7 +20,7 @@ def configuration(reader):
             raise GraphError("invalid_manifest")
     return digest([source.alias,source.drive_id,source.items])
 
-def start(engine,key,*,due_since=None):
+def start(engine,key,*,due_since=None,worker=False):
     with write_tx(engine,purpose="ingestion") as conn:
         t=reflected(conn,"connector_state","connector_runs")
         s,r=t["connector_state"],t["connector_runs"]
@@ -29,7 +29,12 @@ def start(engine,key,*,due_since=None):
         # The due check is in the same serialized transaction as lease acquisition.
         if (due_since is not None and state and state["last_status"]=="success"
                 and state["last_success"] is not None and state["last_success"]>=due_since):
-            return None,None
+            # Completion may cross a UTC schedule boundary. Only the window
+            # actually claimed by the previous poll is satisfied.
+            if not worker or conn.execute(select(r.c.id).where(
+                    r.c.connector_id==key,r.c.status=="success",r.c.started_at>=due_since
+            ).limit(1)).first():
+                return None,None
         if state and state["lease"] and state["lease_until"]>now:
             raise GraphError("connector_busy")
         if not state:
@@ -98,14 +103,25 @@ def apply_item(engine,key,run,reader,row,spec,revision,payload):
         conn.execute(r.update().where(r.c.id==run).values(**{field:r.c[field]+1}))
         return status
 
-def sync(engine,reader,*,backfill=None,reset=False,due_since=None):
+def renew(engine,key,run):
+    with write_tx(engine,purpose="ingestion") as conn:
+        s=owned(conn,key,run)["connector_state"]
+        conn.execute(s.update().where(s.c.id==key).values(lease_until=timestamp()+LEASE))
+
+def sync(engine,reader,*,backfill=None,reset=False,due_since=None,worker_feed=None,check=None):
     """Atomic per-file import; checkpoint only after entire selected batch succeeds.
 
     Callers may inject mocked Graph transport; real ingestion into live SQL remains disabled.
     Backfill is a full enumeration over approved manifest windows, never a modified-time filter.
     """
     guard(engine)
-    if due_since is not None:
+    if worker_feed is not None:
+        from backend.intelligence.common import guard_write
+        guard_write(engine,"ingestion")
+        if (worker_feed not in {"quality","waste"} or due_since is None or reset or backfill
+                or not callable(check) or {spec["kind"] for spec in reader.source.items.values()}!={worker_feed}):
+            raise GraphError("invalid_worker_schedule")
+    elif due_since is not None:
         import os
         if os.getenv("APP_MODE","synthetic")!="synthetic" or engine.dialect.name!="sqlite" or backfill or reset:
             raise GraphError("scheduled_review_requires_synthetic_sqlite")
@@ -124,11 +140,15 @@ def sync(engine,reader,*,backfill=None,reset=False,due_since=None):
                 selected.add(item)
         if not selected:
             raise GraphError("empty_backfill_manifest")
-    run,checkpoint=start(engine,key,due_since=due_since)
+    run,checkpoint=start(engine,key,due_since=due_since,worker=worker_feed is not None)
     if run is None:
         return {"status":"not_due"}
     try:
         rows,new_checkpoint=reader.delta(None if backfill or reset else checkpoint)
+        if worker_feed:
+            check()
+            if not new_checkpoint:
+                raise GraphError("missing_checkpoint")
         found={row["id"] for row in rows if row["id"] in selected}
         if (backfill or reset or checkpoint is None) and found!=selected:
             raise GraphError("manifest_items_missing")
@@ -137,10 +157,17 @@ def sync(engine,reader,*,backfill=None,reset=False,due_since=None):
                 continue
             if "deleted" in row:
                 raise GraphError("source_deleted_review_required")
+            if worker_feed:
+                check()
+                renew(engine,key,run)
             revision,payload=reader.download(row)
+            if worker_feed:
+                check()
             status=apply_item(engine,key,run,reader,row,reader.source.items[row["id"]],revision,payload)
             if status=="rejected":
                 raise GraphError("adapter_rejected")
+        if worker_feed:
+            check()
         return finish(engine,key,run,"success",None,None if backfill else new_checkpoint)
     except GraphError as exc:
         # Only allow stable internally generated codes, never URLs, response bodies or tokens.

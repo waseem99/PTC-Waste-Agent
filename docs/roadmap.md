@@ -45,3 +45,8 @@ independent minute and feed controls, missing evidence and reviewer outcomes.
 The security worklist includes component origin hints for manual triage. No scan
 policy or deployment setting changes. Real export reconciliation, private host
 validation and human UAT remain open.
+
+WA-037 / WA-031 / WA-033 — [Standalone worker](adr/0019-standalone-worker.md).
+Review the sealed Jobs image, feed isolation and SQL replay in CI. Require
+representative reports, private access tests, workload measurements and
+independent human security approval before considering a runtime switch.

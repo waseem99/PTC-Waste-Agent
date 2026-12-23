@@ -19,9 +19,25 @@ ALL=INGEST_READ|{"source_mappings","schedules","target_versions","metric_snapsho
                 "case_evidence","case_responses","corrective_actions","case_reviews","audit_events","target_evaluations","case_context",
                 "case_commands","agent_sessions","agent_messages","agent_commands","action_verifications","library_imports"}
 
-def permissions(conn,role):
+def worker_policy(feed):
+    facts={"quality":{"quality_observations"},"waste":{"waste_reports","waste_tags","waste_tag_channels"}}
+    if feed not in facts:
+        raise ValueError("invalid_worker_feed")
+    shared={"connector_state","connector_runs","ingestion_runs","source_versions","source_heads",
+            "ingestion_attempts","ingestion_diagnostics"}
+    # SQLAlchemy reflects the canonical table collection on each transaction.
+    # Neither feed can mutate state history, native evidence or the other feed.
+    reads={t for t in INGEST_READ if not t.startswith("native_")}
+    return reads,shared|facts[feed],INGEST_UPDATE & shared
+
+def permissions(conn,role,*,worker_feed=None):
     if role not in {"api","ingest"}:
         raise ValueError("invalid_role")
+    reads,inserts,updates=INGEST_READ,INGEST_WRITE,INGEST_UPDATE
+    if worker_feed is not None:
+        if role!="ingest":
+            raise ValueError("worker_ingest_only")
+        reads,inserts,updates=worker_policy(worker_feed)
     # Metadata only: never test permission by attempting writes.
     if conn.execute(text("SELECT IS_ROLEMEMBER('db_owner')")).scalar_one()!=0:
         return False
@@ -30,8 +46,8 @@ def permissions(conn,role):
             return False
     for table in sorted(ALL):
         for perm in ("SELECT","INSERT","UPDATE","DELETE","ALTER","CONTROL"):
-            allowed=perm=="SELECT" and (role=="api" or table in INGEST_READ)
-            allowed=allowed or (role=="ingest" and ((perm=="INSERT" and table in INGEST_WRITE) or (perm=="UPDATE" and table in INGEST_UPDATE)))
+            allowed=perm=="SELECT" and (role=="api" or table in reads)
+            allowed=allowed or (role=="ingest" and ((perm=="INSERT" and table in inserts) or (perm=="UPDATE" and table in updates)))
             actual=conn.execute(text("SELECT HAS_PERMS_BY_NAME(:object,'OBJECT',:permission)"),{"object":"dbo."+table,"permission":perm}).scalar_one()
             if (allowed and actual!=1) or (not allowed and actual not in {0,None}):
                 return False

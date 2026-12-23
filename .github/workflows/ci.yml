@@ -23,11 +23,11 @@ jobs:
           sh -n infra/security-refresh.sh
           bash -n release/build.sh release/private-build.sh qa/rehearse_functions.sh qa/rehearse_private_odbc.sh
       - run: pip install -r requirements-dev.txt
-      - run: ruff check backend functions tests release
-      - run: mypy --ignore-missing-imports backend/db.py backend/main.py
+      - run: ruff check backend functions tests release worker
+      - run: mypy --ignore-missing-imports backend/db.py backend/main.py worker
       - run: python -m pytest -q
       - run: python -m pytest -q qa/test_deployment_rehearsal.py
-      - run: python -m compileall -q backend functions
+      - run: python -m compileall -q backend functions worker
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -448,4 +448,101 @@ jobs:
         with:
           name: managed-engineering-review-gate
           path: managed-engineering-gate.json
+          if-no-files-found: error
+  worker-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: az bicep install
+      - name: Build sealed image and rehearse both feeds without network
+        run: bash release/worker-build.sh
+      - name: Audit locked worker dependencies
+        run: |
+          pip install pip-audit==2.9.0
+          pip-audit --require-hashes --disable-pip -r worker/requirements.lock -f json -o worker-review/python-audit.json
+      - uses: anchore/sbom-action@v0
+        with:
+          image: report-worker:review
+          format: cyclonedx-json
+          output-file: worker-review/sbom.cdx.json
+          upload-artifact: false
+      - uses: anchore/scan-action@v7
+        id: scan
+        with:
+          image: report-worker:review
+          output-format: json
+          fail-build: false
+      - name: Verify worker coverage, image identity and package
+        env:
+          SCAN: ${{ steps.scan.outputs.json }}
+        run: |
+          d=worker-review
+          cp "$SCAN" "$d/findings.json"
+          python -m qa.azurelinux_scan_coverage "$d/findings.json" "$d/sbom.cdx.json" "$d/rpm.txt" "$d/azurelinux-coverage.json"
+          python -m release.image_security "$d/findings.json" "$d/sbom.cdx.json" "$(git rev-parse HEAD)" "$(cat "$d/image.txt")" private-worker "$d/gate.json"
+          python -m release.worker_review build "$d" "$(git rev-parse HEAD)" "$GITHUB_RUN_ID"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: standalone-worker-review
+          path: worker-review/
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+  worker-review:
+    needs: [worker-image, python, secret-scan, infrastructure, sql-compat, dependency-audit]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: standalone-worker-review
+          path: reviewed-worker
+      - run: python -m release.worker_review verify reviewed-worker "$(git rev-parse HEAD)" "$GITHUB_RUN_ID"
+  worker-engineering-gate:
+    needs: [worker-review, frontend, browser, container, performance, release-candidate, private-image, image-security]
+    if: always() && !cancelled() && needs.worker-review.result == 'success' && needs.private-image.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git merge-base --is-ancestor "$BASE_SHA" HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{standalone-worker-review,synthetic-release-candidate,private-dev-deployment-review,synthetic-performance-evidence,candidate-security-*}'
+          path: worker-inputs
+      - name: Bind exact API and worker evidence without enabling deployment
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          printf '%s' "$JOB_RESULTS" > worker-jobs.json
+          python -m release.worker_gate worker-inputs worker-jobs.json "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" > worker-engineering.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worker-engineering-gate
+          path: worker-engineering.json
           if-no-files-found: error
