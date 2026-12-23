@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-ROLES = {"synthetic-api", "private-api", "private-functions"}
+ROLES = {"synthetic-api", "private-api", "private-functions", "private-worker"}
 SEVERITIES = {"critical", "high", "medium", "low", "negligible", "unknown"}
 
 

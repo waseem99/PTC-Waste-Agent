@@ -111,3 +111,23 @@ def test_sql_server_native_evidence_bridge():
     finally:
         sample.tearDown()
         engine.dispose()
+
+
+@pytest.mark.skipif(os.getenv("SQL_COMPAT_TEST")!="1",reason="Disposable SQL Server test only")
+def test_standalone_worker_claims_and_replay():
+    from worker.runner import execute
+    from worker.synthetic import fixtures, seed
+    assert os.getenv("APP_MODE") == "synthetic"
+    engine = build_engine(os.environ["DATABASE_URL"])
+    assert engine.dialect.name == "mssql"
+    try:
+        migration.upgrade(Config("alembic.ini"), "head")
+        seed(engine)
+        now = datetime.now(timezone.utc)
+        readers = fixtures(now)
+        for feed in ("quality", "waste"):
+            first = execute(engine, readers, feed, now)
+            assert first["status"] == "success" and first["machines"] == 4 and first["fresh"]
+            assert execute(engine, readers, feed, now)["status"] == "not_due"
+    finally:
+        engine.dispose()

@@ -6,6 +6,7 @@ param location string = resourceGroup().location
 param namePrefix string
 param endpointSubnetId string
 param apiResourceId string
+@description('Leave empty on the Jobs path. Function host endpoints will be omitted.')
 param functionsResourceId string
 param sqlServerResourceId string
 param registryResourceId string
@@ -14,7 +15,7 @@ param vaultResourceId string
 @description('Existing private DNS zone resource IDs keyed by service.')
 param dnsZoneIds object
 
-var services = [
+var available = [
   { name: 'api', resourceId: apiResourceId, group: 'sites', dns: 'web' }
   { name: 'functions', resourceId: functionsResourceId, group: 'sites', dns: 'web' }
   { name: 'sql', resourceId: sqlServerResourceId, group: 'sqlServer', dns: 'sql' }
@@ -25,6 +26,8 @@ var services = [
   { name: 'table', resourceId: storageResourceId, group: 'table', dns: 'table' }
   { name: 'vault', resourceId: vaultResourceId, group: 'vault', dns: 'vault' }
 ]
+
+var services = filter(available, service => !empty(functionsResourceId) || !contains(['functions', 'file', 'queue', 'table'], service.name))
 
 resource endpoint 'Microsoft.Network/privateEndpoints@2024-01-01' = [for service in services: {
   name: '${namePrefix}-${service.name}-pe'

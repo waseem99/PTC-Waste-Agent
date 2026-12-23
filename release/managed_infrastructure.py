@@ -25,9 +25,18 @@ def check_template(template):
     if any(r["type"].lower().startswith("microsoft.web/sites/") and r["type"] != POLICY
            for r in resources):
         raise ValueError("Unreviewed site override")
-    expected_policies = set()
+    # The Jobs alternative omits the entire host. Conditional denial policies
+    # are safe only when they exactly follow their parent site's condition.
+    expected_policies = {}
+    condition = None
+    if "includeFunctions" in template["parameters"]:
+        if template["parameters"]["includeFunctions"].get("defaultValue") is not True:
+            raise ValueError("Unexpected managed template default")
+        condition = "[parameters('includeFunctions')]"
     for site in sites:
         fn = site["kind"] == FUNCTIONS
+        if site.get("condition") != (condition if fn else None):
+            raise ValueError("Host guard mismatch")
         role = "ingest" if fn else "api"
         identity = identity_resource(role)
         key = "[format('{0}', " + identity + ")]"
@@ -57,9 +66,9 @@ def check_template(template):
         elif settings.get("demo_write_enabled") != "0":
             raise ValueError("Demo writes must remain disabled")
         for channel in ("ftp", "scm"):
-            expected_policies.add("[format('{0}/{1}', " + site["name"][1:-1] + ", '" + channel + "')]")
-    if (len(policies) != 4 or {r["name"] for r in policies} != expected_policies
-            or any(r["properties"].get("allow") is not False or "condition" in r for r in policies)):
+            expected_policies["[format('{0}/{1}', " + site["name"][1:-1] + ", '" + channel + "')]"] = site.get("condition")
+    if (len(policies) != 4 or {r["name"] for r in policies} != set(expected_policies)
+            or any(r["properties"].get("allow") is not False or r.get("condition") != expected_policies[r["name"]] for r in policies)):
         raise ValueError("Both sites must deny FTP and SCM publishing credentials")
 
     # Bind the two grants to the exact scope, principal and built-in role.
