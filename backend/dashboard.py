@@ -202,6 +202,11 @@ def fail(exc):
 def principal(role,equipment_id):
     return Principal(ACTORS[role],role,frozenset({equipment_id}))
 
+DEMO_WRITE_ORIGINS = (
+    "http://127.0.0.1:8000", "http://localhost:8000",
+    "http://127.0.0.1:5173", "http://localhost:5173",
+)
+
 def write_gate(request):
     if os.getenv("DEMO_WRITE_ENABLED") != "1":
         raise HTTPException(403,detail={"code":"demo_writes_disabled"})
@@ -209,7 +214,7 @@ def write_gate(request):
     if request.headers.get("X-Demo-Command") != "synthetic-only":
         raise HTTPException(403,detail={"code":"demo_header_required"})
     origin = request.headers.get("origin")
-    if origin not in {"http://127.0.0.1:8000","http://localhost:8000","http://127.0.0.1:5173","http://localhost:5173"}:
+    if origin not in DEMO_WRITE_ORIGINS:
         raise HTTPException(403,detail={"code":"local_origin_required"})
 
 def router(engine):
@@ -239,7 +244,11 @@ def router(engine):
 
     @api.get("/workspace")
     def workspace():
-        return {"mode":"synthetic","write_enabled":os.getenv("DEMO_WRITE_ENABLED")=="1","actors":ACTORS,"clock_policy":"historical demo only"}
+        enabled = os.getenv("DEMO_WRITE_ENABLED") == "1"
+        return {
+            "mode": "synthetic", "actors": ACTORS, "clock_policy": "historical demo only",
+            "write_enabled": enabled, "demo_write_origins": DEMO_WRITE_ORIGINS if enabled else (),
+        }
 
     @api.get("/equipment",response_model=list[Equipment])
     def equipment():

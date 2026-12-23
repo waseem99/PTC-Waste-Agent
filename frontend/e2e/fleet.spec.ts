@@ -245,3 +245,38 @@ test("F21–F23 | failed verification, uncertainty and missing evidence",async({
  await expect(p.getByText("No actions recorded.")).toBeVisible();
  await p.screenshot({path:"test-results/screenshots/missing-evidence.png",fullPage:true});
 });
+
+test("F32 | manual action needs a time and missing review evidence can be escalated",async({page})=>{
+  test.skip(!interactive,"Requires a disposable write-enabled fleet");
+  const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  const persona=page.getByLabel("Demo persona");
+  const note=page.getByLabel("Action / review note");
+  await page.setViewportSize({width:360,height:800});
+  await page.goto("/");
+  await page.getByRole("button",{name:/Investigations/}).click();
+  await page.getByLabel("Manual investigation summary").fill("Synthetic review with no baseline");
+  await button("Create case").click();
+  await expect(page.getByRole("heading",{name:"Synthetic review with no baseline"})).toBeVisible();
+  await persona.selectOption("operator");
+  await expect(button("escalate")).toHaveCount(0);
+  await persona.selectOption("manager");
+  await button("assign").click();
+  await expect(page.getByText(/Owner: demo-operator · Version 2/)).toBeVisible();
+  await persona.selectOption("operator");
+  await button("start").click();
+  await expect(button("record action")).toBeVisible();
+  await note.fill("Synthetic corrective action");
+  await expect(button("record action")).toBeDisabled();
+  await page.getByLabel(/Action effective time/).fill("2020-01-01T03:00");
+  await button("record action").click();
+  await button("submit review").click();
+  await expect(page.getByText(/Owner: demo-operator · Version 5/)).toBeVisible();
+  await persona.selectOption("reviewer");
+  await expect(page.getByText(/No eligible post-action report/)).toBeVisible();
+  await note.fill("No comparable report available for this manual case");
+  await expect(button("approve")).toBeDisabled();
+  await expect(button("reject")).toBeDisabled();
+  await button("escalate").click();
+  await expect(page.locator(".state").first()).toHaveText("escalated");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+});

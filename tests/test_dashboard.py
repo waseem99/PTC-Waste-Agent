@@ -47,7 +47,13 @@ def test_demo_write_gate(client,monkeypatch):
     url="/api/v1/demo/scan"
     body={"equipment_id":"DEMO-01"}
     assert client.post(url,json=body,headers=HEAD).status_code==403
+    assert client.get("/api/v1/workspace").json()["demo_write_origins"]==[]
     monkeypatch.setenv("DEMO_WRITE_ENABLED","1")
+    origins=client.get("/api/v1/workspace").json()["demo_write_origins"]
+    assert set(origins)=={f"http://{host}:{port}" for host in ("localhost","127.0.0.1") for port in (8000,5173)}
+    for origin in ("https://example.test","http://localhost:8011","null"):
+        denied=client.post(url,json=body,headers=dict(HEAD,Origin=origin))
+        assert denied.status_code==403 and denied.json()["detail"]["code"]=="local_origin_required"
     assert client.post(url,json=body).status_code==403
     assert client.post(url,json=body,headers=dict(HEAD,Origin="https://untrusted.example")).status_code==403
     assert client.post(url,json=body,headers=HEAD).json()["breaches"]==2
