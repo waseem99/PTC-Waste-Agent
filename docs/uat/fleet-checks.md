@@ -36,6 +36,7 @@ Start on a fresh synthetic fleet, history off, 1 January 2020 from 00:00 to 16:0
 | F28 | Stops | P0 | In the same two-hour view compare Selected period with both hourly rows. | One distinct stop overall, 10 min down, 110 min up and 1.83 h MTBF. |
 | F29 | Stops | P0 | Filter machine 1 to 11:00–12:00 UTC alone, then 10:00–11:00 alone. | Each selection shows one stop, 5 min down, 55 min up and 0.92 h MTBF, including the hour that begins during the stop. |
 | F30 | Stops | P1 | On machine 1 check 10:00–10:55, 11:05–12:00 and 10:55–11:05 UTC. Restore 00:00–16:00. | First two selections each show zero stops and zero downtime. Third shows one stop, 10 min down and zero uptime. MTBF is unavailable in all three. Full range shows one stop and 15.83 h MTBF. |
+| F31 | Navigation | P1 | At phone width open the latest breach for machine 3. In interactive mode type a note. Reopen the same case with Enter, return to the queue and select machine 3 again. Reopen from Overview. Switch persona or case. | The detail heading receives focus in view. Back to case queue returns focus to the list heading. All 14 cases remain available. The note survives reselection and clears on a different case or persona. Read-only mode has no edit controls. |
 
 For reproduction run the read-only fleet check with `python -m release.check_fleet` against the disposable local instance. The fixture uses total production inclusive of waste. The partial-waste adapter separately divides partial by good plus partial. See `tests/test_interval_feed_review.py` for equivalent incremental ranges and the cross-hour stop example. Check `tests/test_mixed_feed_review.py` for corrections and missing batches. Repeat the write-enabled exercise on a fresh volume before comparing case counts.
 
@@ -47,7 +48,7 @@ The script creates separate disposable read-only, interactive and history databa
 F01 requires the actual deployment manifest and tunnel check from the operator.
 Locally, compare the signed-off build reference with the verified bundle and check
 synthetic mode. The browser suite covers the local portion of F01, F02–F25 and
-F27–F30. The history suite covers F26. Write-only scenarios run on the interactive
+F27–F31. The history suite covers F26. Write-only scenarios run on the interactive
 profile. Capture screenshots privately. Manual visual review and deployed UAT
 remain separate.
 

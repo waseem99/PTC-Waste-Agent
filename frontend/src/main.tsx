@@ -1,5 +1,5 @@
 import StopWindows, {type StopReport} from "./StopWindows";
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import IntervalReview, {withinDay, type Quarter} from "./IntervalReview";
@@ -55,7 +55,11 @@ function App(){
   const [pending,setPending]=useState<{signature:string;key:string}|null>(null);
   function keyFor(body:unknown){const signature=JSON.stringify(body);if(pending?.signature===signature)return pending.key;const key=crypto.randomUUID();setPending({signature,key});return key;}
   useEffect(()=>{let active=true;setError("");Promise.all([api<Workspace>("/workspace"),api<Equipment[]>("/equipment")]).then(([w,e])=>{if(!active)return;if(w.mode!=="synthetic"&&!(verified()&&["private-dev","partial-scope-review"].includes(w.mode)&&!w.write_enabled))throw new Error("Unexpected mode");setWorkspace(w);if(w.role)setRole(w.role);if(verified())setOwner("");setEquipment(e);if(e.length){setSelected(e[0].id);setStart(inputDate(e[0].first_report));setEnd(inputDate(e[0].last_report));setRange(e[0].first_report&&e[0].last_report?{start:e[0].first_report,end:e[0].last_report}:null);}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false};},[boot]);
-  function choose(id:string){setQuality(null);setNote("");setEvidenceRef("");setEffectiveAt("");setSummary("");setPending(null);setError("");setNotice("");if(verified())setOwner("");const item=equipment.find(e=>e.id===id);setSelected(id);setFilter("");setCaseId("");setDetail(null);setOffset(0);setEvalOffset(0);setKpi(null);setSources([]);setEvaluations(null);setCases(null);setStart(inputDate(item?.first_report??null));setEnd(inputDate(item?.last_report??null));setRange(item?.first_report&&item.last_report?{start:item.first_report,end:item.last_report}:null);}
+  function choose(id:string){
+    // A repeated click does not change the fetch keys. Keep the loaded queue,
+    // applied window and any draft instead of clearing them without a refetch.
+    if(id===selected)return;
+    setQuality(null);setNote("");setEvidenceRef("");setEffectiveAt("");setSummary("");setPending(null);setError("");setNotice("");if(verified())setOwner("");const item=equipment.find(e=>e.id===id);setSelected(id);setFilter("");setCaseId("");setDetail(null);setOffset(0);setEvalOffset(0);setKpi(null);setSources([]);setEvaluations(null);setCases(null);setStart(inputDate(item?.first_report??null));setEnd(inputDate(item?.last_report??null));setRange(item?.first_report&&item.last_report?{start:item.first_report,end:item.last_report}:null);}
   function apply(){if(!start||!end||end<=start){setError("Select a valid UTC reporting window.");return;}setError("");setEvalOffset(0);setRange({start:start+":00Z",end:end+":00Z"});}
   useEffect(()=>{if(!selected||nativeSelected)return;let active=true;setLoading(true);setError("");setKpi(null);setSources([]);setEvaluations(null);
     const eq=encodeURIComponent(selected);const query=range?"equipment_id="+eq+"&start="+encodeURIComponent(range.start)+"&end="+encodeURIComponent(range.end):"";
@@ -63,7 +67,42 @@ function App(){
   },[selected,range,refresh,evalOffset,nativeSelected]);
   useEffect(()=>{if(!selected||nativeSelected)return;let active=true;setCases(null);api<Page<Case>>("/cases?equipment_id="+encodeURIComponent(selected)+"&offset="+offset+(filter?"&status="+encodeURIComponent(filter):"")).then(c=>{if(active)setCases(c);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false};},[selected,filter,offset,refresh,nativeSelected]);
   useEffect(()=>{if(!caseId){setDetail(null);return;}let active=true;setDetail(null);api<Detail>("/cases/"+encodeURIComponent(caseId)).then(d=>{if(active)setDetail(d);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false};},[caseId,refresh]);
-  function open(id:string){setCaseId(id);setDetail(null);setTab("cases");setNote("");setEvidenceRef("");setEffectiveAt("");}
+  const queueHeading=useRef<HTMLHeadingElement>(null);
+  const detailHeading=useRef<HTMLHeadingElement>(null);
+  const focusRequested=useRef(false);
+  function focusHeading(heading:HTMLHeadingElement|null){
+    if(!heading)return;
+    heading.focus({preventScroll:true});
+    heading.scrollIntoView({block:"nearest"});
+    if(window.matchMedia("(max-width: 800px)").matches)heading.scrollIntoView({block:"start"});
+  }
+  useLayoutEffect(()=>{
+    if(!caseId || tab!=="cases"){focusRequested.current=false;return;}
+    if(focusRequested.current && detail?.case.id===caseId && cases){
+      focusRequested.current=false;
+      focusHeading(detailHeading.current);
+    }
+  },[caseId,tab,detail,cases]);
+  function resetCaseDraft(){
+    setNote("");setEvidenceRef("");setEffectiveAt("");
+    setOwner(verified()?"":"demo-operator");
+  }
+  function open(id:string){
+    if(id===caseId && tab==="cases" && detail){
+      focusHeading(detailHeading.current);
+      return;
+    }
+    focusRequested.current=true;
+    setTab("cases");
+    if(id===caseId){
+      if(!detail && error)setRefresh(r=>r+1);
+      return;
+    }
+    setCaseId(id);
+    setDetail(null);
+    resetCaseDraft();
+    setNotice("");
+  }
   async function action(operation:string){if(!detail||busy)return;setBusy(true);setError("");setNotice("");const body={role,expected_version:detail.case.row_version,operation,note:note.trim()||null,owner:operation==="assign"?owner:null,evidence_ref:evidenceRef.trim()||null,effective_at:operation==="record_action"&&effectiveAt?effectiveAt+":00Z":null};try{await api("/demo/cases/"+caseId+"/commands",{...body,command_key:keyFor({caseId,...body})});setPending(null);setNote("");setEvidenceRef("");setNotice("Case updated.");setRefresh(r=>r+1);}catch(e){setError((e as Error).message);setRefresh(r=>r+1);}finally{setBusy(false);}}
   async function scan(){setBusy(true);setError("");setNotice("");try{const result=await api<{evaluated:number;breaches:number}>("/demo/scan",{equipment_id:selected});setNotice("Historical demo scan: "+result.evaluated+" evaluations, "+result.breaches+" breaches (replay-safe).");setRefresh(r=>r+1);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
   async function create(){if(!summary.trim())return;setBusy(true);setError("");const body={equipment_id:selected,role,summary:summary.trim()};try{const result=await api<{case_id:string}>("/demo/cases",{...body,command_key:keyFor(body)});setPending(null);setSummary("");setFilter("");setOffset(0);open(result.case_id);setRefresh(r=>r+1);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
@@ -87,7 +126,7 @@ function App(){
   const latest=breaches[0];
   const maxRate=Math.max(1,...(kpi?.reports.map(r=>Number(r.computed_rate??0))??[]));
   return <><header><div className="brand"><span className="mark">W</span><div><b>Waste Agent</b><small>Engineering workspace</small></div></div><span className="demo">{nativeSelected?"NATIVE REVIEW · NOT LIVE":"SYNTHETIC · NOT LIVE"}</span></header>
-    <main><section className="intro"><div><p className="eyebrow">QUALITY INTELLIGENCE / {workspace?.mode==="partial-scope-review"?"PARTIAL WASTE — READ ONLY":workspace?.mode==="private-dev"?"PRIVATE DEV — READ ONLY":verified()?"VERIFIED SANDBOX":"LOCAL DEMO"}</p><h1>Waste overview</h1><p>{workspace?.mode==="partial-scope-review"?"Review partial rejection, machine states and source coverage.":nativeSelected?"Review reported waste, partial rejection, machine states and source coverage.":"Monitor reported waste, compare defect-tag contributions and review investigations."}</p></div><div className="role">{verified()?<><b>Signed-in {role}</b><button onClick={()=>signOut()}>Sign out</button><small>{["private-dev","partial-scope-review"].includes(workspace?.mode??"")?"Staging evidence; not approved for operational decisions":"Authenticated synthetic workspace"}</small></>:<><label htmlFor="role">Demo persona</label><select id="role" value={role} onChange={e=>setRole(e.target.value as Role)}><option value="manager">Manager</option><option value="operator">Operator</option><option value="reviewer">Reviewer</option></select><small>{canWrite?"Local demo writes enabled":"Read-only mode"} · Not authenticated</small></>}</div></section>
+    <main><section className="intro"><div><p className="eyebrow">QUALITY INTELLIGENCE / {workspace?.mode==="partial-scope-review"?"PARTIAL WASTE — READ ONLY":workspace?.mode==="private-dev"?"PRIVATE DEV — READ ONLY":verified()?"VERIFIED SANDBOX":"LOCAL DEMO"}</p><h1>Waste overview</h1><p>{workspace?.mode==="partial-scope-review"?"Review partial rejection, machine states and source coverage.":nativeSelected?"Review reported waste, partial rejection, machine states and source coverage.":"Monitor reported waste, compare defect-tag contributions and review investigations."}</p></div><div className="role">{verified()?<><b>Signed-in {role}</b><button onClick={()=>signOut()}>Sign out</button><small>{["private-dev","partial-scope-review"].includes(workspace?.mode??"")?"Staging evidence; not approved for operational decisions":"Authenticated synthetic workspace"}</small></>:<><label htmlFor="role">Demo persona</label><select id="role" value={role} onChange={e=>{resetCaseDraft();setSummary("");setNotice("");setRole(e.target.value as Role);}}><option value="manager">Manager</option><option value="operator">Operator</option><option value="reviewer">Reviewer</option></select><small>{canWrite?"Local demo writes enabled":"Read-only mode"} · Not authenticated</small></>}</div></section>
     {workspace?.mode==="synthetic"&&!verified()&&equipment.length===4&&
       <div className="machines" role="group" aria-label="Synthetic machines">
         {equipment.map(e=><button key={e.id} className={selected===e.id?"":"secondary"}
@@ -121,8 +160,11 @@ function App(){
     {quality&&<section className="panel"><h2>Quality &amp; machine intelligence</h2>
     <div className="cards"><article><h2>Quality observations</h2><strong>{fmt(quality.quality.observations)}</strong><small>Recorded observations only</small></article><article><h2>VI compliance</h2><strong>{fmt(quality.quality.compliance_percent,true)}</strong><small>{words(quality.quality.reason)}</small></article><article><h2>MTBF (hours)</h2><strong>{fmt(quality.machine.mtbf_hours)}</strong><small>{words(quality.machine.reason)}</small></article><article><h2>Unplanned stops in selection</h2><strong>{fmt(quality.machine.failure_events)}</strong><small>Operating: {fmt(quality.machine.operating_hours)} h · planned stop: {fmt(quality.machine.planned_stop_hours)} h</small></article></div>{quality.quality.defect_quantities&&Object.entries(quality.quality.defect_quantities).map(([d,n])=><p key={d}>{d}: {fmt(n)} recorded quantity</p>)}</section>}
     <section className="panel"><h2>Source freshness and lineage</h2><p className="muted">Historical report coverage is distinct from ingestion time. No live connection.</p>{sources.length?sources.map(s=><div className="source" key={s.id}><b>{s.external_key} / revision {s.revision}</b><span>Last report: {date(s.last_report)}</span><span>Ingested: {date(s.finished_at)}</span><span>Latest attempt: {s.latest_attempt?.status??"unknown"}</span></div>):<p>No active sources.</p>}</section></>}
-    {!nativeSelected&&tab==="cases"&&<div className="investigations"><section className="panel"><h2>Case queue</h2><label>Status filter<select value={filter} onChange={e=>{setFilter(e.target.value);setOffset(0);}}><option value="">All statuses</option>{["open","investigating","action_recorded","awaiting_verification","escalated","closed"].map(s=><option key={s} value={s}>{words(s)}</option>)}</select></label>{cases===null?<p>Loading cases…</p>:cases.items.length?cases.items.map(item=><button key={item.id} className={"caseitem "+(item.id===caseId?"selected":"")} onClick={()=>open(item.id)}><b>{item.summary}</b>{item.starts_at&&<small>{date(item.starts_at)}</small>}<span>{words(item.status)} · {item.origin}</span><small>{item.owner??"Unassigned"}</small></button>):<p>No cases match this filter.</p>}<div className="pagination"><button className="secondary" disabled={!offset} onClick={()=>setOffset(o=>Math.max(0,o-25))}>Previous</button><span>{cases?.total??0}</span><button className="secondary" disabled={!cases||offset+25>=cases.total} onClick={()=>setOffset(o=>o+25)}>Next</button></div>{canWrite&&role!=="reviewer"&&<div className="manual"><label>Manual investigation summary<input value={summary} onChange={e=>setSummary(e.target.value)} maxLength={2000}/></label><button disabled={busy||!summary.trim()} onClick={create}>Create case</button></div>}</section>
-    <section className="panel"><h2>Investigation detail</h2>{!c?<p>{caseId?"Loading case…":"Select a case to view evidence and actions."}</p>:<><div className="heading"><h3>{c.summary}</h3><span className="state">{words(c.status)}</span></div>{c.starts_at&&<p>{date(c.starts_at)} – {date(c.ends_at)}</p>}
+    {!nativeSelected&&tab==="cases"&&<div className="investigations"><section className="panel"><h2 ref={queueHeading} tabIndex={-1}>Case queue</h2><label>Status filter<select value={filter} onChange={e=>{setFilter(e.target.value);setOffset(0);}}><option value="">All statuses</option>{["open","investigating","action_recorded","awaiting_verification","escalated","closed"].map(s=><option key={s} value={s}>{words(s)}</option>)}</select></label>{cases===null?<p>Loading cases…</p>:cases.items.length?cases.items.map(item=><button key={item.id} className={"caseitem "+(item.id===caseId?"selected":"")} onClick={()=>open(item.id)}><b>{item.summary}</b>{item.starts_at&&<small>{date(item.starts_at)}</small>}<span>{words(item.status)} · {item.origin}</span><small>{item.owner??"Unassigned"}</small></button>):<p>No cases match this filter.</p>}<div className="pagination"><button className="secondary" disabled={!offset} onClick={()=>setOffset(o=>Math.max(0,o-25))}>Previous</button><span>{cases?.total??0}</span><button className="secondary" disabled={!cases||offset+25>=cases.total} onClick={()=>setOffset(o=>o+25)}>Next</button></div>{canWrite&&role!=="reviewer"&&<div className="manual"><label>Manual investigation summary<input value={summary} onChange={e=>setSummary(e.target.value)} maxLength={2000}/></label><button disabled={busy||!summary.trim()} onClick={create}>Create case</button></div>}</section>
+    <section className="panel"><div className="case-heading">
+      <h2 ref={detailHeading} tabIndex={-1}>Investigation detail</h2>
+      {caseId&&<button className="secondary queue-return" onClick={()=>focusHeading(queueHeading.current)}>Back to case queue</button>}
+    </div>{!c?<p>{caseId?"Loading case…":"Select a case to view evidence and actions."}</p>:<><div className="heading"><h3>{c.summary}</h3><span className="state">{words(c.status)}</span></div>{c.starts_at&&<p>{date(c.starts_at)} – {date(c.ends_at)}</p>}
     {!verified()&&detail?.evaluations.length===1&&<p>Recorded {words(detail.evaluations[0].metric)} · {fmt(detail.evaluations[0].value,true)} against a {fmt(detail.evaluations[0].threshold,true)} sample limit</p>}
     <p>Owner: {c.owner??"Unassigned"} · Version {c.row_version} · {c.origin}</p>{c.recurrence_of&&<p>Recurrence of <button className="link" onClick={()=>open(c.recurrence_of!)}>{c.recurrence_of}</button></p>}
     {workspace?.mode!=="private-dev"&&<AgentPanel key={c.id+"-"+role+"-"+c.row_version} caseId={c.id} caseVersion={c.row_version} caseStatus={c.status} role={role} owner={c.owner} actor={workspace?.actors[role]} writeEnabled={canWrite} onCaseChange={()=>setRefresh(r=>r+1)} onRecommendation={setNote}/>}

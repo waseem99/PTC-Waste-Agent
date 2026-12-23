@@ -3,6 +3,44 @@ import {mkdirSync} from "node:fs";
 
 const interactive=process.env.DEMO_WRITE_ENABLED==="1";
 
+test("reselecting a machine or investigation keeps the queue and current draft usable",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/");
+  const machine=page.getByRole("group",{name:"Synthetic machines"}).getByRole("button").nth(2);
+  await machine.click();
+  await expect(page.getByRole("heading",{name:"14 of 16 evaluated hours above target"})).toBeVisible();
+  await page.getByRole("button",{name:"Review latest breach"}).click();
+  const queue=page.getByRole("heading",{name:"Case queue"});
+  const detail=page.getByRole("heading",{name:"Investigation detail"});
+  const note=page.getByLabel("Action / review note");
+  if(interactive) await expect(note).toBeVisible();
+  if(interactive) await note.fill("Unsubmitted observation");
+  await page.locator(".caseitem.selected").click();
+  if(interactive) await expect(note).toHaveValue("Unsubmitted observation");
+  await expect(detail).toBeFocused();
+  await expect(detail).toBeInViewport();
+  await page.getByRole("button",{name:"Back to case queue"}).click();
+  await expect(queue).toBeFocused();
+  await machine.click();
+  await expect(page.locator(".caseitem")).toHaveCount(14);
+  if(interactive) await expect(note).toHaveValue("Unsubmitted observation");
+  await page.getByRole("button",{name:"Overview",exact:true}).click();
+  await page.getByRole("button",{name:"Review latest breach"}).click();
+  await expect(detail).toBeInViewport();
+  if(interactive) await expect(note).toHaveValue("Unsubmitted observation");
+  if(!interactive) return;
+  await page.getByLabel("Demo persona").selectOption("operator");
+  await page.getByLabel("Demo persona").selectOption("manager");
+  await expect(note).toHaveValue("");
+  await note.fill("Another unsubmitted observation");
+  await page.locator(".caseitem:not(.selected)").first().click();
+  await expect(note).toHaveValue("");
+  await expect(page.getByText("Loading case…")).toHaveCount(0);
+  await expect(detail).toBeInViewport();
+  mkdirSync("test-results/screenshots",{recursive:true});
+  await page.screenshot({path:"test-results/screenshots/case-navigation-mobile.png"});
+});
+
 test("F01–F14 F16 F25 | fresh fleet, filters, gaps and repeated scans",async({page,request})=>{
   test.setTimeout(180000);
   const health=await request.get("/api/v1/health");

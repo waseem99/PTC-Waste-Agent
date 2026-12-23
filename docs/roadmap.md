@@ -50,3 +50,7 @@ WA-037 / WA-031 / WA-033 — [Standalone worker](adr/0019-standalone-worker.md).
 Review the sealed Jobs image, feed isolation and SQL replay in CI. Require
 representative reports, private access tests, workload measurements and
 independent human security approval before considering a runtime switch.
+
+WA-036 — [Fleet navigation](uat/fleet-checks.md) adds F31 for repeated
+selections, draft isolation and phone navigation. Repeat on the selected QA
+build after review.
