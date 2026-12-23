@@ -7,6 +7,7 @@ from collections import Counter, defaultdict
 from datetime import timedelta
 from decimal import Decimal
 
+from backend.ingestion.stop_windows import STOP_RULE
 from backend.ingestion.partial_scope import (
     POLL_MINUTES, PartialScope, candidate_mtbf, exact_count, interval_time,
     mtbf_hours, normalize_incremental,
@@ -169,7 +170,7 @@ def review_feed(rows,scope,*,count_mode,timestamp_position,start,end,unit,interv
 
 
 def review_mtbf_policy(intervals,start,end,*,left_state):
-    """Compare episode boundary policies for human review only.
+    """Report the confirmed overlap count and retain start-only counts for auditing.
 
     Input must be fully covered, pre-clipped state intervals using the existing
     provisional RUN/PLANNED/UNPLANNED classification. Prior state is supplied
@@ -184,7 +185,8 @@ def review_mtbf_policy(intervals,start,end,*,left_state):
         starts=None if left_state is None else count-int(left_state=="UNPLANNED")
     seconds=sum(int((r["ends_at"]-r["starts_at"]).total_seconds())
                 for r in intervals if r["classification"]=="RUN") if count is not None else None
-    return {"touching":{"stops":count,"mtbf_hours":mtbf_hours(seconds,count)},
+    selected = {"stops":count,"mtbf_hours":candidate["candidate_mtbf_hours"]}
+    return {"selected":selected,"stop_count_rule":STOP_RULE,"touching":selected,
             "starting":{"stops":starts,"mtbf_hours":mtbf_hours(seconds,starts)},
             "uptime_seconds":seconds,"official_mtbf_hours":None,"policy_approved":False}
 

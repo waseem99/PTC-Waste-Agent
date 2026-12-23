@@ -17,7 +17,7 @@ For 1 January 2020, 00:00–16:00 UTC, expect 16 hourly reports and 64 quarter-h
 
 | ID | Production | Waste | Weighted rate | Synthetic MTBF (hours) | Sample hourly limit | Hours above limit |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| DEMO-01 | 1500 | 70 | 4.67% | 15.75 | 5% | 6 |
+| DEMO-01 | 1500 | 70 | 4.67% | 15.83 | 5% | 6 |
 | DEMO-02 | 1800 | 54 | 3.00% | 15.50 | 3% | 6 |
 | DEMO-03 | 2000 | 110 | 5.50% | 15.25 | 5% | 14 |
 | DEMO-04 | 2400 | 60 | 2.50% | 15.00 | 2.5% | 12 |
@@ -31,3 +31,12 @@ The hourly comparison uses each report's unrounded ratio. The weighted rate cove
 5. Repeat per machine. A restart preserves recorded decisions. For a fresh exercise use a fresh disposable volume.
 
 The optional legacy history exercise (`DEMO_HISTORY_ENABLED=1`, including development Compose) keeps the two original DEMO-01 reports and the DEMO-02 Jan–May history alongside DEMO-03/04. Use a separate volume for each profile. Preserve the old image and its volume together for rollback. No schema change or data migration.
+
+## Check a stop across hours
+
+Use a fresh synthetic fleet with history off. On machine 1 select 1 January 2020,
+10:00–12:00 UTC and apply filters. In Unplanned stops compare the selected period
+with both hours. A single 10:55–11:05 stop takes five minutes from each hour.
+The combined row shows one stop, ten minutes down, 110 minutes up and 1.83 h
+MTBF. The hourly rows each show one stop and 0.92 h MTBF. For longer selections
+choose up to 24 hours to inspect individual hours.

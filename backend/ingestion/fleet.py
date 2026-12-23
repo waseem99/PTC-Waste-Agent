@@ -31,6 +31,8 @@ def records(equipment):
                                 quantity=(hour + slot) % 3 + index))
     stop = 120 * index
     resume = stop + 15 * index
+    if equipment == "DEMO-01":
+        stop, resume = 655, 665  # 10:55–11:05 UTC, a single stop spanning two hours.
     for left, right, state in [(0, stop, "RUN"), (stop, resume, "FAIL"), (resume, 960, "RUN")]:
         states.append(dict(id=f"{equipment}-m-{left}", equipment=equipment, state=state,
                            start=(START + timedelta(minutes=left)).isoformat(),

@@ -136,6 +136,7 @@ test("four synthetic machines show independent results on desktop and mobile",as
       await expect(page.getByRole("region",{name:"Quarter-hour evidence"})).toContainText("64 of 64");
       mkdirSync("test-results/screenshots",{recursive:true});
       await page.screenshot({path:"test-results/screenshots/four-machines.png"});
+      await page.getByRole("region",{name:"Unplanned stops"}).screenshot({path:"test-results/screenshots/stop-summary.png"});
     }
   }
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();

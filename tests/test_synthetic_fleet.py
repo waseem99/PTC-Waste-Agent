@@ -50,7 +50,7 @@ def test_four_machines_restart_and_filter(demo, monkeypatch):
         assert k["complete"] and len(k["reports"]) == 16
         assert (k["production"], k["waste"]) == (production, waste)
         assert q["quality"]["observations"] == 64
-        assert float(q["machine"]["mtbf_hours"]) == 16 - i / 4
+        assert float(q["machine"]["mtbf_hours"]) == (15.833333 if i == 1 else 16 - i / 4)
         sources = k["source_ids"] + q["quality"]["source_ids"] + q["machine"]["source_ids"]
         assert len(set(sources)) == 3 and seen.isdisjoint(sources)
         seen.update(sources)
@@ -169,6 +169,8 @@ def test_independent_business_checks_reject_inconsistent_receipts(demo, monkeypa
         ("kpis", ["reports", 1, "computed_rate"], "4"),
         ("kpis", ["pareto", 0, "quantity"], 0),
         ("quality", ["machine", "mtbf_hours"], 16),
+        ("quality", ["machine", "stop_windows", "hours", 11, "stops"], 0),
+        ("quality", ["machine", "stop_windows", "overall", "stops"], 2),
         ("quality", ["machine", "planned_stop_hours"], 2),
         ("quality", ["quality", "intervals", 0, "start"], "2020-01-02T00:00:00Z"),
         ("evaluations", ["items", 0, "denominator"], 99),
@@ -182,3 +184,20 @@ def test_independent_business_checks_reject_inconsistent_receipts(demo, monkeypa
         with pytest.raises(ValueError):
             check_fleet.check()
         obj[path[-1]] = prior
+
+
+def test_continuous_stop_per_hour_and_combined(demo):
+    boot()
+    for left, right, seconds, mtbf in [
+        ("10:00","11:00",300,0.916667), ("11:00","12:00",300,0.916667),
+        ("10:00","12:00",600,1.833333), ("10:55","11:05",600,None),
+        ("10:00","10:55",0,None), ("11:05","12:00",0,None),
+    ]:
+        params = dict(equipment_id="DEMO-01", start=f"2020-01-01T{left}:00Z", end=f"2020-01-01T{right}:00Z")
+        machine = demo.get("/api/v1/quality", params=params).json()["machine"]
+        assert machine["failure_events"] == int(seconds > 0)
+        assert machine["mtbf_hours"] == mtbf
+        report = machine["stop_windows"]
+        assert report["overall"]["unplanned_stop_seconds"] == seconds
+        if seconds == 600:
+            assert [(h["stops"],h["unplanned_stop_seconds"]) for h in report["hours"]] == [(1,300),(1,300)]

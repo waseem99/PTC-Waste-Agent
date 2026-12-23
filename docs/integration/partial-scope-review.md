@@ -57,9 +57,9 @@ configuration belongs in Git or CI.**
 - Actual hourly waste and 15-minute quality feed shapes, source IDs,
   correction/replay handling, count units, timezone and interval cutoffs. The
   proposed incremental normalization function does not start polling or write data.
-- Exact UPDT classification and stop count source, exclusions and carrying stops
-  across intervals/days plus approved worked examples. Formula code is implemented;
-  official MTBF null pending count policy. No fine-grained metrics inferred from daily totals.
+- Default-stop eligibility and source mapping still need validation. Official MTBF
+  remains null. Count one continuous stop once per overlapping hour and once for
+  the full range. Use actual state intervals, never inferred hourly data from daily totals.
 - Verified identity/network/SharePoint/Copilot Studio tenant and exact-image security,
   real data/history coverage and signed IT/business acceptance. No active native action,
   target, forecast or quality-event claim. No production import or deployment.
@@ -93,7 +93,7 @@ The review returns interval lineage, missing/accepted interval counts and totals
 only for complete machine windows. Cumulative input requires independently
 identified epochs and adjacent boundary snapshots; it never guesses a reset,
 bridges a gap, or changes the historical database. `review_mtbf_policy`
-compares provisional episode boundary policies; official MTBF remains null.
+selects overlap counts and retains start-only diagnostics. Official MTBF remains null.
 All results are review-only; no API, Functions binding, production writer or
 client data fetch uses these review helpers. See ADR 0010.
 
@@ -155,4 +155,4 @@ Run targeted tests:
 `python -m pytest -q tests/test_source_cadence.py tests/test_mixed_feed_review.py tests/test_scheduled_source_review.py tests/test_partial_scope_review.py`.
 Use the native partial-scope browser suite and Foundation CI for regression.
 Production remains NO-GO until actual source reconciliation, IT access,
-approved mappings, reviewed SOPs, stop policy and UAT/approval.
+approved mappings, reviewed SOPs, default-stop classification and UAT/approval.

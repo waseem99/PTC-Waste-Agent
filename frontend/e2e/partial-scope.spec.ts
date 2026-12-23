@@ -28,6 +28,7 @@ test("partial-scope read-only dashboard and one-tool model profile",async({page,
   await expect(page.getByText("Selected workbook filter only")).toBeVisible();
   await expect(page.getByText("1 expansion candidates awaiting confirmation.",{exact:false})).toBeVisible();
   await expect(page.getByText("1 exact observed-tag matches")).toBeVisible();
+  await expect(page.getByRole("table",{name:"Stop counts by window"}).locator("tbody tr").first().locator("td")).toHaveText(["1","900","540","9"]);
   await expect(page.getByText("Official MTBF is unavailable",{exact:false})).toBeVisible();
   await expect(page.getByText(/Whole waste/i)).toHaveCount(0);
   await expect(page.getByRole("button",{name:"Administration",exact:true})).toHaveCount(0);
@@ -37,6 +38,7 @@ test("partial-scope read-only dashboard and one-tool model profile",async({page,
   expect((await request.get(api+"/kpis"+q,{headers})).status()).toBe(404);
   const dto=await (await request.get(api+"/copilot/native-evidence"+q,{headers})).json();
   expect(dto.days[0].waste.whole_rate).toBeUndefined();
+  expect(dto.stop_windows).toBeUndefined();
   expect(dto.days[0].machine.candidate_mtbf_hours).toBeUndefined();
   expect(dto.days[0].machine.mtbf_hours).toBeNull();
   expect(dto.library_review).toBeUndefined();
