@@ -32,7 +32,7 @@ def inspect_archive(path, commit, image, role):
     for match in scan["matches"]:
         v, a = match["vulnerability"], match["artifact"]
         severity = v["severity"].lower()
-        if severity not in {"critical", "high"}:
+        if severity not in {"critical", "high", "unknown"}:
             continue
         fix = v.get("fix") or {}
         versions = tuple(sorted(set(fix.get("versions") or [])))
@@ -40,7 +40,7 @@ def inspect_archive(path, commit, image, role):
                fix.get("state", "unknown"), versions)
         if key not in groups:
             # Human must confirm applicability, vendor release and remediation.
-            action = ("review_supported_vendor_host_update" if role == "private-functions" and a["type"] == "dotnet"
+            action = ("review_supported_vendor_host_update" if role == "private-functions" and a["type"] in {"dotnet","binary"}
                       else "review_distribution_advisory" if a["type"] == "deb"
                       else "review_supported_dependency_update")
             groups[key] = {"severity": severity, "id": v["id"], "namespace": v["namespace"],
@@ -57,13 +57,14 @@ def inspect_archive(path, commit, image, role):
         row["paths"] = sorted(row["paths"])
         row["advisories"] = sorted(row["advisories"])
     total = sum(row["match_count"] for row in findings)
-    if total != expected["severity_matches"]["high"] + expected["severity_matches"]["critical"]:
+    high_critical = expected["severity_matches"]["high"] + expected["severity_matches"]["critical"]
+    if total != high_critical + expected["severity_matches"]["unknown"]:
         raise ValueError("Finding reconciliation failed")
     with Path(path).open("rb") as handle:
         archive_hash = hashlib.file_digest(handle, "sha256").hexdigest()
     return {"commit": commit, "role": role, "image_id": image, "archive_sha256": archive_hash,
             "scanner_version": expected["scanner_version"], "component_count": expected["components"],
-            "high_critical_matches": total, "unique_review_rows": len(findings),
+            "blocking_matches": total, "high_critical_matches": high_critical, "unique_review_rows": len(findings),
             "fixed_version_matches": sum(row["match_count"] for row in findings if row["fixed_versions"]),
             "severity_matches": expected["severity_matches"], "policy_passed": expected["policy_passed"],
             "unknown_severity_review_required": expected["unknown_severity_review_required"],
@@ -87,7 +88,7 @@ def main():
               "origin_authenticated_by_this_tool": False, "production_authorized": False}
     with a.output.open("x") as out:
         json.dump(packet, out, indent=2)
-    print(json.dumps([{k: report[k] for k in ("role", "high_critical_matches", "unique_review_rows",
+    print(json.dumps([{k: report[k] for k in ("role", "blocking_matches", "high_critical_matches", "unique_review_rows",
                                              "fixed_version_matches", "policy_passed")}
                       for report in reports], indent=2))
 

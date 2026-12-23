@@ -10,7 +10,7 @@ def triage(report):
     rows = []
     for match in matches:
         vulnerability = match["vulnerability"]
-        if vulnerability["severity"].lower() not in {"high", "critical"}:
+        if vulnerability["severity"].lower() not in {"high", "critical", "unknown"}:
             continue
         artifact = match["artifact"]
         fix = vulnerability.get("fix") or {}
@@ -25,7 +25,8 @@ def triage(report):
         })
     rows.sort(key=lambda row: (row["severity"] != "Critical", row["package"], row["id"]))
     return {
-        "high_critical_matches": len(rows),
+        "high_critical_matches": sum(row["severity"].lower() != "unknown" for row in rows),
+        "blocking_matches": len(rows),
         "fix_version_available_matches": sum(bool(row["fixed_versions"]) for row in rows),
         "by_severity": dict(Counter(row["severity"] for row in rows)),
         "by_package": dict(Counter(row["package"] for row in rows)),

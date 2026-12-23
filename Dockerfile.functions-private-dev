@@ -17,4 +17,7 @@ ENV PYTHONPATH=/home/site/wwwroot/.python_packages/lib/site-packages:/home/site/
 COPY backend backend
 COPY functions/function_app.py functions/host.json ./
 COPY alembic.ini ./
+# Keep application code and the full vendor inventory in scope for the scan.
+# Bake in a hold independent of runtime settings. A changed source must fail the build.
+RUN sed -i 's/^CUSTOM_REVIEW_ONLY = False$/CUSTOM_REVIEW_ONLY = True/' function_app.py && grep -qx 'CUSTOM_REVIEW_ONLY = True' function_app.py
 # Keep vendor host entrypoint and host user requirements; no auto-seeding or migration.

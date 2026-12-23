@@ -31,3 +31,8 @@ WA-022 — [Synthetic investigation review](adr/0015-synthetic-investigation-rev
 covers machine-specific sample targets, quarter-hour evidence, guided case review
 and an offline stop-policy comparison. Keep actual report reconciliation,
 approved mappings, thresholds and stop rules pending evidence and owner review.
+
+WA-034–037 — [Fleet QA](uat/fleet-checks.md) independently reconciles hourly decisions,
+quarter-hour records, state durations and case evidence. The [custom image hold](adr/0016-custom-functions-quarantine.md)
+blocks polling regardless of runtime flags. Keep vendor remediation, actual exports,
+private integration, the official stop rule and human acceptance open.

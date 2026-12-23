@@ -26,7 +26,7 @@ chmod 700 "$root" "$root/secrets"
 # Explicit local-only host key, never passed to Azure.
 printf '{"masterKey":{"name":"master","value":"%s","encrypted":false},"functionKeys":[],"systemKeys":[]}' "$master" > "$root/secrets/host.json"
 chmod 600 "$root/secrets/host.json"
-docker network create "$network" >/dev/null
+docker network create --internal "$network" >/dev/null
 docker run -d --name "$storage" --network "$network" \
   -e "AZURITE_ACCOUNTS=rehearsal:$key" \
   mcr.microsoft.com/azure-storage/azurite:3.33.0 azurite \
@@ -34,21 +34,30 @@ docker run -d --name "$storage" --network "$network" \
 connection="DefaultEndpointsProtocol=http;AccountName=rehearsal;AccountKey=$key;BlobEndpoint=http://$storage:10000/rehearsal;QueueEndpoint=http://$storage:10001/rehearsal;TableEndpoint=http://$storage:10002/rehearsal;"
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then echo "::add-mask::$connection" >&2; fi
 boot() {
-  docker run -d --name "$host" --network "$network" -p 127.0.0.1::80 \
+  docker run -d --name "$host" --network "$network" \
     -e "AzureWebJobsStorage=$connection" -e AzureWebJobsSecretStorageType=files \
     -e AzureWebJobsSecretStoragePath=/azure-functions-host/Secrets \
     -v "$root/secrets:/azure-functions-host/Secrets" \
     -e APP_MODE=disabled -e CONNECTOR_MODE=disabled -e AzureWebJobs.poll.Disabled=true \
     "$image" >/dev/null
-  local port code
-  port="$(docker port "$host" 80/tcp | head -1)"
+  # Probe inside the isolated container. No published ports or credentials in argv.
   for _ in $(seq 1 90); do
-    code="$(curl -sS --max-time 3 -o "$root/health.json" -w '%{http_code}' \
-      -H "x-functions-key: $master" "http://$port/api/foundation-health" 2>/dev/null || true)"
-    if [[ "$code" == 503 ]] && python -c 'import json,sys; assert json.load(open(sys.argv[1]))=={"status":"disabled","mode":"not_live"}' "$root/health.json" 2>/dev/null; then
-      # Verify function authorization still denies unauthenticated invocation.
-      code="$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://$port/api/foundation-health")"
-      [[ "$code" == 401 || "$code" == 403 ]]
+    if printf '%s' "$master" | docker exec -i "$host" python -c '
+import http.client, json, sys
+def get(headers):
+    conn = http.client.HTTPConnection("127.0.0.1", 80, timeout=3)
+    try:
+        conn.request("GET", "/api/foundation-health", headers=headers)
+        response = conn.getresponse()
+        return response.status, response.read(4096)
+    finally:
+        conn.close()
+status, body = get({"x-functions-key": sys.stdin.read()})
+if status != 503 or json.loads(body) != {"status":"disabled","mode":"not_live"}:
+    sys.exit(1)
+if get({})[0] not in (401, 403):
+    sys.exit(1)
+' 2>/dev/null; then
       return 0
     fi
     sleep 2

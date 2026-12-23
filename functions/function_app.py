@@ -6,6 +6,9 @@ import sys
 from pathlib import Path
 from importlib import metadata
 
+# Set in the custom image at build time. No environment setting can lift its hold.
+CUSTOM_REVIEW_ONLY = False
+
 app=func.FunctionApp(http_auth_level=func.AuthLevel.FUNCTION)
 # Present only in the immutable managed-code review ZIP. It is never shipped in
 # the existing custom-container candidate. Presence blocks all polling modes.
@@ -50,6 +53,8 @@ def review_health():
         "production_authorized":False}),mimetype="application/json",status_code=503)
 
 def run_poll():
+    if CUSTOM_REVIEW_ONLY:
+        return {"status":"disabled","mode":"not_live"}
     if REVIEW_MARKER.exists() or REVIEW_MARKER.is_symlink():
         if not review_disabled():
             raise RuntimeError("Managed review package cannot activate polling")
@@ -90,6 +95,8 @@ def run_poll():
 
 @app.route(route="foundation-health",methods=["GET"])
 def foundation_health(req:func.HttpRequest)->func.HttpResponse:
+    if CUSTOM_REVIEW_ONLY:
+        return func.HttpResponse('{"status":"disabled","mode":"not_live"}',mimetype="application/json",status_code=503)
     if REVIEW_MARKER.exists() or REVIEW_MARKER.is_symlink():
         return review_health()
     if os.getenv("CONNECTOR_MODE")=="private-dev":

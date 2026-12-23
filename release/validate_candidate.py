@@ -52,7 +52,7 @@ def validate(synthetic, private, commit):
         raise ValueError("Rollback evidence mismatch")
     smoke = read(private, "smoke.json")
     for name in ("api_odbc", "api_disabled_startup", "functions_odbc",
-                 "functions_binding_index", "poll_disabled", "locks_verified"):
+                 "functions_binding_index", "poll_disabled", "custom_activation_blocked", "locks_verified"):
         if smoke.get(name) is not True:
             raise ValueError("Private image check missing")
     if smoke.get("live_host_validated") is not False or smoke.get("production_authorized") is not False:
