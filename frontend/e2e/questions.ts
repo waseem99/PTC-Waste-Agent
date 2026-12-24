@@ -54,6 +54,7 @@ test.describe("evidence answers", () => {
               overall: {
                 coverage_complete: true,
                 stops: [1, 2, 2, 1][i],
+                longest_stop_seconds: [600, 800, 900, 2400][i],
                 unplanned_stop_seconds: 600 * (i + 1),
                 running_seconds: 7200 - 600 * (i + 1),
               },
@@ -91,6 +92,132 @@ test.describe("evidence answers", () => {
   test.afterAll(() => {
     globalThis.fetch = original;
   });
+
+  const totals: [string, string][] = [
+    ["production", "1,900"],
+    ["waste units", "68"],
+    ["waste rate", "3.58%"],
+    ["downtime", "100 min"],
+    ["uptime", "380 min"],
+    ["unplanned stops", "6"],
+    ["quality observations", "26"],
+    ["observed slots", "26"],
+    ["scheduled slots", "32"],
+    ["reports", "8"],
+    ["open cases", "10"],
+    ["tag count", "136"],
+  ];
+  for (const [metric, n] of totals) {
+    for (const q of [
+      "What is the combined " + metric + " for all four machines?",
+      "Total " + metric + " across the fleet",
+      "Sum " + metric + " for Mill1, Mill2, Mill3 and Mill4",
+      "Factory total " + metric,
+    ]) {
+      test(q, async () => {
+        const r = await answer(q, ctx);
+        expect(r.text).toContain("Combined");
+        expect(r.text).toContain("· " + n);
+        expect(r.draft).toBeUndefined();
+      });
+    }
+  }
+  const dimensions: [string, string[], number[], string][] = [
+    ["production", ["Mill4", "Mill3", "Mill2", "Mill1"], [800, 500, 400, 200], ""],
+    ["waste units", ["Mill3", "Mill4", "Mill2", "Mill1"], [30, 16, 12, 10], ""],
+    ["waste rate", ["Mill3", "Mill1", "Mill2", "Mill4"], [6, 5, 3, 2], "%"],
+    ["downtime", ["Mill4", "Mill3", "Mill2", "Mill1"], [40, 30, 20, 10], " min"],
+    ["uptime", ["Mill1", "Mill2", "Mill3", "Mill4"], [110, 100, 90, 80], " min"],
+    ["VI compliance", ["Mill1", "Mill2", "Mill3", "Mill4"], [100, 87.5, 75, 62.5], "%"],
+    ["quality observations", ["Mill1", "Mill2", "Mill3", "Mill4"], [8, 7, 6, 5], ""],
+    ["tag count", ["Mill3", "Mill4", "Mill2", "Mill1"], [60, 32, 24, 20], ""],
+    ["open cases", ["Mill1", "Mill2", "Mill3", "Mill4"], [4, 3, 2, 1], ""],
+  ];
+  for (const [metric, names, values, unit] of dimensions) {
+    for (const [fragment, indices] of [
+      ["second highest", [1]],
+      ["third lowest", [1]],
+      ["top 2", [0, 1]],
+      ["bottom two", [3, 2]],
+      ["highest excluding " + names[0], [1, 2, 3]],
+    ] as [string, number[]][]) {
+      const prompt = "Show machines with " + fragment + " " + metric;
+      test(prompt, async () => {
+        const reply = await answer(prompt, ctx);
+        expect(reply.comparison?.ids).toEqual(indices.map((i) => items.find((e) => e.name === names[i])!.id));
+        expect(reply.text).toContain(names[indices[0]]);
+        for (let i = 0; i < 4; i++) if (!indices.includes(i)) expect(reply.text).not.toContain(names[i]);
+      });
+    }
+    for (const [op, indices] of [
+      ["above", [0]],
+      ["at least", [0, 1]],
+      ["below", [2, 3]],
+      ["at most", [1, 2, 3]],
+      ["exactly", [1]],
+    ] as [string, number[]][]) {
+      const prompt = "Which machines have " + metric + " " + op + " " + values[1] + unit + "?";
+      test(prompt, async () => {
+        const r = await answer(prompt, ctx);
+        expect(r.text).toContain(indices.length + " of 4");
+        expect(r.comparison?.ids).toEqual(indices.map((i) => items.find((e) => e.name === names[i])!.id));
+      });
+    }
+    const diff = "What is the difference in " + metric + " between " + names[3] + " and " + names[0] + "?";
+    test(diff, async () => {
+      const r = await answer(diff, ctx);
+      expect(r.text).toContain("· " + (values[0] - values[3]) + (unit === "%" ? " percentage points" : unit));
+      expect(r.text).not.toContain(names[1]);
+    });
+  }
+  test("keep a pair and both metrics through an unrelated explanation", async () => {
+    const a = await answer("Compare Mill1 and Mill3 on waste and downtime", ctx);
+    expect(a.text).toMatch(/Mill3.*6%.*30 min/);
+    const b = await answer("Why is waste high?", ctx, a);
+    const c = await answer("What is the difference between them?", ctx, b);
+    expect(c.text).toContain("1 percentage point");
+    expect(c.text).toContain("20 min");
+    expect(c.text).not.toContain("Mill2");
+  });
+  test("members of threshold result become scope for sums and drill-down", async () => {
+    const a = await answer("Which machines exceed 3% waste?", ctx);
+    const b = await answer("What is their combined production?", ctx, a);
+    expect(b.text).toContain("700");
+    const c = await answer("And waste rate?", ctx, b);
+    expect(c.text).toContain("5.71%");
+    const d = await answer("Total production across all four machines", ctx, c);
+    expect(d.text).toContain("1,900");
+  });
+  test("priorities use quantity and explain denominator", async () => {
+    const a = await answer("Which machine should I investigate first?", ctx);
+    expect(a.text).toMatch(/Mill3.*30 waste units.*44.12%/);
+  });
+  test("an empty result never broadens to every machine", async () => {
+    const a = await answer("Which machines exceed 99% waste?", ctx);
+    expect(a.comparison?.ids).toEqual([]);
+    expect((await answer("What is their combined production?", ctx, a)).text).toContain("No machines");
+  });
+  test("stale sources cannot contribute to totals or unit rankings", async () => {
+    const saved = globalThis.fetch;
+    try {
+      globalThis.fetch = async (input) => {
+        const res = await saved(input);
+        if (!String(input).includes("DEMO-03")) return res;
+        return Response.json({
+          ...(await res.json()),
+          warnings: ["latest_source_rejected"],
+          waste_percent: null,
+        });
+      };
+      const a = await answer("Combined waste rate across machines", ctx);
+      expect(a.text).toContain("Incomplete");
+      expect(a.text).not.toContain("3.58%");
+      expect((await answer("Which machine has the most waste units?", ctx)).machine.name).toBe("Mill4");
+    } finally {
+      globalThis.fetch = saved;
+    }
+  });
+
   const cases: [string, RegExp][] = [
     ["Which machine has the most stops?", /tie.*Mill2.*Mill3/is],
     ["Compare downtime between Mill1 and Mill3", /Mill3.*30 min.*Mill1.*10 min/is],
@@ -210,7 +337,18 @@ test.describe("evidence answers", () => {
     ["Compare costs across machines", /don't have/],
     ["What needs attention?", /Hourly exceptions/],
     ["Highest waste hour across machines", /one machine/],
-    ["Compare uptime and downtime", /one metric/],
+    ["Compare uptime and downtime", /Mill1.*110 min.*10 min/],
+    ["Combined waste rate for the fleet", /3.58%/],
+    ["How much more downtime did Mill3 have than Mill1?", /20 min/],
+    ["Which machine has the second highest waste rate?", /Mill1.*5%/],
+    ["Which machines exceed 5% waste?", /1 of 4.*Mill3/s],
+    ["How many machines have more than 5% waste?", /1 of 4/],
+    ["Which machines have waste of 5% or more?", /2 of 4/],
+    ["Which machines have 0 stops?", /0 of 4/],
+    ["What is factory production?", /1,900/],
+    ["Which machine has zero stops?", /0 of 4/],
+    ["Which machine had the longest single stop?", /Mill4.*40 min/],
+    ["What production did Mill2 lose from downtime?", /cannot estimate/i],
     ["How much uptime on Mill1?", /uptime 110 min/],
     ["Which is the highest paid employee?", /Which metric/],
   ];

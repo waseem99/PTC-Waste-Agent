@@ -62,3 +62,5 @@ and browser-specific command availability. Confirm deployed behavior separately.
 See [workspace review](workspace.md) and [decision 0020](adr/0020-scoped-assistant.md) for local conversational evidence, navigation and the separate WA-025 tenant validation gate.
 
 See [evidence questions and review](assistant-accuracy.md) and [decision 0021](adr/0021-evidence-review.md) for comparisons, historical signals, local exports and synthetic troubleshooting.
+
+WA-021, WA-024 and WA-034 — [Factory comparisons](factory-review.md) and [decision 0022](adr/0022-factory-comparisons.md) cover selection totals, conversational filters, investigation priorities and replay checks on synthetic records. Live data reconciliation remains open.

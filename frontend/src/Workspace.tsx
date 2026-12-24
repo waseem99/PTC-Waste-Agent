@@ -32,6 +32,7 @@ import type { Equipment, Evaluation, Report } from "./main";
 
 export const screens = {
   overview: ["Overview", "Waste overview", LayoutGrid],
+  factory: ["Factory", "Factory overview", Factory],
   machines: ["Machines", "Machine comparison", Factory],
   waste: ["Waste intelligence", "Waste & quality", ChartNoAxesCombined],
   reliability: ["Reliability", "Machine reliability", Activity],
@@ -81,7 +82,8 @@ export function Sidebar({
       </div>
       <nav aria-label="Workspace">
         {(Object.keys(screens) as Screen[]).map((id) => {
-          if ((id === "native") !== native || (id === "assistant" && !chat)) return null;
+          if ((id === "native") !== native || ((id === "assistant" || id === "factory") && !chat))
+            return null;
           const [title, , Icon] = screens[id];
           return (
             <button

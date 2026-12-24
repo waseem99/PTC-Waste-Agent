@@ -1,3 +1,5 @@
+import { factoryQuestion } from "./factoryQuestions";
+import type { Rule } from "./factory";
 import { request } from "./auth";
 import { date, fmt, query, type WindowRange } from "./presentation";
 import type { Context, Reply } from "./tools";
@@ -22,6 +24,10 @@ export type Comparison = {
   tag?: string;
   axis: "fleet" | "hour" | "tag" | "single";
   tie?: boolean;
+  fields?: Metric[];
+  aggregate?: boolean;
+  rule?: Rule;
+  scope?: string[];
 };
 const ranked =
   /\b(highest|lowest|most|least|fewest|worst|best|maximum|minimum|largest|smallest|biggest|longest|shortest|peak|top|bottom|more|less|higher|lower|max|min|leading)\b/;
@@ -37,6 +43,12 @@ function detect(q: string): Metric | undefined {
   if (/\b(breaches|violations|exceed\w*|hours above|over target|over limit)\b/.test(q)) return "breaches";
   if (/\b(verification|awaiting review|pending review)\b/.test(q)) return "reviews";
   if (/\b(cases?|investigations?|tickets?)\b/.test(q)) return /\bopen\b/.test(q) ? "open" : "cases";
+  if (
+    /\b(longest (?:single |continuous |unplanned )*(?:stop|outage|stoppage)|maximum (?:single )?stop duration)\b/.test(
+      q,
+    )
+  )
+    return "longest";
   if (/\b(mtbf|mean time between failures|reliability|reliable)\b/.test(q)) return "mtbf";
   if (/\bplanned (?:stop|down|idle)/.test(q)) return "planned";
   if (
@@ -96,7 +108,7 @@ async function timeline(
   const records: { start: string; end: string; value: number | null }[] = [];
   if (["production", "units", "rate"].includes(metric)) {
     const k = await request<KPI>("/kpis?" + params);
-    if (k.complete && k.valid_counts !== false)
+    if (k.complete && k.valid_counts !== false && !k.warnings?.includes("latest_source_rejected"))
       for (const r of k.reports)
         records.push({
           start: r.starts_at,
@@ -168,20 +180,15 @@ export async function analyse(
   machine: Equipment,
   named: Equipment[],
   previous?: Reply,
+  excluded: Equipment[] = [],
 ): Promise<Reply | undefined> {
   const { items, range } = ctx,
-    prior = previous?.comparison;
+    prior = previous?.comparison ?? previous?.memory;
   const follow =
     /^(?:and|how about|what about|same|now|instead|those|them|which one|of those|the other|what if)\b/.test(
       q,
     );
   const explicit = detect(q);
-  const requested = new Set(
-    q
-      .split(/\s*(?:,|&|\band\b|\bversus\b|\bvs\b)\s*/)
-      .map(detect)
-      .filter(Boolean),
-  );
   const tag = q.match(/\bd-[a-z]\b/)?.[0]?.toUpperCase();
   const rank = ranked.test(q);
   const time =
@@ -190,10 +197,6 @@ export async function analyse(
     /\b(hour|hourly|hours|when|time slot|time period)\b/.test(q);
   const scope = fleetWords.test(q) || named.length > 1;
   const clarify = (text: string): Reply => ({ machine, text, engine: "Scope check" });
-  if (requested.size > 1)
-    return clarify(
-      "Please pick one metric at a time so the ranking and units are clear. You can switch metrics in Machines.",
-    );
   if (nonDomain.test(q))
     return clarify(
       "I don't have that metric. Choose waste, production, quality, reliability or investigations.",
@@ -204,6 +207,26 @@ export async function analyse(
     )
   )
     return clarify("Set the historical UTC window first. I cannot assume a different reporting period.");
+  if (
+    /\b(?:lost|lose|missed|forgone|potential|loss of)\b/.test(q) &&
+    /\b(output|production|production loss|units produced)\b/.test(q)
+  )
+    return clarify(
+      "I cannot estimate lost production from downtime without a verified production speed. Ask for recorded downtime or output.",
+    );
+  const advanced = await factoryQuestion({
+    q,
+    ctx,
+    machine,
+    named,
+    excluded,
+    prior,
+    scope,
+    follow,
+    tag,
+    detect,
+  });
+  if (advanced) return advanced;
   if (
     /\b(anomal\w*|unusual|concerns?|attention|prioriti\w*|what stands out|spikes?|outliers?|focus on|insights?)\b/.test(
       q,
@@ -277,7 +300,7 @@ export async function analyse(
                 t.defect_id + " · " + fmt(t.quantity) + " tags (" + fmt(t.share_of_tag_counts, true) + ")",
             )
             .join("\n") +
-          "\nShares use tag counts. They cannot establish root cause."
+          "\nShares use tag counts. They cannot establish a share of unique waste units or a root cause."
         : "No matching tag evidence in this window.",
     };
   }
