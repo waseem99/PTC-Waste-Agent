@@ -223,3 +223,23 @@ def test_missing_or_uncertain_evidence_never_creates_an_action(db, path):
     assert read_case(db[0],OPERATOR,cid)["status"] == "investigating"
     assert scalar(db,"SELECT COUNT(*) FROM corrective_actions") == 0
     assert scalar(db,"SELECT COUNT(*) FROM case_reviews") == 0
+
+
+@pytest.mark.parametrize("path,expected", [
+    (("no",), "collect_evidence"), (("unknown",), "human_review"),
+    (("yes", "no"), "collect_evidence"), (("yes", "unknown"), "human_review"),
+    (("yes", "yes"), "document_action"),
+])
+def test_tag_review_requires_complete_scope_and_consistent_units(db, path, expected):
+    cid = make_case(db)
+    step(db, cid, 0, "start")
+    step(db, cid, 1, "choose_defect", choice="D-B")
+    step(db, cid, 2, "answer", choice="yes")
+    assert step(db, cid, 3, "answer", choice="yes")["step_key"] == "verify_window"
+    for version, choice in enumerate(path, 4):
+        result = step(db, cid, version, "answer", choice=choice)
+        if version == 4 and choice == "yes":
+            assert result["step_key"] == "verify_tags"
+    assert result["step_key"] == expected
+    assert read(db[0], OPERATOR, cid) == result
+    assert scalar(db, "SELECT COUNT(*) FROM corrective_actions") == 0

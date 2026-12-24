@@ -100,8 +100,10 @@ def test_fleet_investigations_and_restarts(demo, monkeypatch):
         command("manager", 1, "assign", owner="demo-operator")
         command("operator", 2, "start")
         guidance = demo.get(detail + "/agent").json()
-        for n, (op, choice) in enumerate([("start", None), ("choose_defect", "D-A" if i%2 else "D-B"),
-                                           ("answer", "yes"), ("answer", "yes")]):
+        defect = "D-A" if i % 2 else "D-B"
+        answers = [("start", None), ("choose_defect", defect)]
+        answers.extend([("answer", "yes")] * (2 if defect == "D-A" else 4))
+        for n, (op, choice) in enumerate(answers):
             body = dict(role="operator", expected_version=guidance["version"], expected_case_version=3,
                         command_key=f"step-{n}", operation=op, choice=choice)
             guidance = demo.post(path + "/agent/commands", headers=headers, json=body).raise_for_status().json()

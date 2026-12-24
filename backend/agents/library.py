@@ -1,4 +1,5 @@
 """Scoped, version-pinned synthetic procedures. Never operational instructions."""
+from copy import deepcopy
 import json
 from sqlalchemy import select
 from backend.intelligence.common import reflected, RuleError
@@ -18,6 +19,25 @@ DEMO_STEPS = {
     "human_review":{"kind":"escalate","text":"The simulated procedure cannot resolve this observation. Request authorized human assistance."}
 }
 
+def synthetic_steps(defect):
+    steps = deepcopy(DEMO_STEPS)
+    if defect == "D-B":
+        steps["record_observation"]["choices"]["yes"]["next"] = "verify_window"
+        for key, prompt, target in (
+            ("verify_window", "Does the evidence cover the entire interval with one accepted revision per report?", "verify_tags"),
+            ("verify_tags", "Can the attributed tag quantities be traced to the same reports and counting unit?", "document_action"),
+        ):
+            steps[key] = {
+                "kind": "question", "text": prompt,
+                "choices": {
+                    "yes": {"label": "Verified", "next": target},
+                    "no": {"label": "Evidence missing", "next": "collect_evidence"},
+                    "unknown": {"label": "Conflicting or unclear", "next": "human_review"},
+                },
+            }
+    return steps
+
+
 def install_demo_library(conn, equipment="DEMO-01"):
     from backend.ingestion.fleet import PROFILES
     if equipment not in PROFILES:
@@ -32,7 +52,7 @@ def install_demo_library(conn, equipment="DEMO-01"):
             continue
         conn.execute(p.insert().values(id=pid,equipment_id=equipment,defect_id=defect,version=1,
             status="synthetic_approved",title="Synthetic evidence review "+defect))
-        for key,step in DEMO_STEPS.items():
+        for key,step in synthetic_steps(defect).items():
             conn.execute(s.insert().values(id=pid+"-"+key,procedure_id=pid,step_key=key,
                 instruction=step["text"],branch_json=json.dumps({k:v for k,v in step.items() if k!="text"})))
 

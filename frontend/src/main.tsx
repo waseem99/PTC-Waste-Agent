@@ -1,8 +1,11 @@
+import { Drilldown, Review } from "./Review";
+import type { Comparison } from "./analysis";
 import StopWindows, { type StopReport } from "./StopWindows";
 import { lazy, Suspense, StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import "./workspace.css";
+import "./evidence.css";
 import { Sparkles, RefreshCw } from "lucide-react";
 import { Machines, ReportChart, Sidebar, screens, route, type Screen } from "./Workspace";
 import Assistant from "./Assistant";
@@ -58,6 +61,7 @@ export type Report = {
 };
 type Pareto = { defect_id: string; quantity: number; share_of_tag_counts: Num; cumulative_share: Num };
 export type KPI = {
+  valid_counts?: boolean;
   production: number | null;
   waste: number | null;
   waste_percent: Num;
@@ -105,6 +109,7 @@ type Source = {
 };
 export type Quality = {
   quality: {
+    source_ids?: string[];
     intervals?: Quarter[];
     observations: number | null;
     compliance_percent: Num;
@@ -114,6 +119,7 @@ export type Quality = {
     defect_quantities: Record<string, number> | null;
   };
   machine: {
+    source_ids?: string[];
     stop_windows: StopReport;
     mtbf_hours: Num;
     operating_hours: Num;
@@ -154,6 +160,7 @@ const date = (s: string | null | undefined) =>
 const words = (s: string) => s.replaceAll("_", " ");
 const inputDate = (s: string | null) => (s ? new Date(s).toISOString().slice(0, 16) : "");
 function App() {
+  const [comparison, compare] = useState<Comparison>();
   const [workspace, setWorkspace] = useState<Workspace | null>(null),
     [equipment, setEquipment] = useState<Equipment[]>([]),
     [selected, setSelected] = useState("");
@@ -561,7 +568,16 @@ function App() {
     metrics || tab === "native" || tab === "machines" || tab === "analytics" || tab === "assistant";
   return (
     <div className="shell">
-      <Sidebar page={tab} go={setTab} count={cases?.total} native={nativeSelected} chat={chat} />
+      <Sidebar
+        page={tab}
+        go={(s) => {
+          compare(undefined);
+          setTab(s);
+        }}
+        count={cases?.total}
+        native={nativeSelected}
+        chat={chat}
+      />
       <div className="surface">
         <header>
           <span className="demo">{nativeSelected ? "NATIVE REVIEW · NOT LIVE" : "SYNTHETIC · NOT LIVE"}</span>
@@ -718,12 +734,15 @@ function App() {
           )}
           {!nativeSelected && tab === "machines" && (
             <Machines
+              key={JSON.stringify(comparison)}
               items={equipment}
               range={range}
               refresh={refresh}
-              select={(id) => {
+              initial={comparison}
+              synthetic={chat}
+              select={(id, destination) => {
                 choose(id, true);
-                setTab("waste");
+                setTab(destination);
               }}
             />
           )}
@@ -771,6 +790,30 @@ function App() {
                         <small>{kpi.source_ids.length} active source version(s)</small>
                       </article>
                     </div>
+                  )}
+                  {tab === "overview" && chat && current && range && (
+                    <Review
+                      item={current}
+                      range={range}
+                      role={role}
+                      refresh={refresh}
+                      k={kpi}
+                      v={quality}
+                      e={evaluations}
+                      open={open}
+                      queue={(status) => {
+                        setFilter(status);
+                        setOffset(0);
+                        setCaseId("");
+                        resetCaseDraft();
+                        setTab("cases");
+                      }}
+                      inspect={(page, r) => {
+                        inspect(r ?? null);
+                        setTag("");
+                        setTab(page === "overview" ? "waste" : page);
+                      }}
+                    />
                   )}
                   {tab === "overview" && uniqueHours && hourly.length > 0 && (
                     <section className="review-strip" aria-label="Sample hourly limits">
@@ -827,6 +870,14 @@ function App() {
                             kpi.pareto.map((p) => (
                               <button
                                 className="barrow"
+                                title={
+                                  p.defect_id +
+                                  " · " +
+                                  fmt(p.quantity) +
+                                  " tags · " +
+                                  fmt(p.share_of_tag_counts, true) +
+                                  " of tag counts. Inspect source reports."
+                                }
                                 onClick={() => {
                                   inspect(null);
                                   setTag(p.defect_id);
@@ -865,6 +916,15 @@ function App() {
                                 {fmt(report.computed_rate, true)} computed
                               </p>
                               <small>Source {report.source_id}</small>
+                              {chat && current && range && (
+                                <Drilldown
+                                  item={current}
+                                  range={range}
+                                  tag=""
+                                  r={report}
+                                  limits={evaluations?.items ?? []}
+                                />
+                              )}
                             </section>
                           )}
                           {tag && (
@@ -878,6 +938,9 @@ function App() {
                                 {fmt(quality?.quality.defect_quantities?.[tag])} quality observations. The
                                 counts come from separate records.
                               </p>
+                              {chat && current && range && (
+                                <Drilldown item={current} range={range} tag={tag} r={null} limits={[]} />
+                              )}
                             </section>
                           )}
                           {!verified() && quality?.quality.intervals && range && (
@@ -1352,7 +1415,8 @@ function App() {
             full={tab === "assistant"}
             close={() => setDrawer(false)}
             navigate={setTab}
-            jump={(id, page) => {
+            jump={(id, page, selection) => {
+              compare(selection);
               choose(id, true);
               setTab(page);
             }}

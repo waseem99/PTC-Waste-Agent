@@ -1,5 +1,7 @@
+import type { Screen } from "./Workspace";
+import { analyse, type Comparison } from "./analysis";
 import { request } from "./auth";
-import { query, fleet, fmt, date, type Screen, type WindowRange } from "./Workspace";
+import { query, fmt, date, type WindowRange } from "./presentation";
 import { plan, type Intent } from "./intent";
 import type { Case, Equipment, KPI, Quality, Evaluation, Page } from "./main";
 export type Context = {
@@ -10,6 +12,7 @@ export type Context = {
   canDraft: boolean;
 };
 export type Reply = {
+  comparison?: Comparison;
   text: string;
   machine: Equipment;
   intent?: Intent;
@@ -74,6 +77,10 @@ export async function answer(raw: string, ctx: Context, previous?: Reply, optIn 
   if (/\b(start|begin)\b.*\b(selected|existing|this)\b.*\b(case|investigation)\b/.test(q))
     q = "technical guidance";
   if (/\b(start|create|raise|log|new|initiate|open a new)\b.*\b(investigation|case|ticket)\b/.test(q)) {
+    if (!named.length && previous?.comparison?.axis === "fleet")
+      return say("Select and name one machine before drafting an investigation from a comparison.", {
+        page: "machines",
+      });
     if (machine.id !== current.id || !ctx.canDraft)
       return say(
         "Select this machine and check the case queue first. A new draft needs write access, an eligible role and an empty manual draft.",
@@ -101,40 +108,11 @@ export async function answer(raw: string, ctx: Context, previous?: Reply, optIn 
       { draft, page: "cases", source: k.definition },
     );
   }
+  const result = await analyse(q.trim(), ctx, machine, named, previous);
+  if (result) return result;
   const { intent, engine } = await plan(q.trim() || "summary", previous?.intent, optIn);
   const respond = (text: string, source: string, page: Screen, caseId?: string) =>
     say(text, { page, caseId, source, engine, intent });
-  if (intent === "rank" || named.length > 1) {
-    const rows = await fleet(named.length > 1 ? named : items, range);
-    const metric = /\b(units|quantity|count|volume)\b/.test(q) ? "waste" : "waste_percent";
-    if (/\b(mtbf|downtime|stops|quality|defect|production)\b/.test(q))
-      return say(
-        "Fleet ranking supports waste rate or waste units. Select a machine to inspect other metrics.",
-        { page: "machines" },
-      );
-    const valid = rows.filter((r) => r.kpi?.complete && r.kpi[metric] != null);
-    const direction = /\b(best|lowest|least)\b/.test(q) ? 1 : -1;
-    valid.sort((a, b) => direction * (Number(a.kpi![metric]) - Number(b.kpi![metric])));
-    if (!valid.length)
-      return respond("No complete, comparable records for this window.", "Fleet reports", "machines");
-    machine = valid[0].machine;
-    const list = valid.map(
-      (r) =>
-        r.machine.name + " (" + r.machine.code + ") · " + fmt(r.kpi![metric], metric === "waste_percent"),
-    );
-    return respond(
-      (metric === "waste" ? "Waste units" : "Weighted waste rate") +
-        (direction === 1 ? ", lowest first" : ", highest first") +
-        "\n" +
-        list.join("\n") +
-        (valid.length < rows.length ? "\nSome machines lack complete records." : "") +
-        "\nAsk about contributors to explore " +
-        machine.name +
-        ".",
-      "Fleet reports",
-      "machines",
-    );
-  }
   if (intent === "limits") {
     const res = await request<Page<Evaluation>>("/evaluations?" + params + "&limit=100");
     const hours = res.items.filter(
@@ -205,6 +183,8 @@ export async function answer(raw: string, ctx: Context, previous?: Reply, optIn 
             fmt(o.stops) +
             " · downtime " +
             fmt(o.unplanned_stop_seconds == null ? null : o.unplanned_stop_seconds / 60) +
+            " min · uptime " +
+            fmt(o.running_seconds == null ? null : o.running_seconds / 60) +
             " min · MTBF " +
             fmt(m.mtbf_hours) +
             " h. One continuous stop counts once overall and once in each hour it overlaps.",
@@ -299,6 +279,6 @@ export async function answer(raw: string, ctx: Context, previous?: Reply, optIn 
     );
   }
   return say(
-    "I can compare waste rates, explain defect contributions, check hourly limits, inspect downtime or find cases. Try a machine code or one of the questions below.",
+    "I couldn’t resolve this request. Try a machine, metric and period, or ask a human reviewer to check it.",
   );
 }

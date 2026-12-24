@@ -1,3 +1,4 @@
+import {Scenarios} from "./Scenarios";
 import Procedure from "./Procedure";
 import { useEffect, useState } from "react";
 type Role = "manager" | "operator" | "reviewer";
@@ -177,6 +178,7 @@ export default function AdminPanel({
               })}
           </div>
         )}
+        {!verified() && <Scenarios />}
       </section>
     );
   return (
