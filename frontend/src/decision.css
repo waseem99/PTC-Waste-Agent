@@ -1,0 +1,118 @@
+.decisions {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #254657;
+  overflow-wrap: anywhere;
+}
+.decision-tabs,
+.decision-inputs,
+.rule-pair {
+  display: flex;
+  gap: 8px;
+  align-items: end;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.decision-tabs {
+  border-bottom: 1px solid #dbe6e9;
+  padding-bottom: 10px;
+}
+.decision-tabs button {
+  background: transparent;
+  color: #365669;
+  gap: 6px;
+  font-size: 13px;
+  padding: 9px 12px;
+}
+.decision-tabs button[aria-pressed="true"],
+.decision-tabs button:hover {
+  background: #def5ef;
+  color: #06584d;
+}
+.decisions label,
+.rule-pair label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 100%;
+  color: #426073;
+}
+.decisions input,
+.decisions select,
+.rule-pair select,
+.rule-pair input {
+  max-width: 100%;
+  padding: 7px 10px;
+}
+.decisions input,
+.rule-pair input {
+  width: 150px;
+}
+.decision-lines {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.decision-lines > div {
+  background: #f1f7f8;
+  padding: 14px;
+  border-radius: 9px;
+}
+.decision-lines small {
+  display: block;
+  color: #476674;
+  margin-bottom: 5px;
+}
+.decision-lines b {
+  font-size: 23px;
+  color: #096f69;
+}
+.decision-record {
+  display: grid;
+  grid-template-columns: minmax(95px, 18%) minmax(0, 1fr);
+  border-top: 1px solid #dbe6e9;
+  padding: 13px 0;
+  white-space: pre-line;
+}
+.decision-bars {
+  display: grid;
+  gap: 3px;
+  max-width: 330px;
+  margin: 7px 0;
+}
+.decision-bars i {
+  display: block;
+  height: 6px;
+  background: #8099ad;
+  border-radius: 3px;
+}
+.decision-bars i + i {
+  background: #097870;
+}
+.decisions p {
+  margin: 6px 0;
+}
+.rule-pair {
+  margin: 12px 0 0;
+}
+@media (max-width: 720px) {
+  .decision-lines,
+  .decision-record {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+  .decision-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .decision-tabs button {
+    font-size: 12px;
+    padding: 7px 4px;
+    white-space: normal;
+  }
+  .decision-lines > div {
+    padding: 10px;
+  }
+}

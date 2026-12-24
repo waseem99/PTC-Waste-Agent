@@ -274,3 +274,23 @@ test("factory | mixed coverage and filtered workbook",async({page})=>{
   expect(strFromU8(files["xl/worksheets/sheet2.xml"])).not.toContain("DEMO-01");
   await page.screenshot({path:"test-results/screenshots/factory-filtered.png",fullPage:true});
 });
+
+test("decision review | mixed coverage withholds scenarios until scope is comparable",async({page})=>{
+  await page.setViewportSize({width:1440,height:960});
+  await page.goto("/");
+  await page.getByRole("button",{name:"Factory",exact:true}).click();
+  const panel=page.locator(".decisions");
+  await panel.getByRole("button",{name:"What-if simulator"}).click();
+  await expect(panel).toContainText("Unavailable");
+  await page.locator(".fleet-picks button").nth(0).click();
+  await page.locator(".fleet-picks button").nth(1).click();
+  await panel.getByRole("button",{name:"What-if simulator"}).click();
+  await page.getByLabel("Reduce waste on").selectOption("DEMO-03");
+  await page.getByLabel("Target rate (%)").fill("3");
+  await expect(panel).toContainText("148 / 4,400 · 3.36%");
+  await expect(panel).toContainText("38 whole waste units");
+  await page.screenshot({path:"test-results/screenshots/decisions.png",fullPage:true});
+  await panel.getByRole("button",{name:"Data health"}).click();
+  await expect(panel).toContainText("Latest interval revision");
+  await page.screenshot({path:"test-results/screenshots/report-health.png",fullPage:true});
+});

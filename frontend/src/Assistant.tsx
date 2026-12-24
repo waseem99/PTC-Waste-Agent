@@ -180,6 +180,9 @@ export default function Assistant(props: Props) {
           : [
               "What needs attention?",
               "Factory summary",
+              "What if we reduce factory waste by 10%?",
+              "Prioritize machines for downtime",
+              "Data health",
               "Compare machines",
               "Top defect tags",
               "Which hours exceeded target?",

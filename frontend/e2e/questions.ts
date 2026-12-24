@@ -1,3 +1,4 @@
+import { decisionChecks } from "./decisions";
 import { test, expect } from "@playwright/test";
 import { answer, type Context } from "../src/tools";
 import { initialize } from "../src/auth";
@@ -14,6 +15,7 @@ const at = (h: number) => new Date(Date.UTC(2020, 0, 1, h)).toISOString();
 const ctx: Context = { items, current: items[0], range: { start: at(0), end: at(2) }, canDraft: false };
 const original = globalThis.fetch;
 test.describe("evidence answers", () => {
+  decisionChecks(ctx);
   test.beforeAll(async () => {
     globalThis.fetch = async (input, init) => {
       if (init?.method === "POST") throw Error("unexpected write");
@@ -25,6 +27,7 @@ test.describe("evidence answers", () => {
       const production = [200, 400, 500, 800][i],
         waste = [10, 12, 30, 16][i];
       const hours = [0, 1].map((h) => ({
+        report_id: "report" + i + "-" + h,
         starts_at: at(h),
         ends_at: at(h + 1),
         source_id: "s" + i,
@@ -32,6 +35,10 @@ test.describe("evidence answers", () => {
         waste: waste / 2 + (h ? 1 : -1),
         computed_rate: ((waste + (h ? 2 : -2)) * 100) / production,
       }));
+      if (u.pathname.endsWith("/analytics"))
+        return ok({
+          points: hours.map((h, index) => ({ ...h, revision: "revision-" + index, ingested_at: at(3) })),
+        });
       if (u.pathname.endsWith("/kpis"))
         return ok({
           production,

@@ -64,3 +64,5 @@ See [workspace review](workspace.md) and [decision 0020](adr/0020-scoped-assista
 See [evidence questions and review](assistant-accuracy.md) and [decision 0021](adr/0021-evidence-review.md) for comparisons, historical signals, local exports and synthetic troubleshooting.
 
 WA-021, WA-024 and WA-034 — [Factory comparisons](factory-review.md) and [decision 0022](adr/0022-factory-comparisons.md) cover selection totals, conversational filters, investigation priorities and replay checks on synthetic records. Live data reconciliation remains open.
+
+WA-024 — [Decision review](decision-review.md) and [decision 0023](adr/0023-decision-review.md) cover synthetic scenarios, objective-based triage, time comparisons, management summaries and historical report health.

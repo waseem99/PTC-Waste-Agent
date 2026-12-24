@@ -1,3 +1,5 @@
+import { decisionQuestion } from "./decisionQuestions";
+import type { Decision } from "./decision";
 import { factoryQuestion } from "./factoryQuestions";
 import type { Rule } from "./factory";
 import { request } from "./auth";
@@ -27,6 +29,9 @@ export type Comparison = {
   fields?: Metric[];
   aggregate?: boolean;
   rule?: Rule;
+  decision?: Decision;
+  second?: Rule;
+  either?: boolean;
   scope?: string[];
 };
 const ranked =
@@ -201,6 +206,16 @@ export async function analyse(
     return clarify(
       "I don't have that metric. Choose waste, production, quality, reliability or investigations.",
     );
+  const decision = await decisionQuestion({
+    q: q.replace(/\s+/g, " "),
+    ctx,
+    machine,
+    named,
+    excluded,
+    prior,
+    detect,
+  });
+  if (decision) return decision;
   if (
     /\b(?:last|past|previous|next)\s+\d+\s+(hours?|days?|weeks?)\b|\b(last night|tomorrow|yesterday|month|previous day|this week)\b/.test(
       q,

@@ -8,6 +8,7 @@ export type Row = {
   values: Partial<Record<Metric, number | null>>;
   sources: string[];
   definition?: string;
+  k?: KPI;
 };
 export type Rule = { op: ">" | ">=" | "<" | "<=" | "="; value: number; metric: Metric };
 export const value = (row: Row, m: Metric) => row.values[m] ?? null;
@@ -120,6 +121,7 @@ export async function readRows(
         ]),
       ];
       row.definition = k?.definition;
+      row.k = k;
       await Promise.all(
         [...fields].map(async (m) => {
           row.values[m] =

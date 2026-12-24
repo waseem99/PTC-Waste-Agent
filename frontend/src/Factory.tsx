@@ -1,21 +1,12 @@
-import { useEffect, useState } from "react";
+import { DecisionReview } from "./DecisionReview";
+import { focus, summary, type Objective } from "./decision";
+import { useEffect, useState, useMemo } from "react";
 import { ArrowRight, ArrowDownUp, ListFilter } from "lucide-react";
 import type { Equipment } from "./main";
 import type { Comparison } from "./analysis";
 import { type WindowRange, fmt, date } from "./presentation";
 import { type Metric, metrics, scopeLabel } from "./metrics";
-import {
-  type Rule,
-  type Row,
-  readRows,
-  matches,
-  order,
-  value,
-  total,
-  priority,
-  format,
-  contribution,
-} from "./factory";
+import { type Rule, type Row, readRows, matches, order, value, total, format, contribution } from "./factory";
 import { Exports } from "./Review";
 import "./factory.css";
 
@@ -36,10 +27,16 @@ export default function Factory({ items, range, refresh, onSelection, initial, i
   const [metric, measure] = useState<Metric>(initial?.rule?.metric ?? "rate");
   const [op, change] = useState<Rule["op"]>(initial?.rule?.op ?? ">");
   const [cut, limit] = useState(initial?.rule ? String(initial.rule.value) : "");
+  const [second, setSecond] = useState(initial?.second);
+  const [either, combine] = useState(initial?.either ?? false);
+  const [objective, aim] = useState<Objective>(initial?.decision?.objective ?? "units");
+  const [preset, setPreset] = useState(initial?.decision);
   const [loaded, store] = useState<Row[]>();
   const [extra, extend] = useState(initial?.fields ?? []);
   const [tag, setTag] = useState(initial?.tag);
-  const columns = [...new Set([...extra, ...core, metric, sort])];
+  const columns = [
+    ...new Set([...extra, ...core, metric, sort, objective, ...(second ? [second.metric] : [])]),
+  ];
   const key = columns.join(",");
   useEffect(() => {
     let active = true;
@@ -52,14 +49,19 @@ export default function Factory({ items, range, refresh, onSelection, initial, i
     };
   }, [items, range, key, refresh, tag]);
   const included = (id: string) => !chosen || chosen.includes(id);
-  const selected = (loaded ?? []).filter((r) => included(r.machine.id));
-  const rule = cut !== "" ? { op, value: Number(cut), metric } : undefined;
-  const missing = rule ? selected.filter((r) => value(r, metric) == null).length : 0;
-  const rows = order(
-    selected.filter((r) => !rule || matches(value(r, metric), rule)),
-    sort,
-    low,
-  );
+  const { rows, missing } = useMemo(() => {
+    const selected = (loaded ?? []).filter((r) => !chosen || chosen.includes(r.machine.id));
+    const rule = cut !== "" ? { op, value: Number(cut), metric } : undefined;
+    const known = selected.filter(
+      (r) => (!rule || value(r, metric) != null) && (!second || value(r, second.metric) != null),
+    );
+    const results = known.filter((r) => {
+      const a = rule && matches(value(r, metric), rule);
+      const b = second && matches(value(r, second.metric), second);
+      return rule && second ? (either ? a || b : a && b) : (a ?? b ?? true);
+    });
+    return { rows: order(results, sort, low), missing: selected.length - known.length };
+  }, [loaded, chosen, cut, op, metric, second, either, sort, low]);
   const codes = rows.map((r) => r.machine.code).join(", ");
   useEffect(() => {
     onSelection(codes);
@@ -72,9 +74,19 @@ export default function Factory({ items, range, refresh, onSelection, initial, i
   const unit = (m: Metric) => metrics[m][1].trim();
   const label = (m: Metric) => name(m) + (unit(m) ? " (" + unit(m) + ")" : "");
   const period = date(range.start) + " – " + date(range.end);
-  const windowStatus = rule ? label(metric) + " " + op + " " + cut : "No threshold";
-  const attention = shares.filter((r) => value(r, "units") === value(shares[0], "units"));
+  const windowStatus =
+    [
+      cut !== "" ? label(metric) + " " + op + " " + cut : "",
+      second ? label(second.metric) + " " + second.op + " " + second.value : "",
+    ]
+      .filter(Boolean)
+      .join(either ? " OR " : " AND ") || "No threshold";
+  const { leaders: attention, text: recommendation } = focus(rows, objective, range);
   function reset() {
+    setSecond(undefined);
+    combine(false);
+    aim("units");
+    setPreset(undefined);
     choose(undefined);
     measure("rate");
     change(">");
@@ -160,6 +172,60 @@ export default function Factory({ items, range, refresh, onSelection, initial, i
             {missing ? " · " + missing + " unmeasured" : ""}
           </small>
         </div>
+        <div className="rule-pair">
+          {second ? (
+            <>
+              <label>
+                Match
+                <select value={either ? "any" : "both"} onChange={(e) => combine(e.target.value === "any")}>
+                  <option value="both">Both (AND)</option>
+                  <option value="any">Either (OR)</option>
+                </select>
+              </label>
+              <label>
+                Second measure
+                <select
+                  value={second.metric}
+                  onChange={(e) => setSecond({ ...second, metric: e.target.value as Metric })}
+                >
+                  {(Object.keys(metrics) as Metric[]).map((k) => (
+                    <option key={k} value={k}>
+                      {label(k)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Second condition
+                <select
+                  value={second.op}
+                  onChange={(e) => setSecond({ ...second, op: e.target.value as Rule["op"] })}
+                >
+                  {[">", ">=", "=", "<=", "<"].map((k) => (
+                    <option key={k}>{k}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Second limit {unit(second.metric)}
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={second.value}
+                  onChange={(e) => setSecond({ ...second, value: Number(e.target.value) })}
+                />
+              </label>
+              <button className="link" onClick={() => setSecond(undefined)}>
+                Remove condition
+              </button>
+            </>
+          ) : (
+            <button className="link" onClick={() => setSecond({ metric: "downtime", op: "<", value: 30 })}>
+              Add condition
+            </button>
+          )}
+        </div>
       </section>
       {loaded &&
         (!rows.length ? (
@@ -184,6 +250,21 @@ export default function Factory({ items, range, refresh, onSelection, initial, i
                 </article>
               ))}
             </div>
+            <DecisionReview
+              key={
+                rows
+                  .map((r) => r.machine.id)
+                  .sort()
+                  .join(",") + JSON.stringify(preset)
+              }
+              rows={rows}
+              range={range}
+              initial={
+                preset?.affected?.some((id) => !rows.find((r) => r.machine.id === id)) ? undefined : preset
+              }
+              objective={objective}
+              change={aim}
+            />
             <div className="factory-grid">
               <section className="panel">
                 <h2>Share of waste units</h2>
@@ -211,13 +292,15 @@ export default function Factory({ items, range, refresh, onSelection, initial, i
               <section className="panel first-look">
                 <span className="eyebrow">Investigation priority</span>
                 <h2>
-                  {total(rows, "units")
+                  {attention.length
                     ? attention.map((r) => r.machine.name).join(" · ")
-                    : "Review coverage"}
+                    : "No priority selected"}
                 </h2>
-                <p>{priority(rows)}</p>
-                <small>Ranked by recorded units. This does not estimate preventable loss or savings.</small>
-                {total(rows, "units")
+                <p>{recommendation}</p>
+                <small>
+                  Ranked by {name(objective).toLowerCase()}. Confirm the evidence before assigning a cause.
+                </small>
+                {attention.length
                   ? attention.map((r) => (
                       <button key={r.machine.id} onClick={() => inspect(r.machine.id)}>
                         Inspect {r.machine.name} <ArrowRight size={14} />
@@ -242,7 +325,11 @@ export default function Factory({ items, range, refresh, onSelection, initial, i
                         ["Filter", windowStatus],
                         ["Machines", rows.map((r) => r.machine.name).join(", ")],
                         ...core.map((m) => [label(m), total(rows, m)]),
-                        ["Priority", priority(rows)],
+                        ["Objective", name(objective)],
+                        ...summary(rows, range, objective).map((line, i) => [
+                          ["Waste", "Reliability", "Watch list", "Priority"][i],
+                          line,
+                        ]),
                       ],
                     },
                     {

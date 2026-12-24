@@ -30,7 +30,7 @@ const counts: Record<string, number> = {
 const count = (word: string) => counts[word] ?? parseInt(word, 10);
 const limitWords =
   /\b(at least|no less than|at most|no more than|more than|greater than|higher than|less than|fewer than|lower than|exceeds?|exceeded|above|over|below|under|exactly|equal to)\s*(\d+(?:\.\d+)?)|(>=|<=|>|<|=)\s*(\d+(?:\.\d+)?)/g;
-function thresholds(q: string, m: Metric): Rule[] {
+export function thresholds(q: string, m: Metric): Rule[] {
   const results: Rule[] = [];
   for (const found of q.matchAll(limitWords)) {
     const op = found[1] ?? found[3];
