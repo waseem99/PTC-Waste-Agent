@@ -447,3 +447,34 @@ test("factory | management questions and multi-turn filters preserve scope",asyn
  await expect(page.locator(".factory .cards strong")).toHaveText(["2,000","110","5.5%","45 min"]);
  expect(await page.getByLabel("Threshold %").inputValue()).toBe("5");
 });
+
+test("decision review | assistant opens the same scope and assumptions without writes",async({page})=>{
+ const writes:string[]=[];
+ page.on("request",r=>{if(r.method()==="POST")writes.push(r.url())});
+ await page.goto("/#/assistant");
+ const input=page.getByLabel("Message Waste Agent");
+ const last=page.getByRole("log").locator("article").last();
+ await input.fill("If DEMO-03 reduces waste by 20%, what would the combined waste rate be?");
+ await input.press("Enter");
+ await expect(last).toContainText("272 / 7,700 · 3.53%");
+ await last.getByRole("button",{name:"View factory"}).click();
+ await expect(page.getByLabel("Reduce waste on")).toHaveValue("DEMO-03");
+ await page.getByLabel("Target rate (%)").fill("3");
+ const panel=page.locator(".decisions");
+ await expect(panel).toContainText(/63 whole waste units.*Remaining gap · 41/);
+ await page.setViewportSize({width:390,height:844});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ await panel.getByRole("button",{name:"Trends"}).click();
+ await expect(panel).toContainText(/14 consecutive hours.*00:00 UTC – 2020-01-01 14:00 UTC/);
+ await expect(panel).toContainText("5.6% → 5.4%");
+ await panel.getByRole("button",{name:"Data health"}).click();
+ await expect(panel).toContainText("Latest interval revision 1");
+ await expect(panel).toContainText("100% time covered · 16 reports");
+ await panel.getByRole("button",{name:"Summary"}).click();
+ await page.getByLabel("Investigation objective").selectOption("downtime");
+ await expect(page.locator(".first-look")).toContainText("60 min");
+ await page.getByLabel("Threshold %").fill("4");
+ await page.getByRole("button",{name:"Add condition"}).click();
+ await expect(page.locator(".factory .cards strong")).toHaveText(["1,500","70","4.67%","10 min"]);
+ expect(writes).toEqual([]);
+});
