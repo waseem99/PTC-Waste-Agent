@@ -1,4 +1,4 @@
-import {PublicClientApplication,InteractionRequiredAuthError} from "@azure/msal-browser";
+import type {PublicClientApplication} from "@azure/msal-browser";
 type Config={mode:"demo"|"verified";tenant?:string;client_id?:string;scope?:string};
 let config:Config|null=null;
 let client:PublicClientApplication|null=null;
@@ -10,6 +10,7 @@ export async function initialize(){
  config=await response.json() as Config;
  if(config.mode==="demo")return true;
  if(config.mode!=="verified"||!config.tenant||!config.client_id||!config.scope)throw new Error("Verified workspace is not configured");
+ const {PublicClientApplication}=await import("@azure/msal-browser");
  client=new PublicClientApplication({auth:{clientId:config.client_id,authority:"https://login.microsoftonline.com/"+config.tenant,redirectUri:window.location.origin+"/"},cache:{cacheLocation:"memoryStorage"}});
  await client.initialize();
  // No account selected automatically; never guess which identity to use.
@@ -30,7 +31,7 @@ export async function signOut(){
 async function token(){
  if(!client||!account||!config?.scope)throw new Error("Sign in required");
  try{return (await client.acquireTokenSilent({account,scopes:[config.scope]})).accessToken;}
- catch(e){if(e instanceof InteractionRequiredAuthError)throw new Error("Session expired. Sign out and sign in again.");throw new Error("Authentication unavailable");}
+ catch(e){if(e instanceof (await import("@azure/msal-browser")).InteractionRequiredAuthError)throw new Error("Session expired. Sign out and sign in again.");throw new Error("Authentication unavailable");}
 }
 export async function request<T>(path:string,body?:unknown):Promise<T>{
  if(!config)throw new Error("Authentication configuration unavailable");

@@ -47,6 +47,9 @@ test("interactive synthetic dashboard and complete investigation workflow",async
   await expect(page.getByRole("button",{name:"escalate",exact:true})).toBeVisible();
   await page.getByRole("button",{name:"start",exact:true}).click();
   await expect(page.getByText("Owner: demo-operator · Version 3",{exact:false})).toBeVisible();
+  await page.getByRole("button",{name:"Ask Waste Agent"}).click();
+  await page.getByRole("button",{name:"Selected case guidance"}).click();
+  await page.getByRole("button",{name:"Continue with Technical Agent"}).click();
   await page.getByRole("button",{name:"Start agent guidance"}).click();
   await expect(page.getByText("Recorded synthetic waste percent breach:",{exact:false})).toBeVisible();
   await page.getByRole("button",{name:"D-A",exact:true}).click();
@@ -56,6 +59,7 @@ test("interactive synthetic dashboard and complete investigation workflow",async
   await expect(page.getByText("Is a documented synthetic observation available?",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:"Observation available",exact:true}).click();
   await expect(page.getByText("Demo recommendation: document the observation",{exact:false})).toBeVisible();
+  await page.screenshot({path:"test-results/screenshots/assistant-guidance.png"});
   await page.getByRole("button",{name:"Copy demo recommendation to action note"}).click();
   await expect(page.getByLabel("Action / review note")).toHaveValue(/Demo recommendation/);
   await page.screenshot({path:"test-results/screenshots/agent-conversation-desktop.png",fullPage:true});
@@ -176,14 +180,51 @@ test("four synthetic machines show independent results on desktop and mobile",as
     if(value) await expect(metric("Reported waste units")).toHaveText(value);
     await expect(metric("Reports")).toHaveText(history&&i<2?["2","152"][i]:"16");
     if(i===2){
+      await page.getByRole("button",{name:"Waste intelligence",exact:true}).click();
       await expect(page.getByRole("region",{name:"Quarter-hour evidence"})).toContainText("64 of 64");
       mkdirSync("test-results/screenshots",{recursive:true});
       await page.screenshot({path:"test-results/screenshots/four-machines.png"});
+      await page.getByRole("button",{name:"Reliability",exact:true}).click();
       await page.getByRole("region",{name:"Unplanned stops"}).screenshot({path:"test-results/screenshots/stop-summary.png"});
+      await page.getByRole("button",{name:"Overview",exact:true}).click();
     }
   }
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
   await menu.selectOption("DEMO-01");
   await expect(choices.first()).toHaveAttribute("aria-pressed","true");
   await expect(metric("Weighted waste rate")).toHaveText("4.67%");
+});
+
+test("chat | optional model only classifies reads, cannot supply answers or execute writes",async({page})=>{
+  const mutations:string[]=[];
+  page.on("request",r=>{if(r.method()==="POST")mutations.push(r.url())});
+  await page.addInitScript(()=>{
+    let calls=0;
+    Object.defineProperty(window,"LanguageModel",{configurable:true,value:{
+      availability:async()=>"available",
+      create:async()=>({
+        prompt:async()=>++calls===1?'{"intent":"report","value":"999%"}':'{"intent":"approve"}',
+        destroy(){}
+      })
+    }});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Ask Waste Agent"}).click();
+  const input=page.getByLabel("Message Waste Agent");
+  await page.getByLabel(/on-device language model/).check();
+  await input.fill("Tell me about output");await input.press("Enter");
+  const log=page.getByRole("log");
+  await expect(log).toContainText("On-device model");
+  await expect(log).toContainText("4.67%");
+  await expect(log).not.toContainText("999%");
+  await input.fill("summary");await input.press("Enter");
+  await expect(log).toContainText("Local classifier");
+  await expect(page.getByRole("button",{name:"Confirm & create case"})).toHaveCount(0);
+  expect(mutations).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button",{name:"AI assistant",exact:true}).click();
+  await expect(log).toContainText("4.67%");
+  await page.getByRole("button",{name:"Clear chat"}).click();
+  await expect(log).not.toContainText("4.67%");
 });

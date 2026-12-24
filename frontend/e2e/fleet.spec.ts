@@ -75,14 +75,16 @@ test("F01–F14 F16 F25 | fresh fleet, filters, gaps and repeated scans",async({
     await expect(card("Production units")).toHaveText(production);
     await expect(card("Reported waste units")).toHaveText(waste);
     await expect(card("Weighted waste rate")).toHaveText(rate);
+    await seen(n+" of 16 evaluated hours");
+    await button("Waste intelligence").click();
     await expect(card("MTBF (hours)")).toHaveText(mtbf);
     await expect(card("Unplanned stops in selection")).toHaveText("1");
     await expect(slots).toContainText("64 of 64");
-    await seen(n+" of 16 evaluated hours");
     if(i===3)await expect(slots.locator("article b")).toHaveText(["D-A · 4","D-B · 5","D-A · 6","D-B · 4"]);
     await button("Later").click();await expect(slots).toContainText("01:00 UTC");
     await expect(slots).toContainText("Showing 5–8 of 64 intervals");
     await button("Earlier").click();await expect(slots).toContainText("00:00 UTC");
+    await button("Overview").click();
     if(interactive){
       for(let j=0;j<2;j++){
         const response=page.waitForResponse(r=>r.url().endsWith("/demo/scan"));
@@ -100,15 +102,17 @@ test("F01–F14 F16 F25 | fresh fleet, filters, gaps and repeated scans",async({
   await machines.first().click();
   await range("05:00","06:00");await expect(card("Weighted waste rate")).toHaveText("5.32%");
   await range("06:00","07:00");await expect(card("Weighted waste rate")).toHaveText("4.26%");
-  await range("00:00","16:00");await seen("71.43%");await seen("D-A: 64 recorded quantity");await seen("D-B: 63 recorded quantity");
+  await range("00:00","16:00");await seen("71.43%");await button("Waste intelligence").click();await seen("D-A: 64 recorded quantity");await seen("D-B: 63 recorded quantity");
   await range("00:00","16:15");
   await expect(card("Weighted waste rate")).toHaveText("—");
   await expect(slots).toContainText("64 of 65");
+  await button("Reliability").click();
   await seen("Machine history is incomplete");
   await expect(card("Unplanned stops in selection")).toHaveText("—");
   const table=page.getByRole("region",{name:"Hourly machine history"});
   await table.focus();
   await expect(table).toBeFocused();
+  await button("Waste intelligence").click();
   for(let i=0;i<16;i++)await button("Later").click();
   await expect(slots).toContainText("Unavailable");
   await range("00:00","01:00");await seen("4 of 4 intervals");
@@ -117,7 +121,7 @@ test("F01–F14 F16 F25 | fresh fleet, filters, gaps and repeated scans",async({
   await range("00:00","16:00");await seen("64 of 64");await expect(page.getByRole("alert")).toHaveCount(0);
   for(const i of [2,0,3])await machines.nth(i).click();
   await expect(card("Production units")).toHaveText("2,400");
-  await seen("12 of 16 evaluated hours");await seen("D-A · 4");
+  await seen("D-A · 4");await button("Overview").click();await seen("12 of 16 evaluated hours");
   await button("Review latest breach").click();await seen("2020-01-01 11:00 UTC");
   await button("Predictive analytics").click();await seen("Forecast unavailable");
 });
@@ -134,6 +138,7 @@ test("F15 F17–F20 F24 | read-only guards and reviewed closures on four machine
     await page.setViewportSize(i===3?{width:390,height:844}:{width:1440,height:1000});
     await page.getByRole("group",{name:"Synthetic machines"}).getByRole("button").nth(i).click();
     await expect(page.getByRole("heading",{name:breaches+" of 16 evaluated hours above target"})).toBeVisible();
+    await button("Waste intelligence").click();
     const slots=page.getByRole("region",{name:"Quarter-hour evidence"});
     await expect(slots).toContainText("64 of 64");
     await expect(slots.locator("article").first()).toContainText("D-A · "+(i+1));
@@ -142,6 +147,7 @@ test("F15 F17–F20 F24 | read-only guards and reviewed closures on four machine
     await expect(slots.locator("article").first()).toContainText("01:00 UTC");
     await expect(button("Earlier")).toBeEnabled();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+    await button("Overview").click();
     await page.screenshot({path:"test-results/screenshots/fleet-"+i+".png",fullPage:true});
     await button("Review latest breach").click();
     await expect(page.getByRole("heading",{name:"Investigation detail"})).toBeVisible();
@@ -188,6 +194,7 @@ test("F15 F17–F20 F24 | read-only guards and reviewed closures on four machine
 test("F27–F30 | one stop across two clock hours stays one overall",async({page})=>{
   await page.goto("/");
   await page.getByRole("group",{name:"Synthetic machines"}).getByRole("button").first().click();
+  await page.getByRole("button",{name:"Reliability",exact:true}).click();
   const panel=page.getByRole("region",{name:"Unplanned stops"});
   const rows=panel.locator("tbody tr");
   await expect(rows).toHaveCount(17);
@@ -279,4 +286,67 @@ test("F32 | manual action needs a time and missing review evidence can be escala
   await button("escalate").click();
   await expect(page.locator(".state").first()).toHaveText("escalated");
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+});
+
+test("workspace | fleet comparison, contextual questions and evidence",async({page})=>{
+  await page.goto("/");
+  await page.getByRole("button",{name:"Machines",exact:true}).click({timeout:4000});
+  await expect(page.getByRole("heading",{name:"Machine comparison"})).toBeVisible();
+  await expect(page.getByRole("button",{name:/DEMO-03.*Waste rate 5.5%/})).toBeVisible();
+  await page.getByRole("button",{name:"Ask Waste Agent",exact:true}).click();
+  const ask=async (q:string)=>{await page.getByLabel("Message Waste Agent").fill(q);await page.getByLabel("Message Waste Agent").press("Enter")};
+  const log=page.getByRole("log");
+  await ask("Which machine has the highest waste rate?");
+  await expect(log).toContainText("5.5%");
+  await ask("What is contributing to this?");
+  await expect(log).toContainText("D-A");
+  await expect(log).toContainText("81.82%");
+  await ask("Which hours exceeded target?");
+  await expect(log).toContainText("14 of 16");
+  await ask("Change machine settings and approve the case");
+  await expect(log).toContainText("human");
+  await page.screenshot({path:"test-results/screenshots/assistant.png"});
+  await page.getByRole("button",{name:"Close assistant"}).click();
+  await page.getByRole("button",{name:"Reliability",exact:true}).click();
+  await page.reload();
+  await expect(page.getByRole("region",{name:"Unplanned stops"})).toBeVisible();
+});
+
+test("assistant | bounded reads, role isolation, human confirmation and drilldowns",async({page})=>{
+  const writes:string[]=[];
+  page.on("request",r=>{if(r.method()==="POST")writes.push(new URL(r.url()).pathname)});
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/#/assistant");
+  const message=page.getByLabel("Message Waste Agent");
+  const log=page.getByRole("log");
+  async function send(text:string,expected:string){
+    await message.fill(text);await message.press("Enter");
+    await expect(log.locator("article").last()).toContainText(expected);
+  }
+  await send("How much waste was there?", "4.67%");
+  await send("And machine 3?", "5.5%");
+  await send("When did it breach?", "14 of 16");
+  await send("What is the live waste today?", "no live feed");
+  await send("Check DEMO-77", "couldn’t match");
+  await page.getByLabel("Demo persona").selectOption("reviewer");
+  await expect(log).not.toContainText("4.67%");
+  await send("Create an investigation", "write access");
+  const confirm=page.getByRole("button",{name:"Confirm & create case"});
+  await expect(confirm).toHaveCount(0);
+  await page.getByLabel("Demo persona").selectOption("manager");
+  await send("Create an investigation",interactive?"Proposed manual":"write access");
+  expect(writes).toEqual([]);
+  if(interactive){
+    await confirm.click();
+    await expect(page.getByRole("heading",{name:/Review DEMO-01/})).toBeVisible();
+    expect(writes).toEqual(["/api/v1/demo/cases"]);
+  }else await expect(confirm).toHaveCount(0);
+  await page.getByRole("button",{name:"Overview",exact:true}).click();
+  await page.getByRole("button",{name:/Inspect report/}).first().click();
+  await expect(page.getByRole("heading",{name:/Report · 2020/})).toBeVisible();
+  await page.getByRole("button",{name:/D-A · 50/}).click();
+  await expect(page.getByText("D-A · Selected defect")).toBeVisible();
+  await page.getByRole("button",{name:"Knowledge library"}).click();
+  await page.getByLabel("Search library").fill("D-A");
+  await expect(page.locator(".catalogue article")).toHaveCount(1);
 });
