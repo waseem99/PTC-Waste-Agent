@@ -264,3 +264,49 @@ def test_distinct_concurrent_revisions_cannot_both_win(db, data):
     assert sorted(x.status for x in results) == ["accepted","rejected"]
     assert any("stale_predecessor" in codes(x) for x in results)
     assert len(current(db, "quality")) == 2
+
+
+@pytest.mark.parametrize("broken", [b"not a workbook", b"PK"])
+def test_delayed_corrected_waste_after_corrupt_batch_and_restart(db, data, broken):
+    rows = data["waste"]
+    def send(rev, prev, payload):
+        return submit(db, "waste", [], revision=rev, prev=prev, raw=payload, fmt="xlsx")
+    encode = waste_workbook
+    rows[0]["waste"] = 44
+    second = encode(rows)
+    rows[0]["waste"] = 48
+    third = encode(rows)
+    assert send("2", "1", second).status == "accepted"
+    assert send("corrupt", "2", broken).status == "rejected"
+    assert sum(r["waste"] for r in current(db, "waste")) == 74
+    assert send("3", "2", third).status == "accepted"
+    db[0].dispose()
+    assert send("2", "1", second).status == "duplicate"
+    assert "stale_predecessor" in codes(send("late", "1", second))
+    assert send("3", "2", third).status == "duplicate"
+    assert sum(r["waste"] for r in current(db, "waste")) == 78
+    assert len(current(db, "quality")) == 2
+    assert len(current(db, "states")) == 4
+    with TestClient(create_app(db[1], "no-ui")) as client:
+        params = dict(equipment_id="DEMO-01", start=rows[0]["start"], end=rows[1]["end"])
+        result = client.get("/api/v1/kpis", params=params).raise_for_status().json()
+        assert result["complete"] and result["waste"] == 78 and result["production"] == 1500
+        assert result["waste_percent"] is None and "latest_source_rejected" in result["warnings"]
+        accepted = send("4", "3", third)
+        assert accepted.status == "accepted"
+        result = client.get("/api/v1/kpis", params=params).raise_for_status().json()
+        assert float(result["waste_percent"]) == 5.2 and result["source_ids"] == [accepted.source_id]
+
+
+def test_quality_late_revision_replay_isolated_from_waste(db, data):
+    rows = data["quality"]
+    rows[0]["quantity"] = 30
+    second = json_bytes(rows)
+    assert submit(db, "quality", [], raw=second).status == "accepted"
+    assert submit(db, "quality", [], revision="bad", prev="2", raw=b"[{").status == "rejected"
+    rows[0]["quantity"] = 40
+    assert submit(db, "quality", rows, revision="3", prev="2").status == "accepted"
+    db[0].dispose()
+    assert submit(db, "quality", [], raw=second).status == "duplicate"
+    assert sum(r["quantity"] for r in current(db, "quality")) == 48
+    assert sum(r["waste"] for r in current(db, "waste")) == 70

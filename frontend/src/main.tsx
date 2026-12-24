@@ -1,3 +1,4 @@
+import Factory from "./Factory";
 import { Drilldown, Review } from "./Review";
 import type { Comparison } from "./analysis";
 import StopWindows, { type StopReport } from "./StopWindows";
@@ -160,6 +161,7 @@ const date = (s: string | null | undefined) =>
 const words = (s: string) => s.replaceAll("_", " ");
 const inputDate = (s: string | null) => (s ? new Date(s).toISOString().slice(0, 16) : "");
 function App() {
+  const [factoryCodes, selectionChanged] = useState("");
   const [comparison, compare] = useState<Comparison>();
   const [workspace, setWorkspace] = useState<Workspace | null>(null),
     [equipment, setEquipment] = useState<Equipment[]>([]),
@@ -220,7 +222,10 @@ function App() {
   }, [range, refresh, selected]);
   useEffect(() => {
     if (nativeSelected) changeTab("native");
-    else if (workspace) changeTab((t) => (t === "native" || (!chat && t === "assistant") ? "overview" : t));
+    else if (workspace)
+      changeTab((t) =>
+        t === "native" || (!chat && (t === "assistant" || t === "factory")) ? "overview" : t,
+      );
   }, [nativeSelected, workspace, chat, tab]);
   useEffect(() => {
     let active = true;
@@ -565,7 +570,12 @@ function App() {
   const current = equipment.find((e) => e.id === selected);
   const metrics = tab === "overview" || tab === "waste" || tab === "reliability";
   const showFilters =
-    metrics || tab === "native" || tab === "machines" || tab === "analytics" || tab === "assistant";
+    metrics ||
+    tab === "factory" ||
+    tab === "native" ||
+    tab === "machines" ||
+    tab === "analytics" ||
+    tab === "assistant";
   return (
     <div className="shell">
       <Sidebar
@@ -628,7 +638,7 @@ function App() {
           <div className="pagehead">
             <div>
               <p className="eyebrow">
-                {current?.code} · {current?.name}
+                {tab === "factory" ? "Production · Factory" : current?.code + " · " + current?.name}
               </p>
               <h1>{screens[tab][1]}</h1>
             </div>
@@ -650,6 +660,7 @@ function App() {
             </p>
           )}
           {tab !== "assistant" &&
+            tab !== "factory" &&
             workspace?.mode === "synthetic" &&
             !verified() &&
             equipment.length === 4 && (
@@ -669,21 +680,23 @@ function App() {
               </div>
             )}
           <div className="filter">
-            <label>
-              Equipment
-              <select
-                disabled={busy}
-                aria-label="Equipment"
-                value={selected}
-                onChange={(e) => choose(e.target.value)}
-              >
-                {equipment.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.code} — {e.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {tab !== "factory" && (
+              <label>
+                Equipment
+                <select
+                  disabled={busy}
+                  aria-label="Equipment"
+                  value={selected}
+                  onChange={(e) => choose(e.target.value)}
+                >
+                  {equipment.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.code} — {e.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {showFilters && (
               <>
                 <label>
@@ -731,6 +744,20 @@ function App() {
                 onCase={open}
               />
             </Suspense>
+          )}
+          {tab === "factory" && chat && range && (
+            <Factory
+              onSelection={selectionChanged}
+              key={JSON.stringify([comparison, range, role, refresh])}
+              items={equipment}
+              range={range}
+              refresh={refresh}
+              initial={comparison}
+              inspect={(id) => {
+                choose(id, true);
+                setTab("overview");
+              }}
+            />
           )}
           {!nativeSelected && tab === "machines" && (
             <Machines
@@ -1411,13 +1438,14 @@ function App() {
             items={equipment}
             current={current}
             range={range}
+            factoryCodes={tab === "factory" ? factoryCodes : undefined}
             drawer={drawer}
             full={tab === "assistant"}
             close={() => setDrawer(false)}
             navigate={setTab}
             jump={(id, page, selection) => {
               compare(selection);
-              choose(id, true);
+              if (page !== "factory") choose(id, true);
               setTab(page);
             }}
             review={(id) => {

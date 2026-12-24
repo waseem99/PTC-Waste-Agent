@@ -10,6 +10,7 @@ def summarize(spans, start, end):
     cursor = start
     elapsed = dict.fromkeys(("RUN", "PLANNED", "UNPLANNED"), timedelta())
     stops = 0
+    episode = longest = timedelta()
     previous = None
     left_unplanned = False
     valid = start < end
@@ -21,6 +22,8 @@ def summarize(spans, start, end):
             valid = False
             break
         elapsed[kind] += right - left
+        episode = episode + (right - left) if kind == "UNPLANNED" else timedelta()
+        longest = max(episode, longest)
         if kind == "UNPLANNED" and previous != kind:
             stops += 1
             left_unplanned |= left == start
@@ -31,6 +34,7 @@ def summarize(spans, start, end):
     if covered and stops and running:
         mtbf = (Decimal(str(running)) / (3600 * stops)).quantize(Decimal("0.000001"))
     return dict(coverage_complete=covered, stops=stops if covered else None,
+                longest_stop_seconds=longest.total_seconds() if covered and stops else None,
                 running_seconds=running if covered else None,
                 planned_stop_seconds=elapsed["PLANNED"].total_seconds() if covered else None,
                 unplanned_stop_seconds=elapsed["UNPLANNED"].total_seconds() if covered else None,

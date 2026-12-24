@@ -99,3 +99,14 @@ def test_all_fleet_sources_against_independent_controls():
     assert result["matched"]
     assert [m["waste"]["partial_rate"] for m in result["machines"]]==["4.666667","3.000000","5.500000","2.500000"]
     assert Counter(m["quality"]["received_intervals"] for m in result["machines"])=={64:4}
+
+
+def test_longest_episode_is_contiguous_clipped_and_requires_complete_coverage():
+    spans = [(at(0), at(20), "UNPLANNED"), (at(20), at(40), "UNPLANNED"),
+             (at(40), at(50), "RUN"), (at(50), at(70), "UNPLANNED")]
+    result = stop_windows(spans, at(10), at(70))
+    assert result["overall"]["stops"] == 2
+    assert result["overall"]["longest_stop_seconds"] == 30 * 60
+    assert [h["longest_stop_seconds"] for h in result["hours"]] == [1800, 600]
+    assert stop_windows(spans, at(0), at(80))["overall"]["longest_stop_seconds"] is None
+    assert stop_windows(spans, at(40), at(50))["overall"]["longest_stop_seconds"] is None

@@ -8,6 +8,7 @@ export const metrics = {
   production: ["Production", ""],
   reports: ["Reports", ""],
   stops: ["Unplanned stops", ""],
+  longest: ["Longest single stop", " min"],
   downtime: ["Unplanned downtime", " min"],
   uptime: ["Uptime", " min"],
   mtbf: ["MTBF", " h"],
@@ -37,7 +38,15 @@ export function number(value: unknown) {
 export function minutes(n: number | null | undefined) {
   return n == null ? null : n / 60;
 }
-export const machineMetrics: Metric[] = ["stops", "uptime", "downtime", "mtbf", "planned", "operating"];
+export const machineMetrics: Metric[] = [
+  "longest",
+  "stops",
+  "uptime",
+  "downtime",
+  "mtbf",
+  "planned",
+  "operating",
+];
 export const qualityMetrics: Metric[] = ["observations", "observed", "scheduled", "compliance"];
 export const caseMetrics: Metric[] = ["cases", "open", "reviews"];
 export function hours(page?: Page<Evaluation> | null) {
@@ -61,6 +70,8 @@ export function valueOf(metric: Metric, { k, v, evals }: Evidence, tag?: string)
   }
   if (o?.coverage_complete) {
     switch (metric) {
+      case "longest":
+        return minutes(o.longest_stop_seconds);
       case "stops":
         return o.stops;
       case "uptime":
@@ -86,7 +97,7 @@ export function valueOf(metric: Metric, { k, v, evals }: Evidence, tag?: string)
       case "observations":
         return tag ? (q.defect_quantities?.[tag] ?? null) : q.observations;
     }
-  if (!k?.complete || k.valid_counts === false) return null;
+  if (!k?.complete || k.valid_counts === false || k.warnings?.includes("latest_source_rejected")) return null;
   switch (metric) {
     case "production":
       return k.production;

@@ -398,3 +398,52 @@ test("evidence | practice and role-specific priority screens do not write",async
   await expect(page.locator(".practice")).toContainText("Correct.");
   expect(writes).toEqual([]);
 });
+
+test("factory | weighted totals, scoped contribution and drill-down on mobile",async({page})=>{
+ const writes:string[]=[];
+ page.on("request",r=>{if(r.method()==="POST")writes.push(r.url())});
+ await page.setViewportSize({width:1440,height:1000});
+ await page.goto("/");
+ await page.getByRole("button",{name:"Factory",exact:true}).click();
+ const cards=page.locator(".factory .cards strong");
+ await expect(cards).toHaveText(["7,700","294","3.82%","145 min"]);
+ await expect(page.locator(".split-row").first()).toContainText("37.41%");
+ await expect(page.locator(".first-look")).toContainText("110 waste units");
+ await page.screenshot({path:"test-results/screenshots/factory.png",fullPage:true});
+ await page.setViewportSize({width:390,height:844});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ await page.screenshot({path:"test-results/screenshots/factory-mobile.png",fullPage:true});
+ await page.getByLabel("Threshold %").fill("5");
+ await expect(cards).toHaveText(["2,000","110","5.5%","45 min"]);
+ await page.getByLabel("Threshold %").fill("12");
+ await expect(page.getByText("No machines match")).toBeVisible();
+ await page.getByRole("button",{name:"Reset selection"}).click();
+ await page.locator(".fleet-picks button").nth(2).click();
+ await expect(cards).toHaveText(["5,700","184","3.23%","100 min"]);
+ await page.getByRole("button",{name:"Ask Waste Agent",exact:true}).click();
+ await page.getByRole("button",{name:"Summarize displayed machines"}).click();
+ await expect(page.getByRole("log").locator("article").last()).toContainText(/3.23%.*100 min/s);
+ await page.getByRole("button",{name:"Close assistant"}).click();
+ await page.locator(".first-look button").click();
+ await expect(page.getByRole("heading",{name:"Waste overview"})).toBeVisible();
+ await expect(page.getByLabel("Equipment",{exact:true})).toHaveValue("DEMO-01");
+ expect(writes).toEqual([]);
+});
+
+test("factory | management questions and multi-turn filters preserve scope",async({page})=>{
+ await page.goto("/#/assistant");
+ const input=page.getByLabel("Message Waste Agent");
+ const last=page.getByRole("log").locator("article").last();
+ async function ask(q:string,pattern:RegExp){
+   await input.fill(q);await input.press("Enter");await expect(last).toContainText(pattern);
+ }
+ await ask("What is the combined waste rate for all four machines?",/3.82%.*294 waste.*7,700 produced/);
+ await ask("Compare DEMO-01 and DEMO-03 on waste and downtime",/5.5%.*45 min.*4.67%.*10 min/s);
+ await ask("What is the difference between them?",/0.83 percentage points.*35 min/s);
+ await ask("Which machine has the highest waste rate excluding DEMO-03?",/4.67%/);
+ await expect(last).not.toContainText("5.5%");
+ await ask("Which machines across the fleet exceeded 5% waste?",/1 of 4.*5.5%/s);
+ await last.getByRole("button",{name:"View factory"}).click();
+ await expect(page.locator(".factory .cards strong")).toHaveText(["2,000","110","5.5%","45 min"]);
+ expect(await page.getByLabel("Threshold %").inputValue()).toBe("5");
+});

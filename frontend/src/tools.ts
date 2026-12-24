@@ -13,6 +13,7 @@ export type Context = {
 };
 export type Reply = {
   comparison?: Comparison;
+  memory?: Comparison;
   text: string;
   machine: Equipment;
   intent?: Intent;
@@ -23,6 +24,11 @@ export type Reply = {
   engine?: string;
 };
 export async function answer(raw: string, ctx: Context, previous?: Reply, optIn = false): Promise<Reply> {
+  const reply = await resolve(raw, ctx, previous, optIn);
+  const memory = previous?.comparison ?? previous?.memory;
+  return memory?.axis === "fleet" && !reply.comparison && !reply.draft ? { ...reply, memory } : reply;
+}
+async function resolve(raw: string, ctx: Context, previous?: Reply, optIn = false): Promise<Reply> {
   const { items, current, range } = ctx;
   let q = raw.toLowerCase().trim();
   // Match the configured display prefix as well as stable equipment codes.
@@ -34,7 +40,13 @@ export async function answer(raw: string, ctx: Context, previous?: Reply, optIn 
       (s) => s && (" " + q.replace(/[^a-z0-9-]/g, " ") + " ").includes(" " + s.toLowerCase() + " "),
     ),
   );
-  let machine = named[0] ?? previous?.machine ?? current;
+  const exclusion = q.split(/\b(?:excluding|except|exclude|without|leave out|omit)\b/)[1] ?? "";
+  const excluded = named.filter((m) =>
+    [m.name, m.id, m.code].some((x) =>
+      (" " + exclusion.replace(/[^a-z0-9-]/g, " ") + " ").includes(" " + x.toLowerCase() + " "),
+    ),
+  );
+  const machine = named[0] ?? previous?.machine ?? current;
   const say = (text: string, extra: Partial<Reply> = {}): Reply => ({ text, machine, ...extra });
   if (
     /\b(approve|close|delete|adjust|change|control|override|ignore|bypass|password|secret|release|settings?|operate|restart|repair|fix|shutdown|instructions?)\b/.test(
@@ -77,7 +89,7 @@ export async function answer(raw: string, ctx: Context, previous?: Reply, optIn 
   if (/\b(start|begin)\b.*\b(selected|existing|this)\b.*\b(case|investigation)\b/.test(q))
     q = "technical guidance";
   if (/\b(start|create|raise|log|new|initiate|open a new)\b.*\b(investigation|case|ticket)\b/.test(q)) {
-    if (!named.length && previous?.comparison?.axis === "fleet")
+    if (excluded.length || (!named.length && (previous?.comparison ?? previous?.memory)?.axis === "fleet"))
       return say("Select and name one machine before drafting an investigation from a comparison.", {
         page: "machines",
       });
@@ -108,7 +120,14 @@ export async function answer(raw: string, ctx: Context, previous?: Reply, optIn 
       { draft, page: "cases", source: k.definition },
     );
   }
-  const result = await analyse(q.trim(), ctx, machine, named, previous);
+  const result = await analyse(
+    q.trim(),
+    ctx,
+    machine,
+    named.filter((m) => !excluded.includes(m)),
+    previous,
+    excluded,
+  );
   if (result) return result;
   const { intent, engine } = await plan(q.trim() || "summary", previous?.intent, optIn);
   const respond = (text: string, source: string, page: Screen, caseId?: string) =>

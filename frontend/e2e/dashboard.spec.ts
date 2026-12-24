@@ -258,3 +258,19 @@ test("exports | scoped workbook and PDF use the displayed evidence",async({page}
   const comparison=unzipSync(await save("Excel"));
   expect(strFromU8(comparison["xl/worksheets/sheet1.xml"])).toContain("<v>2400</v>");
 });
+
+test("factory | mixed coverage and filtered workbook",async({page})=>{
+  await page.setViewportSize({width:1440,height:960});
+  await page.goto("/");
+  await page.getByRole("button",{name:"Factory",exact:true}).click();
+  const cards=page.locator(".factory .cards strong");
+  await expect(cards.nth(2)).toHaveText("Unavailable");
+  await page.locator(".fleet-picks button").nth(0).click();
+  await page.locator(".fleet-picks button").nth(1).click();
+  await expect(cards).toHaveText(["4,400","170","3.86%","105 min"]);
+  const [file]=await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:"Excel",exact:true}).click()]);
+  const files=unzipSync(readFileSync(await file.path()));
+  expect(strFromU8(files["xl/worksheets/sheet1.xml"])).toContain("<v>4400</v>");
+  expect(strFromU8(files["xl/worksheets/sheet2.xml"])).not.toContain("DEMO-01");
+  await page.screenshot({path:"test-results/screenshots/factory-filtered.png",fullPage:true});
+});

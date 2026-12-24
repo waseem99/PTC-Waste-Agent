@@ -1,7 +1,7 @@
 type Metric = number | string | null;
 type Summary = {
   coverage_complete:boolean; stops:number|null; running_seconds:number|null;
-  unplanned_stop_seconds:number|null; mtbf_hours:Metric;
+  longest_stop_seconds?:number|null; unplanned_stop_seconds:number|null; mtbf_hours:Metric;
 };
 export type StopReport = {overall:Summary; hours:(Summary & {start:string; end:string})[]};
 const fmt=(v:Metric, divisor=1)=>v==null?"N/A":(Number(v)/divisor).toLocaleString("en-US",{maximumFractionDigits:2});
@@ -19,6 +19,7 @@ export default function StopWindows({report,review=false}:{report:StopReport;rev
     <h2>Unplanned stops{review?" · review only":""}</h2>
     <p>Each hour counts a continuous stop once if it overlaps that hour. The selected period counts it once overall.
       Only the minutes inside each window count toward downtime.</p>
+    {!review&&overall.longest_stop_seconds!=null&&<p>Longest continuous stop in selection · {fmt(overall.longest_stop_seconds,60)} min</p>}
     {review&&<p>Official MTBF is unavailable pending classification of default stops.</p>}
     {!overall.coverage_complete&&<p className="coverage-warning" role="status">Machine history is incomplete. Totals for this selection are unavailable. Only fully covered hours show results.</p>}
     <div className="tablewrap" role="region" aria-label="Hourly machine history" tabIndex={0}><table aria-label="Stop counts by window">

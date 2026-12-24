@@ -6,6 +6,7 @@ import { answer, type Context, type Reply } from "./tools";
 
 type Props = Context & {
   guidance?: React.ReactNode;
+  factoryCodes?: string;
   drawer: boolean;
   full: boolean;
   close: () => void;
@@ -94,7 +95,12 @@ export default function Assistant(props: Props) {
         </div>
       </div>
       <div className="scope">
-        <b>{(last?.machine ?? current).name}</b> · {date(range.start)} – {date(range.end)}
+        <b>
+          {last?.comparison?.axis === "fleet"
+            ? last.comparison.ids.length + " machines"
+            : (last?.machine ?? current).name}
+        </b>{" "}
+        · {date(range.start)} – {date(range.end)}
         <br />
         Synthetic evidence · local analysis · missing values shown as —
       </div>
@@ -160,10 +166,20 @@ export default function Assistant(props: Props) {
             Selected case guidance
           </button>
         )}
+        {props.factoryCodes && (
+          <button
+            className="secondary"
+            disabled={pending}
+            onClick={() => ask("Combined waste rate and downtime for " + props.factoryCodes)}
+          >
+            Summarize displayed machines
+          </button>
+        )}
         {(turns.length
           ? ["Top defects", "Highest waste hour", "Hours above target", "Unplanned stops", "Open cases"]
           : [
               "What needs attention?",
+              "Factory summary",
               "Compare machines",
               "Top defect tags",
               "Which hours exceeded target?",
