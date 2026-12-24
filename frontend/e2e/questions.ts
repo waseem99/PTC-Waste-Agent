@@ -1,3 +1,4 @@
+import { analystChecks } from "./analyst";
 import { decisionChecks } from "./decisions";
 import { test, expect } from "@playwright/test";
 import { answer, type Context } from "../src/tools";
@@ -16,6 +17,7 @@ const ctx: Context = { items, current: items[0], range: { start: at(0), end: at(
 const original = globalThis.fetch;
 test.describe("evidence answers", () => {
   decisionChecks(ctx);
+  analystChecks(ctx);
   test.beforeAll(async () => {
     globalThis.fetch = async (input, init) => {
       if (init?.method === "POST") throw Error("unexpected write");
@@ -37,7 +39,14 @@ test.describe("evidence answers", () => {
       }));
       if (u.pathname.endsWith("/analytics"))
         return ok({
-          points: hours.map((h, index) => ({ ...h, revision: "revision-" + index, ingested_at: at(3) })),
+          points: hours.map((h, index) => ({
+            ...h,
+            valid: true,
+            numerator: h.waste,
+            tags: { "D-A": h.waste },
+            revision: "revision-" + index,
+            ingested_at: at(3),
+          })),
         });
       if (u.pathname.endsWith("/kpis"))
         return ok({
@@ -65,7 +74,12 @@ test.describe("evidence answers", () => {
                 unplanned_stop_seconds: 600 * (i + 1),
                 running_seconds: 7200 - 600 * (i + 1),
               },
-              hours: [],
+              hours: hours.map((h, j) => ({
+                start: h.starts_at,
+                end: h.ends_at,
+                coverage_complete: true,
+                unplanned_stop_seconds: j * 600 * (i + 1),
+              })),
             },
             mtbf_hours: [1.83, 0.83, 0.75, 1.33][i],
             planned_stop_hours: 0,
@@ -91,7 +105,40 @@ test.describe("evidence answers", () => {
           })),
           total: 2,
         });
-      if (u.pathname.endsWith("/cases")) return ok({ items: [], total: 4 - i });
+      if (u.pathname.endsWith("/analytics/action-outcomes")) {
+        const outcome = {
+          case_id: "case-1",
+          action_id: "example-1",
+          post_end: at(2),
+          metric: "waste_percent",
+          comparable: true,
+          baseline_source_current: true,
+          post_source_current: true,
+          baseline_value: 5,
+          value: 4,
+          change_pp: -1,
+          passed: true,
+        };
+        return ok({
+          outcomes: [
+            outcome,
+            { ...outcome, action_id: "example-2", value: 6, change_pp: 1, passed: false },
+            { ...outcome, baseline_source_current: false },
+            { ...outcome, post_source_current: false },
+          ],
+          recurrences: [{ case_id: "case-2", recurrence_of: "case-1" }],
+        });
+      }
+      if (u.pathname.endsWith("/cases"))
+        return ok({
+          items: Array.from({ length: 4 - i }, (_, k) => ({
+            id: "case-" + k,
+            status: k === 0 ? "closed" : "open",
+            created_at: at(k),
+          })),
+          offset: 0,
+          total: 4 - i,
+        });
       throw Error(u.pathname);
     };
     await initialize();

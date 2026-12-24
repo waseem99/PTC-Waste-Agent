@@ -1,5 +1,16 @@
 import { useEffect, useState } from "react";
-import { Activity, Calculator, ClipboardList, TrendingUp } from "lucide-react";
+import {
+  readHistory,
+  recurrenceCount,
+  priorityScore,
+  rankingNote,
+  watches,
+  investigate,
+  historyNote,
+  track,
+  type Weights,
+} from "./analyst";
+import { ScanSearch, Activity, Calculator, ClipboardList, TrendingUp } from "lucide-react";
 import {
   type Decision,
   type Objective,
@@ -21,37 +32,63 @@ const panels = {
   "What-if simulator": Calculator,
   Trends: TrendingUp,
   "Data health": Activity,
+  "Investigation signals": ScanSearch,
 };
 type Props = {
   rows: Row[];
   range: WindowRange;
   initial?: Decision;
   objective: Objective;
+  weights?: Weights;
+  weigh: (weights?: Weights) => void;
   change: (o: Objective) => void;
 };
 const valid = (s: string) => /^\d+(?:\.\d{1,2})?$/.test(s) && Number(s) <= 100;
-export function DecisionReview({ rows, range, initial, objective, change }: Props) {
+export function DecisionReview({ rows, range, initial, objective, change, weights, weigh }: Props) {
   const [panel, open] = useState<Decision["panel"]>(initial?.panel ?? "Summary");
   const [goal, setGoal] = useState(String(initial?.goal ?? ""));
   const [cut, setCut] = useState(String(initial?.reduction ?? (initial?.goal != null ? "" : 20)));
   const [span, choose] = useState(String(initial?.span ?? ""));
   const [scope, setScope] = useState(initial?.affected?.join(",") ?? "");
-  const affected = scope ? scope.split(",") : undefined;
-  const result =
-    (!goal || valid(goal)) && (!cut || valid(cut)) && (cut || goal)
-      ? simulate(rows, range, affected, cut ? Number(cut) : undefined, goal ? Number(goal) : undefined)
-      : undefined;
+  const [split, setSplit] = useState(!!initial?.cuts);
+  const [strict, limit] = useState(initial?.strict ?? false);
+  const [cuts, adjust] = useState<Record<string, string>>(() =>
+    Object.fromEntries(rows.map((r) => [r.machine.id, String(initial?.cuts?.[r.machine.id] ?? "")])),
+  );
+  const chosen = Object.entries(cuts).filter(([, v]) => v !== "");
+  const affected = split ? chosen.map(([id]) => id) : scope ? scope.split(",") : undefined;
+  const inputError =
+    (!split && ((!cut && !goal) || (cut && !valid(cut)))) ||
+    (goal && !valid(goal)) ||
+    (split && (!chosen.length || chosen.some(([, v]) => !valid(v)))) ||
+    (strict && goal !== "" && Number(goal) === 0);
+  const result = inputError
+    ? undefined
+    : simulate(
+        rows,
+        range,
+        affected,
+        !split && cut ? Number(cut) : undefined,
+        goal ? Number(goal) : undefined,
+        split ? Object.fromEntries(chosen.map(([id, v]) => [id, Number(v)])) : undefined,
+        strict,
+      );
+  const blended = weights ? priorityScore(rows, range, weights) : undefined;
   const [info, store] = useState<Record<string, string>>({});
   useEffect(() => {
     let active = true;
     store({});
-    if (panel === "Data health" || panel === "Trends") {
+    if (panel === "Investigation signals" || panel === "Data health" || panel === "Trends") {
       Promise.all(
         rows.map(async (r) => [
           r.machine.id,
-          panel === "Data health"
-            ? await health(r, range)
-            : ((await streak(r, range)) ?? "Complete hourly evaluations unavailable."),
+          panel === "Investigation signals"
+            ? (await Promise.all([investigate(r, range), track(r.machine)])).join(
+                "\n\nAction reviews · all dates\n",
+              )
+            : panel === "Data health"
+              ? await health(r, range)
+              : ((await streak(r, range)) ?? "Complete hourly evaluations unavailable."),
         ]),
       )
         .then((entries) => {
@@ -65,9 +102,36 @@ export function DecisionReview({ rows, range, initial, objective, change }: Prop
       active = false;
     };
   }, [panel, rows, range]);
+  const [repeated, showRepeated] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    showRepeated([]);
+    Promise.all(
+      rows.map(async (r) => {
+        const history = await readHistory(r.machine);
+        if (!history) return r.machine.name + " · Action history unavailable.";
+        const count = recurrenceCount(history);
+        return count
+          ? r.machine.name +
+              " · " +
+              count +
+              " linked recurrences across all dates. Review the action history."
+          : "";
+      }),
+    )
+      .then((items) => {
+        if (active) showRepeated(items.filter(Boolean));
+      })
+      .catch(() => {
+        if (active) showRepeated(["Action history unavailable."]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [rows]);
   const lines = summary(rows, range, objective);
   const periods = span === "" ? undefined : /^[1-9]\d*$/.test(span) ? Number(span) : NaN;
-  const subset = affected && affected.length > 1;
+  const subset = !split && affected && affected.length > 1;
   return (
     <section className="panel decisions" aria-label="Decision review">
       <div className="decision-tabs" role="group" aria-label="Decision tools">
@@ -87,7 +151,17 @@ export function DecisionReview({ rows, range, initial, objective, change }: Prop
             <h2>Management summary</h2>
             <label>
               Investigation objective
-              <select value={objective} onChange={(e) => change(e.target.value as Objective)}>
+              <select
+                value={weights ? "blend" : objective}
+                onChange={(e) => {
+                  if (e.target.value === "blend") weigh({ units: 1, downtime: 1 });
+                  else {
+                    weigh(undefined);
+                    change(e.target.value as Objective);
+                  }
+                }}
+              >
+                <option value="blend">Weighted priorities</option>
                 {objectives.map((k) => (
                   <option value={k} key={k}>
                     {metrics[k][0]}
@@ -96,6 +170,41 @@ export function DecisionReview({ rows, range, initial, objective, change }: Prop
               </select>
             </label>
           </div>
+          {weights && blended && (
+            <div className="weight-panel">
+              <p>Assign relative weights. Zero excludes a measure. {rankingNote}</p>
+              <div className="decision-inputs">
+                {objectives.map((k) => (
+                  <label key={k}>
+                    {metrics[k][0]} weight
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={weights[k] ?? ""}
+                      placeholder="0"
+                      onChange={(e) => {
+                        const next = { ...weights };
+                        if (!Number(e.target.value)) delete next[k];
+                        else next[k] = Number(e.target.value);
+                        weigh(next);
+                      }}
+                    />
+                  </label>
+                ))}
+              </div>
+              <div aria-live="polite">
+                <strong>{blended.description}</strong>
+                <p>{blended.text}</p>
+                {blended.ranked.map(({ row, score, label }) => (
+                  <div className="score-row" key={row.machine.id}>
+                    <meter min={0} max={100} value={score} aria-label={row.machine.name + " priority"} />
+                    <span>{label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="decision-lines">
             {lines.slice(0, 3).map((line, i) => (
               <div key={i}>
@@ -104,41 +213,92 @@ export function DecisionReview({ rows, range, initial, objective, change }: Prop
               </div>
             ))}
           </div>
+          <div className="watch-items">
+            <strong>Review prompts</strong>
+            {[...watches(rows, range), ...repeated].map((line, i) => (
+              <p key={i}>{line}</p>
+            ))}
+          </div>
+        </>
+      )}
+      {panel === "Investigation signals" && (
+        <>
+          <h2>Waste, tags and stop history</h2>
+          <p>Compare hours with and without unplanned downtime over the displayed period. {historyNote}</p>
+          {rows.map((r) => (
+            <div key={r.machine.id} className="decision-record">
+              <b>{r.machine.name}</b>
+              <div>{info[r.machine.id] ?? "Checking source records…"}</div>
+            </div>
+          ))}
         </>
       )}
       {panel === "What-if simulator" && (
         <>
           <div className="decision-inputs">
             <label>
-              Reduce waste on
-              <select value={scope} onChange={(e) => setScope(e.target.value)}>
-                <option value="">All displayed machines</option>
-                {subset && (
-                  <option value={initial?.affected?.join(",")}>
-                    {rows
-                      .filter((r) => affected?.includes(r.machine.id))
-                      .map((r) => r.machine.name)
-                      .join(", ")}
-                  </option>
-                )}
-                {rows.map((r) => (
-                  <option key={r.machine.id} value={r.machine.id}>
-                    {r.machine.name}
-                  </option>
-                ))}
+              Reduction mode
+              <select value={split ? "split" : "same"} onChange={(e) => setSplit(e.target.value === "split")}>
+                <option value="same">Shared rate</option>
+                <option value="split">By machine</option>
               </select>
             </label>
+            {split ? (
+              rows.map((r) => (
+                <label key={r.machine.id}>
+                  {r.machine.name} reduction (%)
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    max={100}
+                    placeholder="Unchanged"
+                    value={cuts[r.machine.id]}
+                    onChange={(e) => adjust({ ...cuts, [r.machine.id]: e.target.value })}
+                  />
+                </label>
+              ))
+            ) : (
+              <>
+                <label>
+                  Reduce waste on
+                  <select value={scope} onChange={(e) => setScope(e.target.value)}>
+                    <option value="">All displayed machines</option>
+                    {subset && (
+                      <option value={initial?.affected?.join(",")}>
+                        {rows
+                          .filter((r) => affected?.includes(r.machine.id))
+                          .map((r) => r.machine.name)
+                          .join(", ")}
+                      </option>
+                    )}
+                    {rows.map((r) => (
+                      <option key={r.machine.id} value={r.machine.id}>
+                        {r.machine.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Waste reduction (%)
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={0.01}
+                    value={cut}
+                    onChange={(e) => setCut(e.target.value)}
+                    placeholder="Optional"
+                  />
+                </label>
+              </>
+            )}
             <label>
-              Waste reduction (%)
-              <input
-                type="number"
-                min={0}
-                max={100}
-                step={0.01}
-                value={cut}
-                onChange={(e) => setCut(e.target.value)}
-                placeholder="Optional"
-              />
+              Goal condition
+              <select value={strict ? "below" : "at"} onChange={(e) => limit(e.target.value === "below")}>
+                <option value="at">At most</option>
+                <option value="below">Strictly below</option>
+              </select>
             </label>
             <label>
               Target rate (%)
@@ -176,8 +336,8 @@ export function DecisionReview({ rows, range, initial, objective, change }: Prop
               </>
             ) : (
               <p>
-                {(!cut && !goal) || (cut && !valid(cut)) || (goal && !valid(goal))
-                  ? "Enter a reduction or target from 0 to 100 with up to two decimal places."
+                {inputError
+                  ? "Enter a valid percentage (0–100, up to two decimals). Specify at least one reduction in split mode. A rate below zero is impossible."
                   : uncertain}
               </p>
             )}

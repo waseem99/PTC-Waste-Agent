@@ -7,12 +7,15 @@ import { total, value, format, order, priority, type Row } from "./factory";
 export const objectives = ["units", "rate", "downtime", "stops", "mtbf"] as const;
 export type Objective = (typeof objectives)[number];
 export type Decision = {
-  panel: "Summary" | "What-if simulator" | "Trends" | "Data health";
+  panel: "Investigation signals" | "Summary" | "What-if simulator" | "Trends" | "Data health";
   objective?: Objective;
   affected?: string[];
   reduction?: number;
   goal?: number;
   span?: number;
+  cuts?: Record<string, number>;
+  strict?: boolean;
+  weights?: Partial<Record<Objective, number>>;
 };
 const hour = 3600000;
 const percent = (n: number) => Number.isFinite(n) && n >= 0 && n <= 100;
@@ -56,6 +59,8 @@ export function simulate(
   affected: string[] | undefined,
   reduction?: number,
   goal?: number,
+  cuts?: Record<string, number>,
+  strict = false,
 ) {
   if (!bounds(rows, range)) return;
   const subset = affected ? rows.filter((r) => affected.includes(r.machine.id)) : rows;
@@ -63,20 +68,32 @@ export function simulate(
     w = total(rows, "units"),
     p = total(rows, "production");
   if (subject == null || w == null || !p || (affected && subset.length !== affected.length)) return;
+  const valid = (x: number) => percent(x) && Math.round(x * 100) / 100 === x;
   if (
-    (reduction == null && goal == null) ||
-    (reduction != null && !percent(reduction)) ||
-    (goal != null && !percent(goal))
+    (goal != null && !valid(goal)) ||
+    (reduction != null && !valid(reduction)) ||
+    (cuts && reduction != null)
   )
     return;
-  // Up to two decimal places. Floor the allowed count once, in integer arithmetic.
-  const bp = goal == null ? 0 : Math.round(goal * 100);
-  if (goal != null && bp / 100 !== goal) return;
-  const limit = Number((BigInt(p) * BigInt(bp)) / 10000n);
+  if (!cuts && reduction == null && goal == null) return;
+  if (
+    cuts &&
+    (!Object.keys(cuts).length ||
+      Object.keys(cuts).some((id) => !subset.some((r) => r.machine.id === id) || !valid(cuts[id])))
+  )
+    return;
+  // Keep the target ceiling and remaining gap exact even at a strict boundary.
+  const scale = 10000n;
+  const bp = (n: number) => BigInt(Math.round(n * 100));
+  const limit = goal == null ? 0 : Number((BigInt(p) * bp(goal) - (strict ? 1n : 0n)) / scale);
+  if (strict && goal === 0) return;
   const needed = goal == null ? undefined : Math.max(0, w - limit);
-  if (reduction != null && Math.round(reduction * 100) / 100 !== reduction) return;
-  const saved = (subject * (reduction ?? 0)) / 100;
-  const remaining = w - saved;
+  const savedScaled = subset.reduce(
+    (sum, r) => sum + BigInt(value(r, "units")!) * bp(cuts?.[r.machine.id] ?? reduction ?? 0),
+    0n,
+  );
+  const saved = Number(savedScaled) / 10000;
+  const remaining = Number(BigInt(w) * scale - savedScaled) / 10000;
   const lines = [
     "Baseline · " +
       names(rows) +
@@ -87,12 +104,16 @@ export function simulate(
       " produced · " +
       fmt((w * 100) / p, true),
   ];
-  if (reduction != null)
+  if (reduction != null || cuts) {
+    const changes = cuts
+      ? subset
+          .filter((r) => cuts[r.machine.id] != null)
+          .map((r) => r.machine.name + " by " + fmt(cuts[r.machine.id], true))
+          .join(", ")
+      : names(subset) + " by " + fmt(reduction, true);
     lines.push(
       "Reduce waste on " +
-        names(subset) +
-        " by " +
-        fmt(reduction, true) +
+        changes +
         " → " +
         fmt(saved) +
         " fewer unit equivalents. Projected " +
@@ -103,24 +124,63 @@ export function simulate(
         fmt((remaining * 100) / p, true) +
         ".",
     );
+  }
   if (needed != null) {
     lines.push(
-      "Goal ≤ " +
+      "Goal " +
+        (strict ? "< " : "≤ ") +
         fmt(goal, true) +
         " · " +
         fmt(needed) +
         " whole waste units to remove from baseline (maximum " +
         fmt(limit) +
-        ")." +
-        (needed === 0
-          ? " Already met."
-          : needed > subject
-            ? " Unreachable from " + names(subset) + " alone."
-            : "") +
-        (reduction != null
-          ? " Remaining gap · " + fmt(Math.max(0, needed - saved)) + " unit equivalents."
-          : ""),
+        ").",
     );
+    if (!needed) lines.push("Already met.");
+    else if (needed > subject)
+      lines.push(
+        "Unreachable from " +
+          names(subset) +
+          " alone. Even removing all " +
+          fmt(subject) +
+          " leaves " +
+          fmt(needed - subject) +
+          " more units to remove elsewhere.",
+      );
+    else {
+      const minimum = Number((BigInt(needed) * scale + BigInt(subject) - 1n) / BigInt(subject)) / 100;
+      lines.push(
+        "Minimum reduction across " +
+          names(subset) +
+          " · " +
+          fmt(minimum, true) +
+          " of measured waste (rounded up to 0.01%).",
+      );
+      if (subset.length > 1) {
+        let gap = needed;
+        const plan: string[] = [];
+        for (const r of order(subset, "units", false)) {
+          if (!gap) break;
+          const take = Math.min(gap, value(r, "units")!);
+          plan.push(r.machine.name + " −" + fmt(take));
+          gap -= take;
+        }
+        lines.push(
+          "Fewest machines at theoretical capacity · " +
+            plan.join(", ") +
+            " units. Largest recorded quantities first. Confirm feasibility.",
+        );
+      }
+    }
+    if (reduction != null || cuts) {
+      const gap = BigInt(needed) * scale - savedScaled;
+      lines.push(
+        "Remaining gap · " +
+          (gap <= 0n ? "0" : fmt(Number((gap + 99n) / 100n) / 100)) +
+          " unit equivalents. " +
+          (gap <= 0n ? "Goal met." : "Goal unmet."),
+      );
+    }
   }
   lines.push("Illustrative only. Fixed production and unchanged waste elsewhere.");
   return { lines, remaining, rate: (remaining * 100) / p, p, saved, needed };
@@ -248,7 +308,7 @@ export function summary(rows: Row[], range: WindowRange, objective: Objective) {
   ];
 }
 
-export async function streak(r: Row, range: WindowRange) {
+export async function runEvidence(r: Row, range: WindowRange) {
   const page = await request<Page<Evaluation>>(
     "/evaluations?" + query(r.machine.id, range) + "&limit=100",
   ).catch(() => undefined);
@@ -275,14 +335,17 @@ export async function streak(r: Row, range: WindowRange) {
       end = x.ends_at;
     }
   }
-  return (
+  const text =
     "Longest run · " +
     best +
     (best === 1 ? " hour" : " consecutive hours") +
     " above the applicable hourly target" +
     (best ? " · " + date(start) + " – " + date(end) : "") +
-    "."
-  );
+    ".";
+  return { best, text };
+}
+export async function streak(r: Row, range: WindowRange) {
+  return (await runEvidence(r, range))?.text;
 }
 
 type Point = {

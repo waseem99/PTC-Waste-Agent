@@ -9,6 +9,7 @@ export type Row = {
   sources: string[];
   definition?: string;
   k?: KPI;
+  quality?: Quality;
 };
 export type Rule = { op: ">" | ">=" | "<" | "<=" | "="; value: number; metric: Metric };
 export const value = (row: Row, m: Metric) => row.values[m] ?? null;
@@ -122,6 +123,7 @@ export async function readRows(
       ];
       row.definition = k?.definition;
       row.k = k;
+      row.quality = v;
       await Promise.all(
         [...fields].map(async (m) => {
           row.values[m] =

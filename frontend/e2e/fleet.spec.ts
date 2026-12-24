@@ -478,3 +478,23 @@ test("decision review | assistant opens the same scope and assumptions without w
  await expect(page.locator(".factory .cards strong")).toHaveText(["1,500","70","4.67%","10 min"]);
  expect(writes).toEqual([]);
 });
+
+test("analyst | cross-machine decisions on the short fleet",async({page})=>{
+ const writes:string[]=[];
+ page.on("request",r=>{if(r.method()==="POST")writes.push(r.url())});
+ await page.goto("/#/assistant");
+ const input=page.getByLabel("Message Waste Agent");
+ const last=page.getByRole("log").locator("article").last();
+ async function ask(q:string,re:RegExp){
+   await input.fill(q);await input.press("Enter");await expect(last).toContainText(re);
+ }
+ await ask("Which machine has the longest streak above target?",/Machine 3 · Longest run · 14 consecutive hours/);
+ await ask("If DEMO-03 cuts waste by 20%, what is the factory waste rate?",/272 \/ 7,700 · 3.53%/);
+ await ask("What about the remaining gap to a 3% factory target?",/Remaining gap · 41/);
+ await ask("Can we get below 3% factory waste by improving DEMO-04 alone?",/Unreachable.*4 more units/);
+ await ask("What is the minimum percentage reduction in DEMO-03 waste needed for a 3% plant waste rate?",/57.28%/);
+ await ask("Which machine has the most overdue investigations?",/No approved due dates/);
+ await ask("Prioritize waste, downtime and reliability",/Tied for first/);
+ await ask("What is the root cause for DEMO-03?",/With minus without · \+0.11 pp/);
+ expect(writes).toEqual([]);
+});
