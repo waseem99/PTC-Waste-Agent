@@ -57,3 +57,6 @@ build after review.
 
 WA-036 — [F32 and F33](uat/fleet-checks.md) cover manual evidence escalation
 and browser-specific command availability. Confirm deployed behavior separately.
+
+## Operator workspace
+See [workspace review](workspace.md) and [decision 0020](adr/0020-scoped-assistant.md) for local conversational evidence, navigation and the separate WA-025 tenant validation gate.
