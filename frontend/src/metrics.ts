@@ -135,7 +135,8 @@ export async function measure(
       const r = await request<{ forecast: { projection: { no_action: number }[] } }>(
         "/analytics?" + params + "&horizon=7&reduction=0",
       );
-      return { machine, value: number(r.forecast.projection.at(-1)?.no_action) };
+      const value = number(r.forecast.projection.at(-1)?.no_action);
+      return { machine, value, detail: value == null ? "No projection for this window" : undefined };
     }
     if (metric === "recurrences" || metric === "outcomes") {
       const r = await request<{ recurrences: unknown[]; outcomes: unknown[] }>(
@@ -151,9 +152,12 @@ export async function measure(
       if (!comparableHours(evals, range)) return { machine, value: null };
       data = { evals };
     } else data = { k: await request<KPI>("/kpis?" + params) };
+    const value = valueOf(metric, data, tag);
+    if (value == null && data.v && ["compliance", "observed", "scheduled"].includes(metric))
+      return { machine, value, detail: "Inspection schedule or sample coverage unverified" };
     return {
       machine,
-      value: valueOf(metric, data, tag),
+      value,
       detail: metric === "share" && !tag ? data.k?.pareto?.[0]?.defect_id : undefined,
     };
   } catch {

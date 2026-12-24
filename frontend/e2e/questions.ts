@@ -246,6 +246,30 @@ test.describe("evidence answers", () => {
     const a = await answer("Rank stops", ctx);
     expect((await answer("Why did that happen?", ctx, a)).text).toContain("tied");
   });
+  test("never draft from an implicit fleet winner", async () => {
+    const r = await answer("Which machine has the most stops?", ctx);
+    const draft = await answer("Create a case", { ...ctx, canDraft: true }, r);
+    expect(draft.draft).toBeUndefined();
+    expect(draft.text).toContain("name one machine");
+  });
+  test("flag known sampling gaps even when compliance is suppressed", async () => {
+    const saved = globalThis.fetch;
+    try {
+      globalThis.fetch = async (input) => {
+        const response = await saved(input);
+        if (!String(input).includes("/quality?")) return response;
+        const data = await response.json();
+        data.quality.compliance_percent = null;
+        return Response.json(data);
+      };
+      const gap = await answer("What needs attention on Mill2?", ctx);
+      expect(gap.text).toContain("7 of 8 scheduled slots");
+      const complete = await answer("What needs attention on Mill1?", ctx);
+      expect(complete.text).not.toContain("Sampling gap");
+    } finally {
+      globalThis.fetch = saved;
+    }
+  });
   test("unavailable and incomplete machines cannot win a ranking", async () => {
     const saved = globalThis.fetch;
     try {

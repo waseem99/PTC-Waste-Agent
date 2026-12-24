@@ -95,10 +95,20 @@ export function signals(k: KPI, v: Quality | null, e: Page<Evaluation> | null) {
       reason: "A continuous event appears in each affected hour but counts once overall.",
       screen: "reliability",
     });
-  if (v?.quality.compliance_percent != null && Number(v.quality.compliance_percent) < 100)
+  const sample = v?.quality;
+  // A missing sample can suppress compliance even when both counts are known.
+  if (
+    sample?.scheduled_slots != null &&
+    sample.observed_slots != null &&
+    sample.observed_slots < sample.scheduled_slots
+  )
     out.push({
       title: "Sampling gap",
-      reason: "Observed slots fall short of the scheduled count.",
+      reason:
+        sample.observed_slots +
+        " of " +
+        sample.scheduled_slots +
+        " scheduled slots have observations. Check coverage before judging compliance.",
       screen: "waste",
     });
   return out;

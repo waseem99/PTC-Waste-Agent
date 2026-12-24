@@ -323,7 +323,11 @@ export async function analyse(
       const reading = await measure(machine, range, metric, tag ?? prior?.tag);
       return {
         machine,
-        text: tableLabel(metric, tag ?? prior?.tag) + " · " + display(reading.value, metric),
+        text:
+          tableLabel(metric, tag ?? prior?.tag) +
+          " · " +
+          display(reading.value, metric) +
+          (reading.detail ? " · " + reading.detail : ""),
         comparison: { axis: "single", ids: [machine.id], metric, low: false, tag: tag ?? prior?.tag },
         source: scopeLabel(metric),
         engine: "Machine evidence",

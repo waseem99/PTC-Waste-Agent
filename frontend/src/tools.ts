@@ -77,6 +77,10 @@ export async function answer(raw: string, ctx: Context, previous?: Reply, optIn 
   if (/\b(start|begin)\b.*\b(selected|existing|this)\b.*\b(case|investigation)\b/.test(q))
     q = "technical guidance";
   if (/\b(start|create|raise|log|new|initiate|open a new)\b.*\b(investigation|case|ticket)\b/.test(q)) {
+    if (!named.length && previous?.comparison?.axis === "fleet")
+      return say("Select and name one machine before drafting an investigation from a comparison.", {
+        page: "machines",
+      });
     if (machine.id !== current.id || !ctx.canDraft)
       return say(
         "Select this machine and check the case queue first. A new draft needs write access, an eligible role and an empty manual draft.",
