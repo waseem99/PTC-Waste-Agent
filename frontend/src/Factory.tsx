@@ -1,3 +1,4 @@
+import { priorityScore, type Weights } from "./analyst";
 import { DecisionReview } from "./DecisionReview";
 import { focus, summary, type Objective } from "./decision";
 import { useEffect, useState, useMemo } from "react";
@@ -30,12 +31,21 @@ export default function Factory({ items, range, refresh, onSelection, initial, i
   const [second, setSecond] = useState(initial?.second);
   const [either, combine] = useState(initial?.either ?? false);
   const [objective, aim] = useState<Objective>(initial?.decision?.objective ?? "units");
+  const [weights, weigh] = useState<Weights | undefined>(initial?.decision?.weights);
   const [preset, setPreset] = useState(initial?.decision);
   const [loaded, store] = useState<Row[]>();
   const [extra, extend] = useState(initial?.fields ?? []);
   const [tag, setTag] = useState(initial?.tag);
   const columns = [
-    ...new Set([...extra, ...core, metric, sort, objective, ...(second ? [second.metric] : [])]),
+    ...new Set([
+      ...extra,
+      ...core,
+      "mtbf" as const,
+      metric,
+      sort,
+      objective,
+      ...(second ? [second.metric] : []),
+    ]),
   ];
   const key = columns.join(",");
   useEffect(() => {
@@ -81,8 +91,12 @@ export default function Factory({ items, range, refresh, onSelection, initial, i
     ]
       .filter(Boolean)
       .join(either ? " OR " : " AND ") || "No threshold";
-  const { leaders: attention, text: recommendation } = focus(rows, objective, range);
+  const blended = weights ? priorityScore(rows, range, weights) : undefined;
+  const { leaders: attention, text: recommendation } = blended ?? focus(rows, objective, range);
+  const objectiveLabel = blended?.description ?? name(objective);
+
   function reset() {
+    weigh(undefined);
     setSecond(undefined);
     combine(false);
     aim("units");
@@ -263,6 +277,8 @@ export default function Factory({ items, range, refresh, onSelection, initial, i
                 preset?.affected?.some((id) => !rows.find((r) => r.machine.id === id)) ? undefined : preset
               }
               objective={objective}
+              weights={weights}
+              weigh={weigh}
               change={aim}
             />
             <div className="factory-grid">
@@ -297,9 +313,7 @@ export default function Factory({ items, range, refresh, onSelection, initial, i
                     : "No priority selected"}
                 </h2>
                 <p>{recommendation}</p>
-                <small>
-                  Ranked by {name(objective).toLowerCase()}. Confirm the evidence before assigning a cause.
-                </small>
+                <small>Ranked by {objectiveLabel}. Confirm the evidence before assigning a cause.</small>
                 {attention.length
                   ? attention.map((r) => (
                       <button key={r.machine.id} onClick={() => inspect(r.machine.id)}>
@@ -325,10 +339,12 @@ export default function Factory({ items, range, refresh, onSelection, initial, i
                         ["Filter", windowStatus],
                         ["Machines", rows.map((r) => r.machine.name).join(", ")],
                         ...core.map((m) => [label(m), total(rows, m)]),
-                        ["Objective", name(objective)],
+                        ["Objective", objectiveLabel],
+                        ...(blended?.ranked.map((r) => [r.row.machine.name + " priority / 100", r.score]) ??
+                          []),
                         ...summary(rows, range, objective).map((line, i) => [
                           ["Waste", "Reliability", "Watch list", "Priority"][i],
-                          line,
+                          i === 3 ? recommendation : line,
                         ]),
                       ],
                     },

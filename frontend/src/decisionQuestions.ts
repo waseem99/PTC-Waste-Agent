@@ -1,3 +1,14 @@
+import { scenarioQuestion } from "./scenarios";
+import {
+  priorityScore,
+  rankingNote,
+  agedCases,
+  track,
+  historyNote,
+  investigate,
+  watches,
+  type Weights,
+} from "./analyst";
 import type { Comparison } from "./analysis";
 import type { Equipment } from "./main";
 import type { Context, Reply } from "./tools";
@@ -7,20 +18,20 @@ import { thresholds } from "./factoryQuestions";
 import {
   type Decision,
   type Objective,
-  simulate,
   summary,
   trend,
   trendUnavailable,
-  streak,
+  runEvidence,
   health,
   names,
   focus,
   uncertain,
   bounds,
 } from "./decision";
-import { fmt } from "./presentation";
+import { fmt, date } from "./presentation";
 
 type Input = {
+  marked: string;
   q: string;
   ctx: Context;
   machine: Equipment;
@@ -62,6 +73,7 @@ function clause(text: string, detect: Input["detect"]) {
 }
 export async function decisionQuestion({
   q,
+  marked,
   ctx,
   machine,
   named,
@@ -100,7 +112,99 @@ export async function decisionQuestion({
       comparison: { axis: "fleet", ids: ids(rows), metric: "rate", low: false, decision, ...extra },
     };
   }
-  const raw = q.replace(/(\d),(\d{3})\b/g, "$1$2").replace(/\bexceed(?:ed|s)?(?=\s*\d)/g, "above");
+  const aging =
+    /\b(overdue|past due|missed deadlines?|older than|open (?:longer than|over|for more than))\b/.test(q);
+  const investigateAsk =
+    /\b(root cause|correlat\w*|associated with|linked to|what drove|driving waste|investigate waste|possible causes?)\b/.test(
+      q,
+    );
+  const outcomes =
+    /\b(action outcomes?|impact of (?:the )?actions?|action effectiveness|track recommendations?|previous (?:actions?|recommendations?)|corrective actions?|actions? (?:help|work|improve)\w*|recommendations? (?:help|work|improve)\w*)\b/.test(
+      q,
+    );
+  const alert =
+    /\b(emerging issues?|early warnings?|watch list|watchlist|recurring problems?|proactive (?:signals?|alerts?)|what should (?:we|i) watch)\b/.test(
+      q,
+    );
+  const analyst = aging || investigateAsk || outcomes || alert;
+  if (analyst && ref && !priorGroup?.length) return clarify("No machines in scope. Choose a group first.");
+  if (analyst && /\b(yesterday|tomorrow|next|last|past \d|weeks?|months?|prediction|forecast)\b/.test(q))
+    return clarify("Use the applied historical window. Action history covers all dates.");
+  if (aging) {
+    if (!/\b(investigations?|cases?|tickets?|overdue|past due|deadlines?)\b/.test(q))
+      return clarify("Specify unresolved cases and a time cutoff.");
+    const cutoff = q.match(
+      /\b(?:older than|longer than|more than|over|after|limit of)\s+(\d+)\s+(hours?|days?)\b/,
+    );
+    if (
+      !cutoff ||
+      Number(cutoff[1]) < 1 ||
+      (q.match(/\d+/g) ?? []).length !== 1 ||
+      Number(cutoff[1]) > 36500 ||
+      /\b(closed|resolved|assigned|escalated|verification)\b/.test(q)
+    )
+      return clarify(
+        "No approved due dates are recorded. Ask for unresolved investigations older than a specific number of hours or days.",
+      );
+    const onlyOpen = /\bopen\b/.test(q);
+    const now = Date.now(),
+      threshold = now - Number(cutoff[1]) * (cutoff[2].startsWith("day") ? 24 : 1) * 3600000;
+    const list = await Promise.all(
+      choose(true).map(async (m) => ({ m, count: await agedCases(m, threshold, onlyOpen) })),
+    );
+    if (!list.length || list.some((x) => x.count == null))
+      return clarify("Cannot rank unresolved cases with incomplete history.");
+    list.sort((a, b) => b.count! - a.count!);
+    return {
+      machine: list[0].m,
+      engine: "Case age",
+      source: "All dates · " + date(new Date(now).toISOString()),
+      text: [
+        (onlyOpen ? "Open" : "Unresolved") +
+          " cases created before " +
+          date(new Date(threshold).toISOString()) +
+          " · age cutoff only. No approved due dates.",
+        ...list.map((x) => x.m.name + " · " + x.count),
+      ].join("\n"),
+      comparison: {
+        axis: "fleet",
+        metric: "cases",
+        ids: list.map((x) => x.m.id),
+        low: false,
+        tie: list.length > 1 && list[0].count === list[1].count,
+      },
+    };
+  }
+  if (analyst) {
+    if (
+      (/\b(d-[a-z])\b/.test(q) && !investigateAsk) ||
+      /\d+%|\b(guarantee|predict|prove|exact cause)\b/.test(q)
+    )
+      return clarify(
+        "Request recorded signals or reviewed action comparisons. A cause cannot be established.",
+      );
+    const fleet = alert || outcomes || /\b(machines|all|compare|which machine)\b/.test(q);
+    const rows = await readRows(choose(fleet), range, ["rate", "downtime", "stops"]);
+    const tag = q.match(/\bd-[a-z]\b/)?.[0]?.toUpperCase();
+    const lines = await Promise.all(
+      rows.map(
+        async (r) =>
+          r.machine.name +
+          " · " +
+          (investigateAsk ? await investigate(r, range, tag) : await track(r.machine)),
+      ),
+    );
+    return reply(
+      rows,
+      [
+        ...(alert ? watches(rows, range) : []),
+        investigateAsk ? "Hourly associations · applied UTC window" : historyNote,
+        ...lines,
+      ].join("\n"),
+      { panel: "Investigation signals" },
+    );
+  }
+  const raw = q.replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/\bexceed(?:ed|s)?(?=\s*\d)/g, "above");
   const amounts = raw.match(numeric) ?? [];
   const newGoal =
     prior?.decision?.objective &&
@@ -128,22 +232,22 @@ export async function decisionQuestion({
     /\b(getting better|getting worse|improv(?:ing|ed)|worsen(?:ing|ed)|deteriorat(?:ing|ed)|better or worse|trend(?:ing|s)?)\b/.test(
       q,
     );
-  const per = /\bper\s*(?:1000|thousand|1k)\b/.test(raw);
-  const priorSim = prior?.decision?.panel === "What-if simulator" ? prior.decision : undefined;
-  const again =
-    priorSim &&
-    /^(?:and|instead|what about|how about|what if)\s+\d+(?:\.\d+)?\s*(?:%|percent)\s*\??$/.test(q);
-  const goal =
-    /\b(reach|hit|achieve|goal|bring .* down to|reduc\w* .* to|cut\w* .* to|meet|target (?:of )?\d+|get .* to)\b/.test(
-      q,
-    ) && !run;
+  const per = raw.match(/\bper\s*(\d+(?:\.\d+)?|thousand|1k)\b/);
   const scenario =
-    again ||
-    (/\b(what if|simulate|simulation|scenario|if .*waste|if waste|reduc\w*|cut|trim|eliminate|lower .* by)\b/.test(
+    !run &&
+    !compare &&
+    !priorityAsk &&
+    ((/\b(what if|simulate|scenario|simulation|if .*waste|if waste|reduc\w*|cuts?|trim|eliminate|lower .* by|reach|achieve|hit|goal|meet|minimum percentage|needed for|target (?:of )?\d+|get .* to|bring .* down to)\b/.test(
       q,
     ) &&
-      !priorityAsk) ||
-    (goal && /\b(waste|units|target|goal)\b/.test(q));
+      /\b(waste|rejections?|rejects?|target|units|goal|simulate|scenario|what if)\b/.test(q)) ||
+      (/\b(can we|possible|minimum|needed|improving|alone)\b/.test(q) &&
+        /\b(below|under|at most|less than)\b/.test(q)) ||
+      (prior?.decision?.panel === "What-if simulator" &&
+        /^(and|instead|now|how about|what about|remaining|how far|how many more|can we still|would that|does that|what.s (?:left|the gap))\b/.test(
+          q,
+        ) &&
+        /%|\b(percent|gap|remaining|left|how far|how many more)\b/.test(q)));
   const between = raw.match(/\bbetween\s+(\d+(?:\.\d+)?)\s*%?\s+(?:and|to)\s+(\d+(?:\.\d+)?)\s*%?/);
   const rules = thresholds(raw, "rate");
   const pair = between || rules.length > 1;
@@ -175,43 +279,7 @@ export async function decisionQuestion({
     return clarify("Set the historical UTC window first.");
   if ((ref || newGoal) && !priorGroup?.length)
     return clarify("No machines in scope. Name the machines to review.");
-  if (scenario) {
-    const error =
-      "Specify one waste reduction by 0–100% or a waste rate goal to reach (up to two decimals). Production stays fixed.";
-    const percentage = raw.match(/(?:^|\s)(\d+(?:\.\d{1,2})?)\s*(?:%|percent\b)/);
-    if (
-      !percentage ||
-      amounts.length !== 1 ||
-      Number(percentage[1]) > 100 ||
-      /\b(points?|downtime|stops?|increas\w*|doub\w*|grow\w*|below|under|less than|per|hours?|days?|cut production|reduce production)\b/.test(
-        q,
-      ) ||
-      (!again && !/\b(waste|rejection\w*|rejects?)\b/.test(q))
-    )
-      return clarify(error);
-    const amount = Number(percentage[1]);
-    const target = again ? priorSim.goal != null : goal;
-    if (
-      !target &&
-      !again &&
-      !/\b(reduc\w*|cuts?|trim|fewer|less|drop\w*|lower|eliminate|decreas\w*)\b/.test(q)
-    )
-      return clarify(error);
-    if (!again && !target && /\b(?:to|at)\s+\d/.test(q)) return clarify(error);
-    const plant = explicit || (/\bcombined\b/.test(q) && named.length <= 1);
-    const scope =
-      again && !named.length ? (priorGroup ?? []) : plant && !ref ? available : choose(!named.length && !ref);
-    const affected =
-      again && !named.length ? priorSim.affected : named.length ? named.map((m) => m.id) : undefined;
-    const rows = await readRows(scope, range, ["rate"]);
-    const spec: Decision = {
-      panel: "What-if simulator",
-      affected,
-      ...(target ? { goal: amount } : { reduction: amount }),
-    };
-    const result = simulate(rows, range, affected, spec.reduction, spec.goal);
-    return result ? reply(rows, result.lines.join("\n"), spec) : clarify(uncertain);
-  }
+  if (scenario) return scenarioQuestion({ q, marked, ctx, prior, named, available, ref, explicit, machine });
   if (pair) {
     const help = "Use two supported measures with compatible units and AND or OR, or an inclusive range.";
     if (
@@ -287,25 +355,32 @@ export async function decisionQuestion({
       !/\b(target|breach\w*|limit)\b/.test(q)
     )
       return clarify("Ask for consecutive hours above the recorded waste target.");
-    const rows = await readRows(choose(/\b(machines|lines|makers)\b/.test(q)), range, ["rate"]);
+    const ranked = /\b(which|longest|most|rank|compare|highest)\b/.test(q);
+    const rows = await readRows(choose(ranked || /\b(machines|lines|makers)\b/.test(q)), range, ["rate"]);
+    const records = await Promise.all(rows.map(async (r) => ({ r, e: await runEvidence(r, range) })));
+    if (ranked && (!bounds(rows, range) || records.some((x) => !x.e)))
+      return clarify("Unavailable. Complete hourly evaluations required for every selected machine.");
+    records.sort((a, b) => (b.e?.best ?? -1) - (a.e?.best ?? -1));
+    const tie = records.length > 1 && records[0].e?.best === records[1].e?.best;
     return reply(
-      rows,
-      (
-        await Promise.all(
-          rows.map(
-            async (r) =>
-              r.machine.name +
-              " · " +
-              ((await streak(r, range)) ?? "Unavailable. Complete hourly evaluations required."),
-          ),
-        )
-      ).join("\n"),
+      records.map((x) => x.r),
+      [
+        ...records.map(
+          (x) =>
+            x.r.machine.name + " · " + (x.e?.text ?? "Unavailable. Complete hourly evaluations required."),
+        ),
+        ...(tie ? ["Tie at the longest run."] : []),
+      ].join("\n"),
       { panel: "Trends" },
+      { tie },
     );
   }
   if (per) {
     if (!/\b(wast\w*|reject\w*)\b/.test(q) || amounts.length > 1 || /\b(downtime|stops?|hours?)\b/.test(q))
       return clarify("Ask for waste per 1,000 units produced.");
+    const base = per[1] === "thousand" || per[1] === "1k" ? 1000 : Number(per[1]);
+    if (!Number.isSafeInteger(base) || base < 1 || base > 1000000)
+      return clarify("Use a positive whole number up to 1,000,000.");
     const low = /\b(best|lowest|least|fewest)\b/.test(q);
     const rows = order(
       await readRows(choose(/\b(which|rank|compare|machines)\b/.test(q)), range, ["rate"]),
@@ -314,8 +389,10 @@ export async function decisionQuestion({
     );
     if (!bounds(rows, range)) return clarify(uncertain);
     const line = (rs: Row[]) =>
-      fmt(total(rs, "rate")! * 10) +
-      " waste per 1,000 produced (" +
+      fmt((total(rs, "units")! * base) / total(rs, "production")!) +
+      " waste per " +
+      fmt(base) +
+      " produced (" +
       fmt(total(rs, "units")) +
       " / " +
       fmt(total(rs, "production")) +
@@ -341,13 +418,45 @@ export async function decisionQuestion({
         "Compare weighted waste rates for two equal windows, for example first 2 hours vs last 2 hours.",
       );
     const span = size ? Number(size[1]) : undefined;
-    const rows = await readRows(choose(/\b(machines|lines|makers)\b/.test(q)), range, ["rate"]);
+    const rows = await readRows(choose(/\b(which machine|machines|lines|makers)\b/.test(q)), range, ["rate"]);
+    if (/\b(most|least|largest|biggest|contribut\w*)\b/.test(q) && rows.length > 1) {
+      const overall = trend(rows, range, span);
+      if (!overall || rows.some((r) => !trend([r], range, span))) return clarify(trendUnavailable);
+      const contribution = /\b(contribut\w*|drove)\b/.test(q);
+      const change = rows.map((r) => {
+        const t = trend([r], range, span)!;
+        const diff = contribution ? 100 * (t.last.w / overall.last.p - t.first.w / overall.first.p) : t.delta;
+        return { r, diff };
+      });
+      const direction =
+        (/\b(worse|worsened|increase|rose)\b/.test(q) ? -1 : 1) * (/\bleast\b/.test(q) ? -1 : 1);
+      change.sort((a, b) => direction * (a.diff - b.diff));
+      return reply(
+        change.map((x) => x.r),
+        [
+          contribution
+            ? "Contribution to factory rate change · last minus first, using each period’s total output"
+            : "Machine rate change · last minus first",
+          ...change.map(
+            (x) =>
+              x.r.machine.name +
+              " · " +
+              (x.diff > 0 ? "+" : "") +
+              x.diff.toLocaleString("en-US", { maximumFractionDigits: 4 }) +
+              " pp",
+          ),
+          "Negative means a decrease. Positive means an increase.",
+        ].join("\n"),
+        { panel: "Trends", span },
+        { tie: Math.abs(change[0].diff - change[1].diff) < 1e-9 },
+      );
+    }
     const show = (rs: Row[]) => names(rs) + " · " + (trend(rs, range, span)?.text ?? trendUnavailable);
     const lines = rows.length > 1 && !/\b(each|which|by machine)\b/.test(q) ? [show(rows)] : [];
     return reply(rows, [...lines, ...rows.map((r) => show([r]))].join("\n"), { panel: "Trends", span });
   }
   if (brief || priorityAsk) {
-    if (amounts.length || /\b(caused|cause|why|impossible|best fix|solution)\b/.test(q))
+    if (/\b(caused|cause|why|impossible|best fix|solution)\b/.test(q))
       return clarify(
         "Choose one objective and filter the machines before prioritizing. The records do not prove a cause.",
       );
@@ -357,13 +466,61 @@ export async function decisionQuestion({
     if (/\b(mtbf|reliability)\b/.test(q)) options.push("mtbf");
     if (/\b(waste|rejections?)\b/.test(q))
       options.push(/\b(rate|percentage|percent)\b/.test(q) ? "rate" : "units");
-    if (
-      options.length > 1 ||
-      (/\b(compliance|planned|quality|production|throughput|uptime|output|cases?)\b/.test(q) && !brief)
-    )
+    if (/\b(compliance|planned|quality|production|throughput|uptime|output|cases?)\b/.test(q) && !brief)
       return clarify(
         "Choose one objective · waste units, waste rate, unplanned downtime, stop count or MTBF.",
       );
+    if (options.length > 1 && /\b(or|instead of|exclude|excluding|without|not)\b/.test(q) && !excluded.length)
+      return clarify("Name the objectives to combine using AND, or choose a single objective.");
+    if (options.length > 1) {
+      const weights: Weights = {};
+      if (amounts.length) {
+        if (/[-+]\s*\d/.test(q)) return clarify("Specify positive weights totaling 100%.");
+        const matches = [
+          ...q.matchAll(
+            /(\d+(?:\.\d+)?)\s*%\s*(?:on |for )?(waste rate|waste units|waste|downtime|unplanned downtime|stops|mtbf|reliability)\b/g,
+          ),
+        ];
+        for (const m of matches) {
+          const metric: Objective =
+            m[2] === "waste" || m[2] === "waste units"
+              ? "units"
+              : m[2] === "waste rate"
+                ? "rate"
+                : m[2].includes("downtime")
+                  ? "downtime"
+                  : m[2] === "stops"
+                    ? "stops"
+                    : "mtbf";
+          weights[metric] = Number(m[1]);
+        }
+        if (
+          matches.length !== amounts.length ||
+          amounts.length !== options.length ||
+          options.some((k) => !(weights[k]! > 0)) ||
+          Math.abs(Object.values(weights).reduce((a, b) => a + b, 0) - 100) > 1e-8
+        )
+          return clarify(
+            "Specify one positive weight per objective totaling 100%, for example 60% waste and 40% downtime.",
+          );
+      } else for (const m of options) weights[m] = 1;
+      const rows = await readRows(choose(true), range, ["rate", "downtime", "stops", ...options]);
+      const result = priorityScore(rows, range, weights);
+      if (!result.ranked.length) return clarify(result.text);
+      return reply(
+        result.ranked.map((x) => x.row),
+        [
+          amounts.length ? "Weighted objectives" : "Equal weights",
+          result.description,
+          result.text,
+          ...result.ranked.map((r) => r.label),
+          rankingNote,
+        ].join("\n"),
+        { panel: "Summary", weights },
+        { fields: options, tie: result.leaders.length > 1 },
+      );
+    }
+    if (amounts.length) return clarify("Choose an objective or supply weights for at least two measures.");
     const objective = options[0] ?? "units";
     const rows = order(
       await readRows(newGoal ? priorGroup! : choose(true), range, ["rate", "downtime", "stops", objective]),

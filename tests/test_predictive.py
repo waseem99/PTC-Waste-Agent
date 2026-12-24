@@ -123,7 +123,7 @@ def test_before_after_and_recurrence_with_evidence(db):
         result=client.get("/api/v1/analytics/action-outcomes",params={"equipment_id":EQ})
         assert result.status_code==200,result.text
         row=result.json()["outcomes"][0]
-        assert row["comparable"] and row["post_source_current"]
+        assert row["comparable"] and row["post_source_current"] and row["baseline_source_current"]
         assert float(row["baseline_value"])==4 and float(row["value"])==6 and float(row["change_pp"])==2
         assert row["review_id"] and row["baseline_evaluation_id"] and row["baseline_source_ids"]
         assert result.json()["recurrences"][0]["recurrence_of"]==cid
@@ -155,6 +155,7 @@ def test_historical_source_supersession_is_visible(db):
     assert ingest(db[0],kind="waste",external_key="synthetic-waste",revision="2",expected_previous="1",payload=waste_workbook(rows),fmt="xlsx").status=="accepted"
     row=action_outcomes(db[0],EQ)["outcomes"][0]
     assert row["post_source_current"] is False
+    assert row["baseline_source_current"] is False
     assert row["change_pp"]==Decimal(2)
 
 

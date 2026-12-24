@@ -186,6 +186,7 @@ export async function analyse(
   named: Equipment[],
   previous?: Reply,
   excluded: Equipment[] = [],
+  marked = q,
 ): Promise<Reply | undefined> {
   const { items, range } = ctx,
     prior = previous?.comparison ?? previous?.memory;
@@ -207,6 +208,7 @@ export async function analyse(
       "I don't have that metric. Choose waste, production, quality, reliability or investigations.",
     );
   const decision = await decisionQuestion({
+    marked,
     q: q.replace(/\s+/g, " "),
     ctx,
     machine,

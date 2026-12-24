@@ -66,3 +66,5 @@ See [evidence questions and review](assistant-accuracy.md) and [decision 0021](a
 WA-021, WA-024 and WA-034 — [Factory comparisons](factory-review.md) and [decision 0022](adr/0022-factory-comparisons.md) cover selection totals, conversational filters, investigation priorities and replay checks on synthetic records. Live data reconciliation remains open.
 
 WA-024 — [Decision review](decision-review.md) and [decision 0023](adr/0023-decision-review.md) cover synthetic scenarios, objective-based triage, time comparisons, management summaries and historical report health.
+
+WA-024, WA-015, WA-018 and WA-034 — [Production analyst review](analyst-review.md) and [decision 0024](adr/0024-production-analyst.md) cover synthetic prioritization, multi-machine scenarios, aligned evidence and action comparisons.

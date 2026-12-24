@@ -35,3 +35,7 @@ exclusive end timestamps clipped to the selection. For ranges over 24 hours
 hours is empty. Incomplete coverage yields null measures. See [ADR 0017](adr/0017-stop-windows.md).
 Only human partial-scope review receives the equivalent stop_windows with
 source_ids plus provisional daily and shift values. Official native MTBF stays null.
+
+### Synthetic action comparisons
+
+The scoped action outcomes response includes a boolean `baseline_source_current` alongside `post_source_current`. Only compare a reviewed action when the service marks both sources current and the two windows comparable. Historical rows retain their original measurements for audit. A missing flag is unknown. Recurrences count linked cases separately and do not prove an action failed.

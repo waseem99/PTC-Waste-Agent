@@ -294,3 +294,37 @@ test("decision review | mixed coverage withholds scenarios until scope is compar
   await expect(panel).toContainText("Latest interval revision");
   await page.screenshot({path:"test-results/screenshots/report-health.png",fullPage:true});
 });
+
+test("analyst | decision handoff keeps per-machine assumptions, ranking and source checks",async({page})=>{
+  const writes:string[]=[];
+  page.on("request",r=>{if(r.method()==="POST")writes.push(r.url())});
+  await page.setViewportSize({width:1440,height:980});
+  await page.goto("/#/assistant");
+  const input=page.getByLabel("Message Waste Agent");
+  await input.fill("What if DEMO-03 cuts waste by 20% and DEMO-04 by 10%?");
+  await input.press("Enter");
+  const last=page.getByRole("log").locator("article").last();
+  await expect(last).toContainText("142 / 4,400");
+  await last.getByRole("button",{name:"View factory"}).click();
+  const panel=page.locator(".decisions");
+  await expect(panel.getByLabel("Reduction mode")).toHaveValue("split");
+  await expect(panel).toContainText("142 / 4,400");
+  await panel.getByLabel("Target rate (%)").fill("3");
+  await expect(panel).toContainText("Remaining gap · 10");
+  await panel.getByLabel("Goal condition").selectOption("below");
+  await expect(panel).toContainText("Remaining gap · 11");
+  await page.screenshot({path:"test-results/screenshots/analyst-plan.png",fullPage:true});
+  await panel.getByRole("button",{name:"Summary",exact:true}).click();
+  await panel.getByLabel("Investigation objective").selectOption("blend");
+  await expect(panel).toContainText("Tied for first");
+  await panel.getByLabel("Unplanned downtime weight").fill("3");
+  await expect(panel).toContainText("Machine 4 · 75/100");
+  await page.screenshot({path:"test-results/screenshots/analyst-priorities.png",fullPage:true});
+  await panel.getByRole("button",{name:"Investigation signals"}).click();
+  await expect(panel).toContainText("With minus without");
+  await expect(panel).toContainText("linked recurrences");
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  await page.screenshot({path:"test-results/screenshots/analyst-signals-mobile.png",fullPage:true});
+  expect(writes).toEqual([]);
+});

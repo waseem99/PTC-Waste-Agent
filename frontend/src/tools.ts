@@ -75,7 +75,14 @@ async function resolve(raw: string, ctx: Context, previous?: Reply, optIn = fals
     )
   )
     return say("I couldn’t match that machine. Choose one from the list.", { page: "machines" });
-  for (const m of named) for (const s of [m.code, m.name, m.id]) q = q.replaceAll(s.toLowerCase(), " ");
+  // Retain positions separately so independent percentages bind to the named equipment.
+  let marked = q.replace(/[{}]/g, " ");
+  for (const m of named)
+    for (const s of [m.code, m.name, m.id]) {
+      if (!s) continue;
+      marked = marked.replaceAll(s.toLowerCase(), "{" + items.indexOf(m) + "}");
+      q = q.replaceAll(s.toLowerCase(), " ");
+    }
   const params = query(machine.id, range);
   if (/\b(do not|never|cancel|don.t)\b/.test(q))
     return say("No changes made. Ask a new question to continue.");
@@ -127,6 +134,7 @@ async function resolve(raw: string, ctx: Context, previous?: Reply, optIn = fals
     named.filter((m) => !excluded.includes(m)),
     previous,
     excluded,
+    marked,
   );
   if (result) return result;
   const { intent, engine } = await plan(q.trim() || "summary", previous?.intent, optIn);

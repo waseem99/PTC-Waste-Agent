@@ -1,5 +1,6 @@
 """Historical drilldowns and comparison of measured, traceable action outcomes."""
 from datetime import timedelta
+import json
 from collections import defaultdict
 from sqlalchemy import select
 from backend.intelligence.common import reflected,guard,window,rounded,pct,RuleError, begin_read
@@ -87,6 +88,13 @@ def action_outcomes(engine,equipment_id):
         if not conn.execute(select(t["equipment"].c.id).where(t["equipment"].c.id==equipment_id)).first():
             raise RuleError("unknown_equipment")
         c,x,v,a,review,ev,w,h=(t[k] for k in ("cases","case_context","action_verifications","corrective_actions","case_reviews","target_evaluations","waste_reports","source_heads"))
+        current = {}
+        def is_current(source_id):
+            if source_id not in current:
+                present = conn.execute(select(h.c.source_id).where(h.c.source_id == source_id)).first()
+                current[source_id] = bool(present) and not source_is_rejected(conn, source_id)
+            return current[source_id]
+
         results=[]
         for row in conn.execute(select(v,a.c.effective_at,review.c.decision,review.c.reviewer,x.c.metric,x.c.defect_id,x.c.starts_at.label("case_start"),x.c.ends_at.label("case_end"),w.c.starts_at.label("post_start"),w.c.ends_at.label("post_end"),c.c.status.label("case_status"))
             .join(c,c.c.id==v.c.case_id).join(x,x.c.case_id==c.c.id).join(a,a.c.id==v.c.action_id).join(review,review.c.id==v.c.review_id).join(w,w.c.id==v.c.report_id)
@@ -96,9 +104,10 @@ def action_outcomes(engine,equipment_id):
             comparable=bool(baseline and baseline["value"] is not None and baseline["denominator"] and row["effective_at"] is not None
                 and row["post_start"]>=row["effective_at"] and row["post_start"]>=row["case_end"]
                 and row["post_end"]-row["post_start"]==row["case_end"]-row["case_start"])
-            active=bool(conn.execute(select(h.c.source_id).where(h.c.source_id==row["source_id"])).first())
-            active=active and not source_is_rejected(conn,row["source_id"])
-            results.append(dict(row,comparable=comparable,baseline_value=baseline["value"] if comparable else None,
+            baseline_ids = json.loads(baseline["source_ids"] or "[]") if baseline else []
+            baseline_current = bool(baseline_ids) and all(is_current(sid) for sid in baseline_ids)
+            active = is_current(row["source_id"])
+            results.append(dict(row,comparable=comparable,baseline_source_current=baseline_current,baseline_value=baseline["value"] if comparable else None,
                 baseline_evaluation_id=baseline["id"] if baseline else None,baseline_source_ids=baseline["source_ids"] if baseline else None,
                 change_pp=rounded(row["value"]-baseline["value"]) if comparable else None,post_source_current=active))
         recurrence=[dict(z) for z in conn.execute(select(c.c.id.label("case_id"),x.c.recurrence_of,x.c.metric,x.c.defect_id,x.c.starts_at,c.c.status)
