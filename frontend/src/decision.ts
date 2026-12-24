@@ -257,7 +257,8 @@ export async function streak(r: Row, range: WindowRange) {
     end = "",
     count = 0,
     best = 0;
-  const list = hours(page);
+  const list = hours(page).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+  if (list.length !== page.items.filter((x) => x.metric === "waste_percent").length) return;
   const sources = new Set(r.k!.source_ids);
   for (const [i, x] of list.entries()) {
     if (x.source_ids?.some((id) => !sources.has(id))) return;
@@ -277,7 +278,8 @@ export async function streak(r: Row, range: WindowRange) {
   return (
     "Longest run · " +
     best +
-    " consecutive hours above the applicable hourly target" +
+    (best === 1 ? " hour" : " consecutive hours") +
+    " above the applicable hourly target" +
     (best ? " · " + date(start) + " – " + date(end) : "") +
     "."
   );
@@ -354,8 +356,9 @@ export async function health(r: Row, range: WindowRange) {
       ? "Latest interval revision " +
         latest.revision +
         " · " +
+        "distinct revision labels · " +
         new Set(data!.points.map((p) => p.revision)).size +
-        " distinct revision labels · imported " +
+        " · imported " +
         date(latest.ingested_at)
       : "Revision unavailable or mismatched.",
     ...warnings,

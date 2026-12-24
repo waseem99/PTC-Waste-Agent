@@ -465,7 +465,7 @@ test("decision review | assistant opens the same scope and assumptions without w
  await page.setViewportSize({width:390,height:844});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
  await panel.getByRole("button",{name:"Trends"}).click();
- await expect(panel).toContainText("14 consecutive hours");
+ await expect(panel).toContainText(/14 consecutive hours.*00:00 UTC – 2020-01-01 14:00 UTC/);
  await expect(panel).toContainText("5.6% → 5.4%");
  await panel.getByRole("button",{name:"Data health"}).click();
  await expect(panel).toContainText("Latest interval revision 1");

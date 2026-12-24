@@ -95,7 +95,10 @@ export function decisionChecks(ctx: Context) {
       ],
       ["Compare the first 1 hour vs the last 1 hour on " + name, first + "% ("],
       ["What is the waste trend on " + name, last + "% ("],
-      ["How many hours in a row was " + name + " above target?", [1, 0, 2, 0][i] + " consecutive hours"],
+      [
+        "How many hours in a row was " + name + " above target?",
+        i === 0 ? "1 hour above" : [1, 0, 2, 0][i] + " consecutive hours",
+      ],
       [name + " waste per 1,000 units", [50, 30, 60, 20][i] + " waste per 1,000 produced"],
       ["Show data health for " + name, "100% time covered · 2 reports"],
       ["Are there missing reports for " + name, "No missing intervals."],
@@ -145,6 +148,21 @@ export function decisionChecks(ctx: Context) {
     const next = await answer("What if we reduce their combined waste by 10%?", ctx, r);
     expect(next.text).toContain("36 / 700");
     expect(next.text).not.toContain("Mill4");
+  });
+  test("sequence uses chronological order even if the service returns the newest hour first", async () => {
+    const saved = globalThis.fetch;
+    try {
+      globalThis.fetch = async (input) => {
+        const d = await (await saved(input)).json();
+        if (d.items) d.items.reverse();
+        return Response.json(d);
+      };
+      const r = await answer("How many consecutive hours was Mill3 above target?", ctx);
+      expect(r.text).toContain("2 consecutive hours");
+      expect(r.text).toContain("00:00 UTC – 2020-01-01 02:00 UTC");
+    } finally {
+      globalThis.fetch = saved;
+    }
   });
   test("do not bridge gaps or use overlapping, stale or mismatched evidence", async () => {
     const rows = await readRows([ctx.items[0]], ctx.range, ["rate"]);
