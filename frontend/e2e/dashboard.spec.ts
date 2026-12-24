@@ -1,3 +1,4 @@
+import "./questions";
 import {test,expect} from "@playwright/test";
 import {mkdirSync} from "node:fs";
 
@@ -121,6 +122,8 @@ test("five-month historical analytics and interactive forecast",async({page})=>{
   await expect(page.getByText(/Horizon 7:.*backtest origins/)).toBeVisible();
   await page.getByLabel("Assumed relative reduction (%)").fill("35");
   await expect(page.getByText(/35% relative reduction from no-action baseline/)).toBeVisible();
+  await page.locator(".forecast-chart circle[tabindex]").first().press("Enter");
+  await expect(page.getByLabel("Historical report")).not.toHaveValue("");
   await page.getByLabel("Historical report").selectOption({index:1});
   await expect(page.getByText(/Source revision 1 · Ingested/)).toBeVisible();
   await page.screenshot({path:"test-results/screenshots/predictive-desktop.png",fullPage:true});
@@ -212,7 +215,7 @@ test("chat | optional model only classifies reads, cannot supply answers or exec
   await page.getByRole("button",{name:"Ask Waste Agent"}).click();
   const input=page.getByLabel("Message Waste Agent");
   await page.getByLabel(/on-device language model/).check();
-  await input.fill("Tell me about output");await input.press("Enter");
+  await input.fill("Summarize these results");await input.press("Enter");
   const log=page.getByRole("log");
   await expect(log).toContainText("On-device model");
   await expect(log).toContainText("4.67%");
@@ -227,4 +230,31 @@ test("chat | optional model only classifies reads, cannot supply answers or exec
   await expect(log).toContainText("4.67%");
   await page.getByRole("button",{name:"Clear chat"}).click();
   await expect(log).not.toContainText("4.67%");
+});
+
+import {readFileSync} from "node:fs";
+import {unzipSync,strFromU8} from "fflate";
+import {PDFDocument} from "pdf-lib";
+
+test("exports | scoped workbook and PDF use the displayed evidence",async({page})=>{
+  await page.goto("/");
+  await expect(page.getByText("4.67%",{exact:true})).toBeVisible();
+  await expect(page.getByText("Machine coverage gap")).toBeVisible();
+  async function save(name:string){
+    const [file]=await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name,exact:true}).click()]);
+    return readFileSync(await file.path());
+  }
+  const files=unzipSync(await save("Excel"));
+  const summary=strFromU8(files["xl/worksheets/sheet1.xml"]);
+  expect(summary).toContain("DEMO-01");
+  expect(summary).toContain("<v>1500</v>");
+  expect(summary).toContain("<v>70</v>");
+  expect(strFromU8(files["xl/workbook.xml"])).toContain("Hourly reliability");
+  const report=await PDFDocument.load(await save("PDF"));
+  expect(report.getPageCount()).toBeGreaterThanOrEqual(4);
+  await page.getByRole("button",{name:"Machines",exact:true}).click();
+  await page.getByLabel("Rank by").selectOption("production");
+  await expect(page.locator(".rank-row").filter({hasText:"DEMO-04"})).toContainText("2,400");
+  const comparison=unzipSync(await save("Excel"));
+  expect(strFromU8(comparison["xl/worksheets/sheet1.xml"])).toContain("<v>2400</v>");
 });

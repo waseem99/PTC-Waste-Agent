@@ -160,6 +160,12 @@ test("F15 F17–F20 F24 | read-only guards and reviewed closures on four machine
       await button(i%2?"D-B":"D-A").click();
       await button("Yes, reviewed").click();
       await button("Observation available").click();
+      if(i%2){
+        await expect(page.getByText(/Does the evidence cover the entire interval/).first()).toBeVisible();
+        await button("Verified").click();
+        await expect(page.getByText(/Can the attributed tag quantities/).first()).toBeVisible();
+        await button("Verified").click();
+      }
       await button("Copy demo recommendation to action note").click();
       await expect(page.getByLabel("Action / review note")).toHaveValue(/Demo recommendation/);
       await button("record action").click();
@@ -349,4 +355,46 @@ test("assistant | bounded reads, role isolation, human confirmation and drilldow
   await page.getByRole("button",{name:"Knowledge library"}).click();
   await page.getByLabel("Search library").fill("D-A");
   await expect(page.locator(".catalogue article")).toHaveCount(1);
+});
+
+test("evidence | metric, scope and ties survive a chat to dashboard handoff",async({page})=>{
+  await page.goto("/#/assistant");
+  const input=page.getByLabel("Message Waste Agent");
+  const last=page.getByRole("log").locator("article").last();
+  async function ask(text:string,re:RegExp){
+    await input.fill(text);await input.press("Enter");await expect(last).toContainText(re);
+  }
+  await ask("Which machine has the most stops?",/tie at 1/);
+  await ask("Which hour had the highest waste on DEMO-01?",/tie across 6 hours.*5.32%/s);
+  await ask("Which defect has the highest share on DEMO-01?",/50 tags .*71.43%/);
+  await ask("Compare downtime between DEMO-01 and DEMO-03",/45 min.*10 min/s);
+  await last.getByRole("button",{name:"View machines"}).click();
+  await expect(page.getByLabel("Rank by")).toHaveValue("downtime");
+  await expect(page.locator(".rank-row")).toHaveCount(2);
+  await expect(page.locator(".rank-row").first()).toContainText("45 min");
+  await page.getByRole("button",{name:"Show all machines"}).click();
+  await expect(page.locator(".rank-row")).toHaveCount(4);
+  await page.screenshot({path:"test-results/screenshots/comparison.png"});
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+});
+
+test("evidence | practice and role-specific priority screens do not write",async({page})=>{
+  const writes:string[]=[];
+  page.on("request",r=>{if(r.method()==="POST")writes.push(r.url())});
+  await page.goto("/");
+  await expect(page.getByText("Manager priorities")).toBeVisible();
+  await expect(page.getByText("Stop spans hourly windows")).toBeVisible();
+  await page.getByLabel("Demo persona").selectOption("operator");
+  await expect(page.getByText("Operator worklist")).toBeVisible();
+  await page.getByLabel("Demo persona").selectOption("reviewer");
+  await expect(page.getByText("Quality review",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Review submissions"}).click();
+  await expect(page.getByRole("heading",{name:"Case queue"})).toBeVisible();
+  await page.getByRole("button",{name:"Knowledge library"}).click();
+  await page.getByLabel("Find a practice scenario").fill("Continuous stops");
+  await page.locator(".practice summary").click();
+  await page.getByRole("button",{name:"One stop",exact:true}).click();
+  await expect(page.locator(".practice")).toContainText("Correct.");
+  expect(writes).toEqual([]);
 });

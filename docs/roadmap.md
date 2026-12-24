@@ -60,3 +60,5 @@ and browser-specific command availability. Confirm deployed behavior separately.
 
 ## Operator workspace
 See [workspace review](workspace.md) and [decision 0020](adr/0020-scoped-assistant.md) for local conversational evidence, navigation and the separate WA-025 tenant validation gate.
+
+See [evidence questions and review](assistant-accuracy.md) and [decision 0021](adr/0021-evidence-review.md) for comparisons, historical signals, local exports and synthetic troubleshooting.

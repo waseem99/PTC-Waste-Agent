@@ -10,7 +10,7 @@ type Props = Context & {
   full: boolean;
   close: () => void;
   navigate: (s: Screen) => void;
-  jump: (id: string, page: Screen) => void;
+  jump: (id: string, page: Screen, selection?: Reply["comparison"]) => void;
   review: (id: string) => void;
   create: (text: string) => Promise<void>;
 };
@@ -114,7 +114,8 @@ export default function Assistant(props: Props) {
             <div className="question">{r.question}</div>
             <article>
               <b>
-                {r.machine.name} · {r.intent === "guidance" ? "Technical Agent" : "Waste Agent"}
+                {r.comparison?.axis === "fleet" ? "Fleet" : r.machine.name} ·{" "}
+                {r.intent === "guidance" ? "Technical Agent" : "Waste Agent"}
               </b>
               <p>{r.text}</p>
               {r.source && (
@@ -124,7 +125,7 @@ export default function Assistant(props: Props) {
               )}
               <div className="buttons">
                 {r.page && (
-                  <button className="secondary" onClick={() => jump(r.machine.id, r.page!)}>
+                  <button className="secondary" onClick={() => jump(r.machine.id, r.page!, r.comparison)}>
                     View {screens[r.page][0].toLowerCase()}
                   </button>
                 )}
@@ -160,8 +161,14 @@ export default function Assistant(props: Props) {
           </button>
         )}
         {(turns.length
-          ? ["Top defects", "Hours above target", "Unplanned stops", "Open cases"]
-          : ["Compare machines", "Top defect tags", "Which hours exceeded target?", "What should I do next?"]
+          ? ["Top defects", "Highest waste hour", "Hours above target", "Unplanned stops", "Open cases"]
+          : [
+              "What needs attention?",
+              "Compare machines",
+              "Top defect tags",
+              "Which hours exceeded target?",
+              "What should I do next?",
+            ]
         ).map((item) => (
           <button className="secondary" key={item} disabled={pending} onClick={() => ask(item)}>
             {item}
