@@ -65,3 +65,7 @@ Rehearse a natural-language request on four synthetic lines, then inject missing
 ## WA-024 / WA-026 · Continuous technical review
 
 First rehearse a measured synthetic breach, a planner handoff, a disputed sample reading, a correction, a new inspection event and two independent follow-ups. A handoff is a proposal. Keep a single measured case, role, machine, window, report identity, library edition and version through the transition. Never convert exploratory answers into confirmed observations. Persist only explicitly submitted evidence. Stop on unavailable paths, stale reports or contradictions. Test the same limits at the command endpoint. Reuse the approval checks for automatic read-only reassessment. Verify handoff, clarification, recovery and escalation across four lines and three languages with at least 500 multi-turn synthetic scenarios.
+
+### Synthetic adaptive review
+
+The scoped pulse read includes latest (two complete eight-hour waste windows ending at the newest active report, or null). This is independent of the applied selection. The studio read adds advisory branches and comparable case summaries per visible run. No writes or model requests occur on either read. Missing evidence or revision conflicts suspend recommendations. Advisory comparisons never establish causation or authorize actions.

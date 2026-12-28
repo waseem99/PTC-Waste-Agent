@@ -6,6 +6,7 @@ import type { Row } from "./factory";
 import type { useBook } from "./operatorModel";
 import { Progress } from "./FollowUp";
 import { nextDecision, type Packet, type Draft } from "./continuity";
+import { explain, history } from "./advice";
 import { Index } from "./BookReview";
 
 const zones = ["Intake", "Transfer", "Inspection", "Output"];
@@ -356,6 +357,29 @@ export function Diagnosis(p: Props) {
         ) : null}
         {session && book && (
           <section className="fp" aria-label="Evidence comparison">
+            {session.advice && pulse && (
+              <aside className="ad-branch" aria-label="Decision path">
+                <small>RECOMMENDED CHECK</small>
+                <p>{explain(session, pulse)}</p>
+                <details>
+                  <summary>Comparable cases</summary>
+                  <p>{history(session)}</p>
+                  <small>
+                    Same line, defect, channel, SKU and edition · other visible cases across all dates
+                  </small>
+                  {Object.entries(session.advice.comparisons).map(([id, m]) => (
+                    <div key={id}>
+                      {m.examples.map((cid) => (
+                        <small key={cid}>
+                          {id} · {date(result.pulse[cid].starts_at + "Z")} · {result.pulse[cid].status} ·{" "}
+                          {cid}
+                        </small>
+                      ))}
+                    </div>
+                  ))}
+                </details>
+              </aside>
+            )}
             <b>Investigation order</b>
             {candidates.map((candidate, i) => {
               const a = book.actions[candidate.id];
@@ -386,12 +410,17 @@ export function Diagnosis(p: Props) {
             )}
             <details>
               <summary>Evidence trail ({session.trail.length})</summary>
-              {session.trail.map((s, i) => (
-                <p key={i}>
-                  {s.actor} · {s.operation} · {s.action} {s.event} {s.evidence} {s.component} {s.reading}{" "}
-                  {s.comparison}
-                </p>
-              ))}
+              <ol className="ad-timeline" aria-label="Investigation timeline">
+                {session.trail.map((s, i) => (
+                  <li key={i}>
+                    <small>
+                      {s.time} · {s.actor}
+                    </small>
+                    <strong>{s.operation}</strong>
+                    {s.action} {s.event} {s.evidence} {s.component} {s.reading} {s.comparison}
+                  </li>
+                ))}
+              </ol>
             </details>
           </>
         )}
@@ -442,7 +471,9 @@ export function Diagnosis(p: Props) {
           </p>
         )}
         {pulse && <Progress p={pulse} />}
-        {mismatch ? (
+        {pulse?.status === "changed" ? (
+          <p role="alert">Evidence changed. Return to the case for independent review.</p>
+        ) : mismatch ? (
           <p>Choose a case inside the transferred window and edition.</p>
         ) : !book ? (
           <p role="alert">Guidance withdrawn. Escalate for review.</p>

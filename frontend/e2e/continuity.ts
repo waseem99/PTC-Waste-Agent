@@ -190,6 +190,12 @@ export function continuityTests() {
     await field("Evidence reference").fill("S2");
     await click("Confirm correction");
     await expect(panel).toContainText("last saved 51");
+    await ask("why this check and what worked before");
+    await expect(panel.locator(".st-hero")).toContainText("Cause unconfirmed");
+    await expect(panel.getByLabel("Decision path")).toContainText("Transfer");
+    await panel.getByText(/Evidence trail \(/).click();
+    await expect(panel.getByLabel("Investigation timeline")).toContainText("correct");
+    await panel.getByText(/Evidence trail \(/).click();
     await ask("what else could it be");
     await expect(panel.locator(".st-hero")).toContainText("Transfer");
     await expect(panel.locator(".st-hero")).toContainText("Inspection");

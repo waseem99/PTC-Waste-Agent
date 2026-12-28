@@ -80,3 +80,5 @@ WA-024, WA-026 and WA-027 — [Operator reasoning](uat/operator-reasoning.md) ad
 WA-024, WA-026 and WA-027 — [Shift planner rehearsal](uat/shift-supervisor.md) covers scoped evidence ordering, multilingual shift questions, case handover, reviewed outcomes and isolated replay. [Decision 0029](adr/0029-shift-supervisor.md) records provisional shift boundaries and optional local inference. Actual reports, operator acceptance and release approval remain open.
 
 WA-024, WA-026 and WA-027 — [Continuous investigation rehearsal](uat/investigation-loop.md) connects the rolling review, scoped technical findings, competing signals, correction history and fleet follow-up. [Decision 0030](adr/0030-investigation-loop.md) describes synthetic limits, controlled handoff and human verification.
+
+WA-024 and WA-026 — [Adaptive review](uat/adaptive-review.md) covers compound questions, latest hourly evidence, scoped priorities and case comparisons. [Decision 0031](adr/0031-adaptive-review.md) records advisory rules and limits.

@@ -1,3 +1,6 @@
+import { technicalQuestion } from "./advice";
+import { bundle, interpret, type Context as Conversation } from "./dialogue";
+import { readRows, type Row } from "./factory";
 import { consult, type Pulse } from "./continuity";
 import type { Session } from "./operatorModel";
 import { inquiry, readShift, brief, stamp } from "./shift";
@@ -20,6 +23,7 @@ export type Context = {
   canDraft: boolean;
 };
 export type Reply = {
+  dialogue?: Conversation;
   shift?: boolean;
   plan?: PlanScope;
   historical?: Pick<PlanScope, "ids" | "range" | "partial">;
@@ -36,7 +40,11 @@ export type Reply = {
 };
 export async function answer(raw: string, ctx: Context, previous?: Reply, optIn = false): Promise<Reply> {
   if (ctx.shiftRole && raw.length <= 350) {
-    if (ctx.activeCase && (!previous || previous.machine.id === ctx.current.id) && consult(raw)) {
+    if (
+      ctx.activeCase &&
+      (!previous || previous.machine.id === ctx.current.id) &&
+      (consult(raw) || technicalQuestion(raw))
+    ) {
       const id = ctx.activeCase.id;
       const data = await request<{ runs: Record<string, Session>; pulse: Record<string, Pulse> }>(
         "/studio?" + new URLSearchParams({ equipment_id: ctx.current.id, role: ctx.shiftRole }),
@@ -44,7 +52,8 @@ export async function answer(raw: string, ctx: Context, previous?: Reply, optIn 
       const p = data.pulse[id],
         s = data.runs[id];
       if (s && p) {
-        const reply = consult(raw, s, p)!;
+        const explanation = technicalQuestion(raw, s, p);
+        const reply = explanation ? { text: explanation, draft: undefined } : consult(raw, s, p)!;
         return {
           machine: ctx.current,
           caseId: id,
@@ -54,6 +63,27 @@ export async function answer(raw: string, ctx: Context, previous?: Reply, optIn 
           engine: "Verified session data",
           source: "Linked case · " + p.tag + " · edition " + p.edition,
         };
+      }
+    }
+    const scope: Row[] = ctx.items.map((machine) => ({ machine, values: {}, sources: [] }));
+    const current = scope.find((r) => r.machine.id === (previous?.machine ?? ctx.current).id);
+    if (current) {
+      const parsed = interpret(raw, scope, current, previous?.dialogue);
+      if (parsed && !("clarify" in parsed) && (parsed.fields.length > 1 || previous?.dialogue)) {
+        const [actual] = await readRows([parsed.line.machine], ctx.range, ["rate", "stops", "downtime"]);
+        Object.assign(parsed.line, actual);
+        const report = bundle(raw, scope, current, ctx.range, previous?.dialogue)!;
+        return {
+          text: report.text,
+          machine: actual.machine,
+          dialogue: report.memory,
+          source: report.source,
+          engine: "Scoped report checks",
+        };
+      }
+      if (parsed && "clarify" in parsed) {
+        const report = bundle(raw, scope, current, ctx.range, previous?.dialogue)!;
+        return { text: report.text, machine: current.machine };
       }
     }
     const intent = inquiry(raw, ctx.items, previous?.machine ?? ctx.current, !!previous?.shift);

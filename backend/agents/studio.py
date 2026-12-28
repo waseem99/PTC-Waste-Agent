@@ -11,7 +11,7 @@ from openpyxl import Workbook
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from backend.agents import investigation
+from backend.agents import adaptive, investigation
 from backend.ingestion.action_book import SHEETS, ReviewError, changes, parse_book
 from backend.ingestion.fleet import PROFILES
 from backend.intelligence.admin import known
@@ -550,7 +550,15 @@ def view(engine, principal, eq, *, pulse_only=False):
             run["decision"] = investigation.decide(run, pinned) if pinned else None
         pulse = investigation.monitor(conn, eq, runs)
         if pulse_only:
-            return dict(equipment_id=eq, pulse=pulse)
+            return dict(
+                equipment_id=eq,
+                pulse=pulse,
+                latest=adaptive.latest(conn, eq),
+                pending=adaptive.pending(conn, eq, principal),
+            )
+        matches = adaptive.learn(runs, pulse)
+        for cid, p in pulse.items():
+            runs[cid]["advice"] = adaptive.branches(runs[cid], p, matches[cid])
         return dict(
             edition=number,
             book=book,
@@ -658,6 +666,7 @@ def require_review(conn, case, operation, report_id=None):
             and state["case_version"] == case["row_version"],
             "confirm_evidence_first",
         )
+        check(adaptive.baseline_matches(conn, case, state), "updated_evidence")
     else:
         check(
             state["phase"] == "attested"
@@ -807,6 +816,10 @@ def advance_studio(engine, principal, eq, body):
                     and phase in {"physical", "review", "paused"},
                     "invalid_transition",
                 )
+                if op in {"physical", "continue", "exclude", "support"}:
+                    check(
+                        adaptive.baseline_matches(conn, case, state), "updated_evidence"
+                    )
                 if op == "pause" and phase != "paused":
                     state.update(phase="paused", resume=phase)
                 elif op == "continue" and phase == "paused":
@@ -839,15 +852,6 @@ def advance_studio(engine, principal, eq, body):
                         state.update(phase="refer", reason="Unknown")
                 elif op == "support" and phase == "review" and body.evidence.strip():
                     investigation.confirm(state, book, body)
-                    measured = summarize(conn, eq, case["starts_at"], case["ends_at"])
-                    check(
-                        measured["complete"]
-                        and measured["tags_complete"]
-                        and measured["valid_counts"]
-                        and "latest_source_rejected" not in measured["warnings"]
-                        and measured["report_ids"] == state["baseline"],
-                        "updated_evidence",
-                    )
                     state["phase"] = "supported"
                 elif op == "refer" and body.reason in {
                     "Unconfirmed",

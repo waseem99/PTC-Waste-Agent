@@ -54,7 +54,7 @@ def choose(allowed, signals, transport=None):
         "messages": [
             {
                 "role": "system",
-                "content": "Select one next evidence check for a synthetic investigation. Prioritize missing evidence, then recurrence, then coincident signals. Call exactly one tool. Never answer in text.",
+                "content": "Select one next evidence check for a synthetic investigation. Prioritize missing evidence, then recurrence, then coincident stops, then quality signals. Otherwise prefer trend when available. Call exactly one tool. Never answer in text.",
             },
             {"role": "user", "content": json.dumps(flags)},
         ],

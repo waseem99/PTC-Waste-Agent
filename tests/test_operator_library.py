@@ -145,7 +145,7 @@ def test_library_lifecycle(client, monkeypatch):
     move("withdraw", err="demo_writes_disabled")
 
 
-def test_diagnosis_and_independent_evidence(client):
+def test_diagnosis_and_independent_evidence(client, monkeypatch):
     c = client
     row = next(
         r
@@ -197,6 +197,11 @@ def test_diagnosis_and_independent_evidence(client):
     step(2, "pause")
     step(3, "support", "invalid_transition", evidence="TEST")
     step(3, "continue")
+    with monkeypatch.context() as m:
+        m.setattr("backend.agents.adaptive.baseline_matches", lambda *args: False)
+        assert get(c)["pulse"][case]["status"] == "changed"
+        step(4, "exclude", "updated_evidence")
+        step(4, "support", "updated_evidence", evidence="Sample")
     step(4, "exclude")
     assert get(c)["runs"][case]["trail"][-1]["action"] == "TEST-03"
     step(4, "pause", "version_conflict")

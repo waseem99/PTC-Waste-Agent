@@ -22,6 +22,7 @@ export type Book = {
 };
 export type Scope = { tag: string; channel: string; sku: string; edition: number };
 export type Session = {
+  advice?: import("./advice").Recommendation;
   decision?: Decision | null;
   baseline?: string[];
   readings?: Record<string, { value: number; reference: string }>;
