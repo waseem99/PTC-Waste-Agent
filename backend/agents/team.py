@@ -194,8 +194,8 @@ def brief(conn, eq, end, config, tab):
     )
 
 
-def read(engine, role):
-    cfg = policy()
+def read(engine, role, *, config=None):
+    cfg = config or policy()
     principal = Principal("demo-" + role, role, frozenset(PROFILES))
     with engine.connect() as conn:
         begin_read(conn)

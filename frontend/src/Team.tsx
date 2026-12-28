@@ -145,7 +145,7 @@ export function Outcome({ p }: { p: Pulse }) {
   const [tone, label] = outcome(p);
   return <span className={"tm-outcome " + tone}>{label}</span>;
 }
-function Trace({ l }: { l: Line }) {
+export function Trace({ l }: { l: Line }) {
   const points = [...l.observed, ...l.projected],
     floor = Math.min(...points),
     ceiling = Math.max(...points);

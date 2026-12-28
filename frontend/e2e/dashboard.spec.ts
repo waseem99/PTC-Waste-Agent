@@ -402,3 +402,5 @@ import "./operations";
 import "./team";
 import "./shift-lab";
 import "./command";
+
+import "./factory-demo";
