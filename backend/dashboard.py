@@ -513,6 +513,20 @@ def router(engine):
             fail(RuleError("forbidden"))
         return fixed()
 
+    @api.get("/studio/strategy-lab")
+    def strategy_comparison(seed: int = Query(ge=1, le=999999)):
+        from backend.agents.strategy_lab import compare
+        if engine.dialect.name != "sqlite":
+            fail(RuleError("forbidden"))
+        return compare(seed)
+
+    @api.get("/studio/strategy-benchmark")
+    def strategy_benchmark():
+        from backend.agents.strategy_lab import benchmark
+        if engine.dialect.name != "sqlite":
+            fail(RuleError("forbidden"))
+        return benchmark()
+
     @api.get("/studio/practice")
     def practice(equipment_id:str, role:Literal["manager","operator","reviewer"], story:str, response:str="scripted"):
         from backend.agents import lab

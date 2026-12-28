@@ -102,3 +102,5 @@ WA-024, WA-026 and WA-027 — [Open shift and agent benchmarks](uat/open-shift.m
 WA-024, WA-026 and WA-027 — [Predictive review](uat/predictive-review.md) compares shift-end estimates, highlights uncertainty and automatically examines competing signals and simulated responses. [Decision 0040](adr/0040-predictive-review.md) defines the training partitions, advisory margin and evidence limits.
 
 WA-024, WA-026 and WA-027 — [Operator conversation](uat/operator-conversation.md) connects guided observations, bilingual follow-up questions, visible specialist activity, prior verified examples and response checks. [Decision 0041](adr/0041-operator-conversation.md) sets the scope for memory and outcome labels.
+
+WA-024, WA-026 and WA-027 — [Strategy lab](uat/strategy-lab.md) compares four automated policies on simultaneous, recurring, intermittent and shared synthetic defects. [Decision 0042](adr/0042-strategy-lab.md) defines the cutoff, intervention limits, outcome scoring and reserved replay set.

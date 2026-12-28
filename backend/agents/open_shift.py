@@ -171,7 +171,7 @@ def library(eq):
     return studio.active([], eq)
 
 
-def assess(history, sources, choices=""):
+def assess(history, sources, choices="", *, archive=True):
     lines, work, plans = {}, {}, {}
     for eq in LINES:
         edition, book = library(eq)
@@ -184,12 +184,12 @@ def assess(history, sources, choices=""):
             book,
         )
         treated = any(choice(eq, i) in choices for i in (0, 1))
-        if line["decision"]["estimate"] and not treated:
+        if line["decision"]["estimate"] and archive and not treated:
             line["decision"]["estimate"] = projection.predict(
                 eq, [frame[eq] for frame in history]
             )
         line["decision"]["simulation"] = True
-        if not treated:
+        if archive and not treated:
             for tag, trial in line["decision"]["comparison"].items():
                 if tag in line["recent"]["matches"]:
                     trial["paired"] = projection.paired(

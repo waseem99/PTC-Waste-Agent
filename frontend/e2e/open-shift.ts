@@ -148,3 +148,74 @@ test("open shift | explain the response, challenge a conflict and withhold unsup
   await evidence.screenshot({ path: "test-results/screenshots/predictive-options.png" });
   expect(writes).toEqual([]);
 });
+
+test("strategy lab | four autonomous runs, report holds and after-shift audit", async ({ page }) => {
+  const { panel, click, hour, writes } = await setup(page);
+  await click("Simulate D-A response");
+  await hour(2);
+  await click("Strategy lab");
+  const lab = panel.getByRole("region", { name: "Strategy lab" });
+  await expect(lab.getByRole("button", { name: "Coordinated", exact: true })).toContainText(
+    "39 waste units avoided",
+  );
+  await expect(lab).toContainText("24 units");
+  await click("Review hour 2");
+  await expect(lab.getByRole("status")).toContainText("Multiple defects");
+  await expect(lab.getByRole("status")).toContainText("Shared across machines");
+  mkdirSync("test-results/screenshots", { recursive: true });
+  await page.setViewportSize({ width: 1440, height: 1800 });
+  await lab.screenshot({ path: "test-results/screenshots/strategy-comparison.png", animations: "disabled" });
+  await click("Review hour 4");
+  await expect(lab.getByRole("status")).toContainText("Quality delayed");
+  await lab.locator(".sr-replay summary").click();
+  await expect(lab.locator(".sr-evidence").first()).toContainText("Pending");
+  await click("Review hour 5");
+  await expect(lab.getByRole("status")).toContainText("recovered");
+  await expect(lab.locator(".sr-evidence").first()).toContainText("Delayed H4 inspections");
+  await click("Review hour 7");
+  await expect(lab.getByRole("status")).toContainText("Intermittent");
+  await click("Review hour 8");
+  await click("Play shift");
+  await expect(lab.getByRole("heading", { name: /Hour 1 of 8/ })).toBeVisible();
+  await click("Pause replay");
+  await lab.locator(".sr-audit summary").click();
+  await expect(lab.locator(".sr-audit button")).toHaveCount(9);
+  await expect(lab.locator(".sr-audit button").filter({ hasText: "Missed" })).toHaveCount(2);
+  await click("Sustained");
+  await expect(lab.locator(".sr-facts")).toContainText("12 units");
+  await click("Back to open shift");
+  await hour(2);
+  await expect(panel.locator(".os-impact")).toContainText("· -4");
+  expect(writes).toEqual([]);
+});
+
+test("strategy lab | mobile benchmark, reserved replay and retry", async ({ page }) => {
+  const { panel, btn, click, writes } = await setup(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/studio/strategy-lab?*", (r) => r.abort(), { times: 1 });
+  await click("Strategy lab");
+  await click("Retry comparison");
+  const lab = panel.locator(".sr");
+  await expect(lab.locator(".sr-cards")).toBeVisible();
+  await lab.getByLabel("Strategy seed").fill("0");
+  await expect(btn("Run comparison")).toBeDisabled();
+  await lab.getByLabel("Strategy seed").fill("109");
+  await click("Reserved shifts");
+  await expect(lab).toContainText("64 RESERVED SHIFTS", { timeout: 80000 });
+  await expect(btn("Coordinated")).toContainText("1701 waste units avoided");
+  await expect(btn("Immediate")).toContainText("114 unnecessary");
+  await expect.poll(() => lab.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  mkdirSync("test-results/screenshots", { recursive: true });
+  await page.mouse.move(1, 1);
+  await page.setViewportSize({ width: 390, height: 1700 });
+  await lab.screenshot({ path: "test-results/screenshots/strategy-mobile.png", animations: "disabled" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await lab.getByRole("button", { name: /Replay seed 810008/ }).click();
+  await expect(lab.getByLabel("Strategy seed")).toHaveValue("810008");
+  await expect(btn("Coordinated")).toContainText("2 missed");
+  await expect.poll(() => lab.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  await click("New scenario");
+  await expect(lab.getByLabel("Strategy seed")).not.toHaveValue("810008");
+  await expect(lab.locator(".sr-cards")).toBeVisible();
+  expect(writes).toEqual([]);
+});
