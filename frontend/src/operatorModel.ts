@@ -32,7 +32,16 @@ export type Session = {
   reason?: string;
   recurrence: boolean;
   pinned: Book | null;
-  trail: { actor: string; evidence: string; time: string; operation: string; action: string }[];
+  starts_at?: string;
+  ends_at?: string;
+  trail: {
+    event?: string;
+    actor: string;
+    evidence: string;
+    time: string;
+    operation: string;
+    action: string;
+  }[];
 };
 type Revision = {
   id: string;
@@ -40,6 +49,8 @@ type Revision = {
   version: number;
   status: string;
   payload: {
+    base: number;
+    rehearsal?: { scenarios: number; removed: string[] };
     reviewer?: string;
     source: string;
     fingerprint: string;
@@ -47,7 +58,24 @@ type Revision = {
     delta: Record<string, Record<string, string[]>>;
   };
 };
-type Snapshot = { book: Book | null; edition: number; runs: Record<string, Session>; revisions: Revision[] };
+export type Effect = {
+  report: string;
+  reports: string[];
+  production: number;
+  waste: number;
+  before_waste: number;
+  before_production: number;
+  units: number;
+  action: string;
+  recurring: boolean;
+};
+type Snapshot = {
+  effects: Record<string, Effect>;
+  book: Book | null;
+  edition: number;
+  runs: Record<string, Session>;
+  revisions: Revision[];
+};
 export function useBook(id: string, role: string) {
   const [loaded, set] = useState<{ id: string; role: string; token: number; book: Snapshot }>(),
     [failure, fail] = useState(""),

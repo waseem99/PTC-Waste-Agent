@@ -6,6 +6,9 @@ import { readRows, type Row, value } from "./factory";
 import { reconciled, spikeLabel, spikes, spikeRule } from "./briefing";
 import { answer, type Reply } from "./tools";
 import { phrasing } from "./phrasing";
+import { Watch } from "./Watch";
+import { reason, type Advice, type Topic, nextCheck, comparison, impactLabel } from "./reasoning";
+import { available } from "./intent";
 import { Voice, useVoice } from "./Voice";
 import { useBook, opening, routeCommand, horizon } from "./operatorModel";
 import { Diagnosis } from "./Diagnose";
@@ -24,23 +27,72 @@ type Props = {
 };
 export function Studio(p: Props) {
   const [rows, set] = useState<Row[]>([]),
-    [error, fail] = useState("");
+    [pending, offer] = useState<Row[]>(),
+    [error, fail] = useState(""),
+    [version, restart] = useState(0);
   useEffect(() => {
-    let live = true;
-    readRows(p.items, p.range, ["rate", "stops", "downtime"])
-      .then((data) => {
-        if (live) set(data);
-      })
-      .catch(() => {
-        if (live) fail("Unable to reconcile the selected window.");
-      });
+    let live = true,
+      loading = false,
+      baseline = "";
+    const scan = async () => {
+      if (loading || !live) return;
+      loading = true;
+      try {
+        const data = await readRows(p.items, p.range, ["rate", "stops", "downtime"]);
+        if (!live) return;
+        const key = JSON.stringify(data);
+        if (!baseline) {
+          baseline = key;
+          set(data);
+        } else offer(key !== baseline ? data : undefined);
+        fail("");
+      } catch {
+        if (live) fail("Window refresh failed. Check coverage.");
+      } finally {
+        loading = false;
+      }
+    };
+    scan();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) scan();
+    }, 60000);
     return () => {
       live = false;
+      clearInterval(timer);
     };
-  }, [p.items, p.range]);
-  return rows.length ? <Console {...p} rows={rows} /> : <p>{error || "Reconciling line evidence…"}</p>;
+  }, [p.items, p.range, version]);
+  return rows.length ? (
+    <Console
+      key={version}
+      {...p}
+      rows={rows}
+      refresh={
+        pending || error
+          ? () => {
+              set([]);
+              offer(undefined);
+              restart((x) => x + 1);
+            }
+          : undefined
+      }
+      warning={error}
+    />
+  ) : (
+    <p>{error || "Reconciling line evidence…"}</p>
+  );
 }
-function Console({ items, current, range, role, enabled, active, open, rows }: Props & { rows: Row[] }) {
+function Console({
+  items,
+  current,
+  range,
+  role,
+  enabled,
+  active,
+  open,
+  rows,
+  refresh,
+  warning,
+}: Props & { rows: Row[]; refresh?: () => void; warning: string }) {
   const intro = opening(rows, range);
   const [row, focus] = useState(
     active ? rows.find((r) => r.machine.id === current.id) || intro.row : intro.row,
@@ -55,10 +107,37 @@ function Console({ items, current, range, role, enabled, active, open, rows }: P
   const [last, remember] = useState<Reply>(),
     [busy, wait] = useState(false),
     [full, expand] = useState(false);
-  const [questions, save] = useState<string[]>([]);
+  const [sequence, advance] = useState(0);
+  const [turns, save] = useState<{ question: string; response: string; source: string; line: string }[]>([]);
+  const [topic, discuss] = useState<Topic | undefined>(active ? "technical" : undefined),
+    [choices, offer] = useState<Row[]>(),
+    [model, enable] = useState(false),
+    [hasModel, detect] = useState(false),
+    [resultId, result] = useState("");
+  useEffect(() => {
+    let live = true;
+    available().then((v) => {
+      if (live) detect(v);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   const voice = useVoice(),
     technical = view === "Diagnose",
     lib = useBook(row.machine.id, role);
+  const session = lib.result?.runs[picks[row.machine.id]];
+  const sessionVersion = useRef("");
+  useEffect(() => {
+    if (!session || !technical) return;
+    const key = [session.case_id, session.version, session.pinned !== null].join("/");
+    if (key !== sessionVersion.current) {
+      sessionVersion.current = key;
+      voice.stop();
+      say(row.machine.name + " · " + nextCheck(session));
+      discuss("technical");
+    }
+  }, [session, technical, row]);
   const board = useRef<HTMLDivElement>(null);
   const usable = (r: Row) => reconciled([r], range);
   const name = row.machine.name;
@@ -76,6 +155,17 @@ function Console({ items, current, range, role, enabled, active, open, rows }: P
   const handoff = (id: string) => open(row.machine.id, id);
   function change(next: View, r = row) {
     voice.stop();
+    offer(undefined);
+    result("");
+    discuss(
+      next === "Diagnose"
+        ? "technical"
+        : next === "Forecast"
+          ? "forecast"
+          : next === "Categories"
+            ? "tags"
+            : undefined,
+    );
     scene(next);
     if (next === "Briefing") r = intro.row;
     if (r !== row) {
@@ -87,9 +177,7 @@ function Console({ items, current, range, role, enabled, active, open, rows }: P
       {
         Briefing: intro.text,
         Status: description(r),
-        Diagnose:
-          r.machine.name +
-          " · Check the measured case, tag and channel. A signal alone cannot prove a cause.",
+        Diagnose: r.machine.name + " · " + nextCheck(r === row ? session : undefined),
         Categories:
           r.machine.name + " · Compare observed tag counts with published review paths. Tags can overlap.",
         Forecast:
@@ -102,46 +190,117 @@ function Console({ items, current, range, role, enabled, active, open, rows }: P
       }[next],
     );
   }
+  function respond(question: string, a: Advice) {
+    voice.stop();
+    if (a.row !== row) result("");
+    remember(undefined);
+    focus(a.row);
+    scene(a.view);
+    discuss(a.topic);
+    offer(a.choices);
+    say(a.text);
+    advance((x) => x + 1);
+    save((old) =>
+      [...old, { question, line: a.row.machine.name, response: a.text, source: a.source }].slice(-10),
+    );
+  }
   async function ask(s: string) {
     const question = s.trim();
-    save((prev) => [question, ...prev].slice(0, 5));
+    if (!question || busy) return;
+    if (refresh) {
+      say("Refresh the changed window before asking another question.");
+      return;
+    }
     const normalized = phrasing(question, items);
+    if (/^(forget|clear conversation|start over)$/.test(normalized)) {
+      save([]);
+      remember(undefined);
+      savePick({});
+      change("Briefing");
+      return;
+    }
+    const response = reason(question, {
+      rows,
+      row,
+      range,
+      view,
+      topic,
+      choices,
+      session,
+      effect: lib.result?.effects[resultId],
+    });
+    if (response) {
+      respond(question, response);
+      return;
+    }
     const route = routeCommand(normalized);
-    if (route === "hold") {
-      say("No changes made. Use the case controls for a reviewed action.");
-      return;
-    }
-    if (route) {
-      change(route, route === "Status" && /top losses/i.test(s) ? intro.row : row);
-      return;
-    }
-    const match = items.find((m) =>
-      [m.name, m.code].some((n) =>
-        ["", "show ", "inspect ", "diagnose ", "status of ", "investigate "].some(
-          (prefix) => normalized.replace(/[?.!]$/, "") === prefix + n.toLowerCase(),
-        ),
-      ),
-    );
-    if (match) {
-      change(
-        /^(inspect|diagnose|investigate)/.test(normalized) ? "Diagnose" : "Status",
-        rows.find((r) => r.machine.id === match.id),
-      );
+    if (route && route !== "hold") {
+      change(route);
+      const r = route === "Briefing" ? intro.row : row;
+      const text =
+        route === "Briefing"
+          ? intro.text
+          : route === "Status"
+            ? description(r)
+            : route === "Diagnose"
+              ? r.machine.name + " · " + nextCheck(session)
+              : route === "Log"
+                ? r.machine.name + " · Review observed outcomes across all dates."
+                : route === "Categories"
+                  ? r.machine.name + " · Compare recorded tags and library mappings."
+                  : "Review the selected line forecast.";
+      respond(question, {
+        row: r,
+        view: route,
+        text,
+        topic:
+          route === "Diagnose"
+            ? "technical"
+            : route === "Categories"
+              ? "tags"
+              : route === "Forecast"
+                ? "forecast"
+                : undefined,
+        source: "Operator console",
+      });
       return;
     }
     wait(true);
     try {
-      const reply = await answer(question, { current: row.machine, items, range, canDraft: false }, last);
+      const reply = await answer(
+        question,
+        { current: row.machine, items, range, canDraft: false },
+        last,
+        model,
+      );
+      const r = rows.find((r) => r.machine.id === reply.machine.id) || row;
+      respond(question, {
+        row: r,
+        view: reply.intent === "guidance" ? "Diagnose" : reply.intent === "tags" ? "Categories" : "Status",
+        text: reply.text,
+        source: [reply.engine, reply.source].filter(Boolean).join(" · ") || "Scoped evidence",
+      });
       remember(reply);
-      say(reply.text);
-      const target = rows.find((r) => r.machine.id === reply.machine.id);
-      if (target) focus(target);
-      scene(reply.intent === "guidance" ? "Diagnose" : reply.intent === "tags" ? "Categories" : "Status");
     } catch {
       say("Evidence unavailable. Choose the line and time again.");
+      remember(undefined);
+      discuss(undefined);
+      offer(undefined);
     } finally {
       wait(false);
     }
+  }
+  function chooseLine(r: Row) {
+    const a = reason(r.machine.code, {
+      rows,
+      row: r,
+      range,
+      view,
+      topic: topic || "rise",
+      session: lib.result?.runs[picks[r.machine.id]],
+    });
+    if (a) respond(r.machine.name, a);
+    else change("Status", r);
   }
   useEffect(() => {
     if (!full) return;
@@ -169,6 +328,15 @@ function Console({ items, current, range, role, enabled, active, open, rows }: P
           {full ? <Minimize size={16} /> : <Expand size={16} />}
         </button>
       </div>
+      {refresh && (
+        <div className="st-caution" role="alert">
+          {warning ||
+            "Source data changed. Previous snapshot shown. Refresh clears the current conversation and unsaved inputs."}{" "}
+          <button onClick={refresh} disabled={busy}>
+            Refresh snapshot
+          </button>
+        </div>
+      )}
       <div className="st-tabs">
         {tabs.map((t) => (
           <button disabled={busy} aria-pressed={view === t} key={t} onClick={() => change(t)}>
@@ -189,9 +357,61 @@ function Console({ items, current, range, role, enabled, active, open, rows }: P
             {busy ? "REVIEWING" : voice.listening ? "LISTENING" : name}
           </span>
           <p aria-live="polite">{speech}</p>
+          {turns.at(-1)?.response === speech && <small>{turns.at(-1)?.source}</small>}
         </div>
       </div>
-      <Voice voice={voice} ask={ask} busy={busy} text={speech} technical={technical} />
+      <Voice
+        turn={sequence}
+        line={row.machine.id}
+        voice={voice}
+        ask={ask}
+        busy={busy}
+        text={speech}
+        technical={technical}
+      />
+      {choices?.length ? (
+        <div className="st-actions">
+          {choices.map((r) => (
+            <button disabled={busy || !!refresh} key={r.machine.id} onClick={() => chooseLine(r)}>
+              Choose {r.machine.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div className="st-actions st-options">
+        {session && (
+          <button disabled={busy} onClick={() => ask(technical ? "back to waste agent" : "next check")}>
+            {technical ? "Return to analysis" : "Resume technical review"} · {session.scope.tag}
+          </button>
+        )}
+        {hasModel && (
+          <label>
+            <input type="checkbox" checked={model} onChange={(e) => enable(e.target.checked)} /> On-device
+            intent model
+          </label>
+        )}
+        {!!turns.length && (
+          <details className="st-thread">
+            <summary>
+              Conversation · {turns.length} {turns.length === 1 ? "exchange" : "exchanges"}
+            </summary>
+            {turns.map((t, i) => (
+              <article key={i}>
+                <small>
+                  {t.line} · {t.source}
+                </small>
+                <p>
+                  <b>{t.question}</b>
+                </p>
+                <p>{t.response}</p>
+              </article>
+            ))}
+            <button disabled={busy} onClick={() => ask("clear conversation")}>
+              Clear conversation
+            </button>
+          </details>
+        )}
+      </div>
       <div className="st-lines">
         {rows.map((r) => (
           <button
@@ -219,20 +439,41 @@ function Console({ items, current, range, role, enabled, active, open, rows }: P
       </div>
       {view === "Briefing" && (
         <div className="st-actions">
-          {["What are my top losses?", "Bring in technical agent", "8-hour forecast", "Waste categories"].map(
-            (q) => (
-              <button key={q} disabled={busy} onClick={() => ask(q)}>
-                {q}
-              </button>
-            ),
-          )}
+          {[
+            "What needs attention?",
+            "What are my top losses?",
+            "Bring in technical agent",
+            "8-hour forecast",
+            "Waste categories",
+          ].map((q) => (
+            <button key={q} disabled={busy} onClick={() => ask(q)}>
+              {q}
+            </button>
+          ))}
         </div>
+      )}
+      {view === "Briefing" && (
+        <Watch
+          rows={rows}
+          range={range}
+          busy={busy || !!refresh}
+          choose={(r) =>
+            respond("Review " + r.machine.name, {
+              row: r,
+              view: "Status",
+              topic: "rise",
+              text: comparison(r, range) + " Investigate this line?",
+              source: "Last six hours",
+            })
+          }
+        />
       )}
       {view === "Status" && (
         <div className="studio-split">
           <div>
             <h3>{name} · Recorded evidence</h3>
             <p>{description(row)}</p>
+            <p>{comparison(row, range)}</p>
             <p>
               {fmt(value(row, "stops"))} unplanned stops · {fmt(value(row, "downtime"))} min downtime
             </p>
@@ -289,7 +530,12 @@ function Console({ items, current, range, role, enabled, active, open, rows }: P
         <Diagnosis
           key={row.machine.id}
           initial={picks[row.machine.id]}
-          onPick={(id) => savePick({ ...picks, [row.machine.id]: id })}
+          onPick={(id) => {
+            savePick({ ...picks, [row.machine.id]: id });
+            discuss("technical");
+            say(name + " · " + nextCheck(lib.result?.runs[id]));
+            voice.stop();
+          }}
           row={row}
           library={lib}
           role={role}
@@ -299,14 +545,26 @@ function Console({ items, current, range, role, enabled, active, open, rows }: P
         />
       )}
       {view === "Forecast" && <Outlook rows={rows} focus={row} range={range} />}
-      {view === "Log" && <Log key={row.machine.id} focus={row} open={handoff} />}
-      {questions.length > 0 && (
-        <details className="st-recent">
-          <summary>Recent questions</summary>
-          {questions.map((s, i) => (
-            <p key={i}>{s}</p>
-          ))}
-        </details>
+      {view === "Log" && (
+        <Log
+          key={row.machine.id}
+          focus={row}
+          effects={lib.result?.effects || {}}
+          select={(id) => {
+            const e = lib.result?.effects[id];
+            if (e) {
+              result(id);
+              respond("Discuss result " + id.slice(0, 8), {
+                row,
+                view: "Log",
+                topic: "results",
+                text: name + " · " + impactLabel(e),
+                source: "Reviewed follow-ups",
+              });
+            }
+          }}
+          open={handoff}
+        />
       )}
     </div>
   );

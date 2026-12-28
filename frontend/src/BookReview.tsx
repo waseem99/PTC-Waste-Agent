@@ -79,6 +79,7 @@ export function Index({ book }: { book: Book }) {
 }
 export function BookReview({ id, role, enabled }: { id: string; role: string; enabled: boolean }) {
   const { result, failure, reload } = useBook(id, role);
+  const [accepted, accept] = useState<Record<number, boolean>>({});
   const [file, pick] = useState<File>(),
     [note, tell] = useState(""),
     [busy, lock] = useState(false);
@@ -99,6 +100,7 @@ export function BookReview({ id, role, enabled }: { id: string; role: string; en
         version,
         workbook,
         fingerprint,
+        accept_removals: accepted[version] || false,
       });
       tell("Revision updated. Check the history below.");
       reload();
@@ -159,6 +161,29 @@ export function BookReview({ id, role, enabled }: { id: string; role: string; en
             {r.actor} · {r.payload.reviewer || "Awaiting independent review"} · file{" "}
             {r.payload.source.slice(0, 12)}
           </small>
+          {r.payload.rehearsal && (
+            <p>
+              {r.payload.rehearsal.scenarios} path checks passed · based on edition {r.payload.base}
+            </p>
+          )}
+          {["pending", "approved"].includes(r.status) && r.payload.base !== result.edition && (
+            <p role="alert">A newer version was published. Stage a new comparison before proceeding.</p>
+          )}
+          {!!r.payload.rehearsal?.removed.length && (
+            <>
+              <p>Removed links · {r.payload.rehearsal.removed.join(", ")}</p>
+              {r.status === "pending" && role === "reviewer" && enabled && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!!accepted[r.version]}
+                    onChange={(e) => accept({ ...accepted, [r.version]: e.target.checked })}
+                  />{" "}
+                  I reviewed the removed links
+                </label>
+              )}
+            </>
+          )}
           {Object.entries(r.payload.delta).map(([group, delta]) =>
             Object.entries(delta).map(
               ([change, keys]) =>
@@ -183,7 +208,15 @@ export function BookReview({ id, role, enabled }: { id: string; role: string; en
                     ? ["withdraw"]
                     : []
               ).map((op) => (
-                <button key={op} disabled={busy} onClick={() => act(op, r.version, r.payload.fingerprint)}>
+                <button
+                  key={op}
+                  disabled={
+                    busy ||
+                    (["approve", "publish"].includes(op) && result.edition !== r.payload.base) ||
+                    (op === "approve" && !!r.payload.rehearsal?.removed.length && !accepted[r.version])
+                  }
+                  onClick={() => act(op, r.version, r.payload.fingerprint)}
+                >
                   {op} v{r.version}
                 </button>
               ))}

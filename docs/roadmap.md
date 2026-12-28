@@ -74,3 +74,5 @@ WA-024, WA-028, WA-035 and WA-037 — [Historical advisor review](uat/advisor.md
 WA-024 and WA-034 — [Operator review](uat/scoped-decisions.md) covers constrained scenarios, tied follow-ups, review alerts, validated read classification and incomplete feed snapshots. [Decision 0026](adr/0026-scoped-decisions.md) records assumptions and limits. Synthetic only.
 
 WA-026 and WA-027 — [Operator console rehearsal](uat/operator-studio.md) and [decision 0027](adr/0027-operator-studio.md) cover offline revision comparison, a synthetic training library, scoped investigation and independent follow-up checks. Production procedures, source reconciliation and operator sign-off remain open.
+
+WA-024, WA-026 and WA-027 — [Operator reasoning](uat/operator-reasoning.md) adds synthetic early warnings, contextual handoff, optional on-device intent and speech, event reassessment, revision checks and measured outcome comparisons. [Decision 0028](adr/0028-operator-reasoning.md) records the proposed assumptions and limits.

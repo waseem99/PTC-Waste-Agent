@@ -239,6 +239,7 @@ def revise(engine, principal, eq, body):
         latest, base = active(books, eq)
         if incoming:
             fingerprint = digest(incoming)
+            check(latest == body.version, "version_conflict")
             for prev in books:
                 if (
                     prev["payload"]["fingerprint"] == fingerprint
@@ -246,7 +247,6 @@ def revise(engine, principal, eq, body):
                     and (prev["version"] == latest or prev["payload"]["base"] == latest)
                 ):
                     return prev["id"]
-            check(latest == body.version, "version_conflict")
             check(not base or digest(base) != fingerprint, "no_changes")
             delta = changes(
                 {"sections": base} if base else None, {"sections": incoming}
@@ -257,6 +257,7 @@ def revise(engine, principal, eq, body):
                 sections=incoming,
                 base=latest,
                 delta=delta,
+                rehearsal=rehearse(incoming, base),
                 fingerprint=fingerprint,
             )
             ident = store(
@@ -282,6 +283,18 @@ def revise(engine, principal, eq, body):
             if row["status"] == status:
                 return ident
             check(row["status"] == required, "invalid_transition")
+            if op in ("approve", "publish"):
+                check(latest == payload["base"], "version_conflict")
+                report = rehearse(payload["sections"], base)
+                check(report == payload.get("rehearsal", report), "rehearsal_changed")
+                if op == "approve" and report["removed"]:
+                    check(body.accept_removals, "review_removals")
+                if op == "approve":
+                    payload["removals_reviewed"] = bool(report["removed"])
+                check(
+                    not report["removed"] or payload.get("removals_reviewed"),
+                    "review_removals",
+                )
             if op in ("approve", "reject"):
                 check(actor != row["actor"], "independent_review_required")
                 payload["reviewer"] = actor
@@ -346,6 +359,39 @@ def rank(book, tag, channel, companions, event, history):
     ]
 
 
+def rehearse(book, base):
+    """Exercise every scoped mapping with and without companion signals, across events."""
+    runs = 0
+    seen = set()
+    for m in book["mappings"].values():
+        key = (m["channel"], m["tag"])
+        check(
+            key not in seen
+            and m["actions"]
+            and set(m["actions"]) <= book["actions"].keys(),
+            "invalid_training_path",
+        )
+        seen.add(key)
+        for other in (
+            set(),
+            {v["tag"] for v in book["mappings"].values()} - {m["tag"]},
+        ):
+            for event in ["", *book["events"]]:
+                order = rank(book, m["tag"], m["channel"], other, event, {})
+                check(
+                    sorted(x["id"] for x in order) == sorted(m["actions"]),
+                    "invalid_training_path",
+                )
+                runs += 1
+    check(runs, "no_reviewed_path")
+    removed = []
+    for k, m in (base or {}).get("mappings", {}).items():
+        remaining = book["mappings"].get(k, {}).get("actions", [])
+        for item in sorted(set(m["actions"]) - set(remaining)):
+            removed.append(f"{m['tag']} / channel {m['channel']} / {item}")
+    return dict(scenarios=runs, removed=sorted(removed))
+
+
 def current_pair(conn, session):
     from backend.intelligence.targets import source_is_rejected
 
@@ -398,6 +444,83 @@ def latest_runs(conn, tab, eq):
     return result
 
 
+def impact(conn, eq, runs, books):
+    """Per reviewed case only. Follow-up reports can overlap between cases."""
+    result = {}
+    eligible = {k: v for k, v in runs.items() if v["phase"] == "attested"}
+    if not eligible:
+        return result
+    t = reflected(conn, "cases", "case_context", "waste_reports", "source_heads")
+    c, x, w, h = [
+        t[k] for k in ("cases", "case_context", "waste_reports", "source_heads")
+    ]
+    query = (
+        select(c.c.id, x.c.recurrence_of)
+        .join(x, x.c.case_id == c.c.id)
+        .where(c.c.equipment_id == eq)
+    )
+    recurrent = {r.recurrence_of for r in conn.execute(query) if r.recurrence_of}
+    closed = conn.scalars(
+        select(c.c.id).where(c.c.equipment_id == eq, c.c.status == "closed")
+    )
+    for cid in closed:
+        s = eligible.get(cid)
+        if (
+            not s
+            or not active(books, eq, s["scope"]["edition"])[1]
+            or not current_pair(conn, s)
+        ):
+            continue
+        ids = s["baseline"] + s["reports"]
+        if len(set(ids)) != 3:
+            continue
+        try:
+            verified = participation(
+                conn,
+                {
+                    "id": cid,
+                    "equipment_id": eq,
+                    "target_id": conn.scalar(
+                        select(c.c.target_id).where(c.c.id == cid)
+                    ),
+                },
+                s,
+                s["report"],
+            )
+        except RuleError:
+            continue
+        if verified != s["reports"]:
+            continue
+        found = {
+            r.id: r
+            for r in conn.execute(
+                select(w.c.id, w.c.production, w.c.waste)
+                .join(h, h.c.source_id == w.c.source_id)
+                .where(w.c.id.in_(ids), w.c.equipment_id == eq)
+            )
+        }
+        if len(found) != 3:
+            continue
+        before, a, b = [found[k] for k in ids]
+        output = a.production + b.production
+        waste = a.waste + b.waste
+        result[cid] = dict(
+            report=s["report"],
+            reports=s["reports"],
+            production=output,
+            waste=waste,
+            before_production=before.production,
+            before_waste=before.waste,
+            units=round(
+                (before.waste * output - waste * before.production) / before.production,
+                3,
+            ),
+            recurring=cid in recurrent,
+            action=s["queue"][s["index"]]["id"],
+        )
+    return result
+
+
 def view(engine, principal, eq):
     from backend.intelligence.common import begin_read
 
@@ -416,6 +539,7 @@ def view(engine, principal, eq):
             edition=number,
             book=book,
             runs=runs,
+            effects=impact(conn, eq, runs, versions_list),
             revisions=versions_list if principal.role != "operator" else [],
         )
 
@@ -525,7 +649,9 @@ def advance_studio(engine, principal, eq, body):
     actor = authorize(
         principal, eq, {"reviewer"} if op == "attest" else {"operator", "manager"}
     )
-    outcomes = action_outcomes(engine, eq)["outcomes"] if op == "begin" else []
+    history = action_outcomes(engine, eq) if op in ("begin", "observe") else {}
+    recurring = {r["recurrence_of"] for r in history.get("recurrences", [])}
+    outcomes = [r for r in history.get("outcomes", []) if r["case_id"] not in recurring]
     with write_tx(engine) as conn:
         t = reflected(
             conn, "configuration_versions", "audit_events", "cases", "case_context"
@@ -558,17 +684,8 @@ def advance_studio(engine, principal, eq, body):
         )
         books = versions(conn, tab, eq, BOOK)
         state = existing[0]["payload"] if existing else None
-        if op == "begin":
-            edition, book = active(books, eq)
-            check(edition == body.edition and book, "version_conflict")
-            check(
-                not state or state["case_version"] != body.case_version,
-                "invalid_transition",
-            )
-            check(
-                case["starts_at"] and case["ends_at"] and case["target_id"],
-                "measured_case_required",
-            )
+
+        def ordered(scope, book, event):
             data = summarize(conn, eq, case["starts_at"], case["ends_at"])
             check(
                 data["complete"]
@@ -580,11 +697,8 @@ def advance_studio(engine, principal, eq, body):
             )
             tags = {r["defect_id"] for r in data["pareto"] or [] if r["quantity"] > 0}
             check(
-                body.tag in tags and case["defect_id"] in {None, body.tag},
+                scope["tag"] in tags and case["defect_id"] in {None, scope["tag"]},
                 "tag_evidence_required",
-            )
-            scope = dict(
-                edition=edition, tag=body.tag, channel=body.channel, sku=body.sku
             )
             sessions = latest_runs(conn, tab, eq)
             prior = past(
@@ -596,9 +710,30 @@ def advance_studio(engine, principal, eq, body):
                 },
                 scope,
             )
-            queue = rank(
-                book, body.tag, body.channel, tags - {body.tag}, body.event, prior
+            return rank(
+                book,
+                scope["tag"],
+                scope["channel"],
+                tags - {scope["tag"]},
+                event,
+                prior,
+            ), data["report_ids"]
+
+        if op == "begin":
+            edition, book = active(books, eq)
+            check(edition == body.edition and book, "version_conflict")
+            check(
+                not state or state["case_version"] != body.case_version,
+                "invalid_transition",
             )
+            check(
+                case["starts_at"] and case["ends_at"] and case["target_id"],
+                "measured_case_required",
+            )
+            scope = dict(
+                edition=edition, tag=body.tag, channel=body.channel, sku=body.sku
+            )
+            queue, baseline = ordered(scope, book, body.event)
             state = dict(
                 scope=scope,
                 queue=queue,
@@ -606,7 +741,9 @@ def advance_studio(engine, principal, eq, body):
                 phase="physical",
                 trail=[],
                 event=body.event,
-                baseline=data["report_ids"],
+                baseline=baseline,
+                starts_at=case["starts_at"].isoformat(),
+                ends_at=case["ends_at"].isoformat(),
                 case_id=case["id"],
                 recurrence=bool(case["recurrence_of"]),
             )
@@ -641,12 +778,34 @@ def advance_studio(engine, principal, eq, body):
                     state["phase"] = state.pop("resume")
                 elif op == "physical" and phase == "physical":
                     state["phase"] = "review"
+                elif op == "observe" and phase == "review":
+                    check(
+                        body.evidence.strip() and body.event != state["event"],
+                        "new_observation_required",
+                    )
+                    ranked, ids = ordered(state["scope"], book, body.event)
+                    check(ids == state["baseline"], "updated_evidence")
+                    excluded = state["queue"][: state["index"]]
+                    removed = {q["id"] for q in excluded}
+                    state["queue"] = excluded + [
+                        q for q in ranked if q["id"] not in removed
+                    ]
+                    state["event"] = body.event
                 elif op == "exclude" and phase == "review":
                     if state["index"] + 1 < len(state["queue"]):
                         state["index"] += 1
                     else:
                         state.update(phase="refer", reason="Unknown")
                 elif op == "support" and phase == "review" and body.evidence.strip():
+                    measured = summarize(conn, eq, case["starts_at"], case["ends_at"])
+                    check(
+                        measured["complete"]
+                        and measured["tags_complete"]
+                        and measured["valid_counts"]
+                        and "latest_source_rejected" not in measured["warnings"]
+                        and measured["report_ids"] == state["baseline"],
+                        "updated_evidence",
+                    )
                     state["phase"] = "supported"
                 elif op == "refer" and body.reason in {
                     "Unconfirmed",
@@ -664,7 +823,10 @@ def advance_studio(engine, principal, eq, body):
             dict(
                 operation=op,
                 actor=actor,
-                evidence=body.evidence,
+                evidence=body.evidence
+                if op in {"observe", "support", "exclude", "refer"}
+                else "",
+                event=state["event"],
                 time=timestamp(),
                 action=state["queue"][0]["id"] if op == "begin" else prior_action,
             )
@@ -694,6 +856,7 @@ class Revision(BaseModel):
     version: int = Field(strict=True, ge=0)
     workbook: str = Field(default="", max_length=64000)
     fingerprint: str = ""
+    accept_removals: bool = Field(default=False, strict=True)
 
 
 class Step(BaseModel):
@@ -703,6 +866,7 @@ class Step(BaseModel):
     operation: Literal[
         "begin",
         "physical",
+        "observe",
         "exclude",
         "support",
         "pause",

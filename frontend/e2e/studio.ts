@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { recovery } from "../src/reasoning";
 import { routeCommand, horizon, opening } from "../src/operatorModel";
 import type { Row } from "../src/factory";
 const date = (i: number) => new Date(Date.UTC(2020, 0, 1, i)).toISOString();
@@ -29,6 +30,10 @@ export function studioTests(history: boolean) {
       const forecast = horizon(rows, range, 20)!;
       expect(forecast.forecasts).toHaveLength(8);
       expect(forecast.forecasts[7]).toMatchObject({ n: 3, base: 0, model: 0, rate: 3.25, useTrend: false });
+      const estimate = recovery(rows, range, 20)!;
+      expect(estimate.output).toBe(400);
+      expect(estimate.projected).toBeCloseTo(104);
+      expect(estimate.difference).toBeCloseTo(20.8);
       expect(forecast.forecasts[7].scenario).toBeCloseTo(2.6);
       rows[0].k!.reports[3] = rows[0].k!.reports[1];
       expect(horizon(rows, range, 20)).toBeUndefined();
@@ -139,13 +144,11 @@ export function studioTests(history: boolean) {
       page.on("request", (r) => {
         if (r.url().endsWith("/studio/revisions")) sent++;
       });
-      await library
-        .getByLabel("Training workbook")
-        .setInputFiles({
-          name: "other.xlsx",
-          mimeType: "application/octet-stream",
-          buffer: Buffer.from("other"),
-        });
+      await library.getByLabel("Training workbook").setInputFiles({
+        name: "other.xlsx",
+        mimeType: "application/octet-stream",
+        buffer: Buffer.from("other"),
+      });
       await library.getByText("Stage revision").click();
       await expect(library).toContainText("No file was sent");
       expect(sent).toBe(0);
@@ -183,6 +186,14 @@ export function studioTests(history: boolean) {
       await expect(panel.getByLabel("Measured case")).toHaveValue(id);
       await click("Resume review");
       await expect(panel.getByLabel("Evidence reference")).toBeVisible();
+      await panel.getByLabel("Evidence reference").fill("Sample review");
+      await panel.getByLabel("Update reported event").selectOption("Batch change");
+      await expect(panel.getByText("Record supporting evidence")).toBeDisabled();
+      await click("Reassess evidence");
+      await expect(panel).toContainText("Batch change · Edition 1");
+      await panel.getByLabel("Operator question").fill("Why this check?");
+      await panel.getByLabel("Operator question").press("Enter");
+      await expect(panel.locator(".st-hero p")).toContainText("Batch change");
       await click("Focus mode");
       await page.mouse.move(0, 0);
       await page.screenshot({ path: "test-results/screenshots/session.png" });
