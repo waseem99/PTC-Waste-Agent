@@ -6,6 +6,7 @@ import { Inquiry, type Dialog } from "./Inquiry";
 import type { Row } from "./factory";
 import { selected } from "./Prediction";
 import "./open-shift.css";
+import { StrategyLab } from "./StrategyLab";
 
 type Total = { production: number; waste: number; rate: number };
 type Hour = { hour: number; decision: string | null; observed: Total; baseline: Total; late: boolean };
@@ -306,7 +307,8 @@ export function OpenShift({ rows }: { rows: Row[] }) {
     [focus, pick] = useState(""),
     [data, set] = useState<Shift>(),
     [failed, fail] = useState(false),
-    [scores, review] = useState(false);
+    [scores, review] = useState(false),
+    [lab, showLab] = useState(false);
   const ref = useRef<Dialog>(null);
   const label: Name = (id) => rows.find((r) => r.machine.id === id)?.machine.name || id;
   const start = (seed: number, choices = "", id = "") => {
@@ -352,8 +354,8 @@ export function OpenShift({ rows }: { rows: Row[] }) {
     }
   };
   const valid = /^[1-9]\d{0,5}$/.test(entered);
-  return (
-    <div className="os" role="region" aria-label="Unscripted shift">
+  const shift = (
+    <div hidden={lab} className="os" role="region" aria-label="Unscripted shift">
       <div className="os-controls">
         <form
           onSubmit={(e) => {
@@ -379,6 +381,7 @@ export function OpenShift({ rows }: { rows: Row[] }) {
         <button onClick={() => start(run.seed)}>
           <RotateCcw size={15} /> Restart shift
         </button>
+        <button onClick={() => showLab(true)}>Strategy lab</button>
         <button aria-expanded={scores} onClick={() => review(!scores)}>
           <Gauge size={15} />
           {scores ? "Back to shift" : "Agent benchmark"}
@@ -537,5 +540,15 @@ export function OpenShift({ rows }: { rows: Row[] }) {
         </>
       )}
     </div>
+  );
+  return (
+    <>
+      {shift}
+      {lab && (
+        <div className="os" role="region" aria-label="Unscripted shift">
+          <StrategyLab initial={run.seed} name={label} close={() => showLab(false)} />
+        </div>
+      )}
+    </>
   );
 }
