@@ -213,6 +213,8 @@ test("reasoning | inspect a different component, ask follow-ups, voice interrupt
   await expect(say).toContainText("Which line");
   await ask("yes");
   await expect(say).toContainText("Choose one");
+  await ask("haan");
+  await expect(say).toContainText("Choose one");
   await p.getByRole("button", { name: "Choose Machine 4" }).click();
   await expect(p.getByLabel("Measured case")).toBeVisible();
   await ask("clear conversation");

@@ -203,6 +203,7 @@ function Thread({
       );
     const follow = followQuestion(normalized, history.at(-1), plan);
     const supplemental = follow || contextReply(plan, memory, v.steps, normalized, v.text);
+    if (!inside && supplemental?.label === "Clarification" && !v.buttons.length) return;
     const direct = guidedRequest || (!!supplemental && supplemental.label !== "Clarification");
     if (!open && !start && !inside && !summaryQuery && !compare && !predict && !direct) return;
     if (disabled) return "Wait for the refreshed reports.";
