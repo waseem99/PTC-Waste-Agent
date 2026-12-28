@@ -15,6 +15,7 @@ export type Context = {
 };
 export type Reply = {
   plan?: PlanScope;
+  historical?: Pick<PlanScope, "ids" | "range" | "partial">;
   comparison?: Comparison;
   memory?: Comparison;
   text: string;

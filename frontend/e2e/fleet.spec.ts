@@ -511,6 +511,7 @@ test("advisor | decision challenge, subperiod, simulator and read isolation",asy
    await expect(log.last()).toContainText(re);
  }
  await ask("Which machine had the highest waste rate in the last 2 hours?",/14:00 UTC[\s\S]*Highest waste rate · Machine 3 · 4.8%/);
+ await ask("And downtime?",/14:00 UTC[\s\S]*Group · 0 min unplanned downtime/);
  await ask("Give me a daily management briefing",/294 \/ 7,700.*3.82%/);
  await ask("Action plan for DEMO-01 and DEMO-03",/180 \/ 3,500/);
  await ask("What is the waste rate of DEMO-02?",/3%/);

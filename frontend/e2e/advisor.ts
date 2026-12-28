@@ -53,6 +53,8 @@ export function advisorChecks(ctx: Context) {
     ["Give me a briefing for last Friday", /one UTC date/],
     ["Action plan with a 120% reduction", /Specify one/],
     ["Did Mill4 waste fewer units than Mill1?", /No.*16.*10/],
+    ["What should we prioritize first?", /Review first · Mill3/],
+    ["Which machine had most waste and downtime in the last 2 hours?", /single measure/],
     ["Was waste 6%?", /Specify a machine/],
     ["Was waste -5% on Mill1?", /Specify one/],
   ] as [string, RegExp][])

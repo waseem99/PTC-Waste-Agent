@@ -111,6 +111,12 @@ export async function advise(
   const plan = brief.test(q),
     alarm = anomaly.test(q),
     resume = follow.test(q);
+  // A metric follow-up can inherit the previous historical window. Never
+  // silently turn that narrower selection into the full dashboard window.
+  const continuing =
+    previous?.historical &&
+    /^(?:and|now|how about|what about|which (?:one|machine)|who|of those|same period)\b/.test(q) &&
+    /\b(?:waste|downtime|production|output|stops?)\b/.test(q);
   const time = /\b\d{4}-\d{1,2}-\d{1,2}\b/.test(q) || !!q.match(span);
   const amount: string[] = q.match(/(\d+(?:\.\d+)?)\s*%/g) ?? [];
   const check =
@@ -128,7 +134,7 @@ export async function advise(
     !check &&
     !pair &&
     !(
-      time &&
+      (time || continuing) &&
       /\b(waste|production|downtime|stops?|output)\b/.test(q) &&
       !/(first| vs |versus|previous|prior)/.test(q)
     )
@@ -153,7 +159,9 @@ export async function advise(
     );
   if (
     plan &&
-    /\b(?:weight|weighted by|weights|prioriti[sz]e|favo[u]?r|focus on|only downtime|only waste)\b/.test(q)
+    /\b(?:weight|weighted by|weights|prioriti[sz]e(?! first)|favo[u]?r|focus on|only downtime|only waste)\b/.test(
+      q,
+    )
   )
     return say(
       "This plan uses equal rank weights for waste units, unplanned minutes and stops. Use weighted priorities to customize the ranking.",
@@ -162,6 +170,7 @@ export async function advise(
   if (resume && !remembered)
     return say("Request an action plan first so I can use its machines and time period.");
   const prior = resume ? remembered : undefined;
+  const scope = prior ?? (continuing ? previous?.historical : undefined);
   const unparsed = q.replace(/\b\d{4}-\d{1,2}-\d{1,2}\b/g, "").replace(span, "");
   if (
     /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|weekend|ytd|quarters?|months?|weeks?|minutes?|hours?|days?|last|past|tomorrow)\b|\d{4}-\d/.test(
@@ -180,7 +189,7 @@ export async function advise(
     (check || pair)
   )
     return say("I can verify measured figures only. No causal or future claim can be confirmed.");
-  const range = prior && !time ? { range: prior.range, partial: prior.partial } : windowFor(q, ctx.range);
+  const range = scope && !time ? { range: scope.range, partial: scope.partial } : windowFor(q, ctx.range);
   if (typeof range === "string") return say(range);
   if (!named.length && /\b(this|current|selected) machine\b/.test(q)) named = [ctx.current];
   if (
@@ -192,12 +201,12 @@ export async function advise(
     return say("Name the machines to review, or ask for the factory.");
   const selected = named.length
     ? named
-    : prior && !/\b(?:factory|plant|site|fleet|all machines)\b/.test(q)
-      ? ctx.items.filter((m) => prior.ids.includes(m.id))
+    : scope && !/\b(?:factory|plant|site|fleet|all machines)\b/.test(q)
+      ? ctx.items.filter((m) => scope.ids.includes(m.id))
       : ctx.items;
   if (
     !selected.length ||
-    (prior && !named.length && !prior.ids.every((id) => ctx.items.some((m) => m.id === id))) ||
+    (scope && !named.length && !scope.ids.every((id) => ctx.items.some((m) => m.id === id))) ||
     Date.parse(range.range.start) < Date.parse(ctx.range.start) ||
     Date.parse(range.range.end) > Date.parse(ctx.range.end)
   )
@@ -251,6 +260,7 @@ export async function advise(
   };
   const report = (lines: string[]) => ({ ...reply, text: lines.join("\n") });
   if (!reconciled(rows, window)) return report([header, uncertain]);
+  reply.historical = { ids: selected.map((m) => m.id), range: window, partial: range.partial };
   if (check) {
     const shown = fmt(total(rows, "rate"), true);
     return report([
@@ -285,7 +295,14 @@ export async function advise(
   const alerts = rows.map((r) => spikeLabel(r, window));
   if (alarm && !plan && !resume) return report([header, ...alerts, spikeRule]);
   if (!plan && !resume) {
-    const lines = [ledger(rows) + " · " + fmt(total(rows, "production")) + " produced"];
+    const lines = [
+      ledger(rows) + " · " + fmt(total(rows, "production")) + " produced",
+      "Group · " +
+        fmt(total(rows, "downtime")) +
+        " min unplanned downtime · " +
+        fmt(total(rows, "stops")) +
+        " stops",
+    ];
     for (const r of rows)
       lines.push(
         r.machine.name +
@@ -309,9 +326,17 @@ export async function advise(
               ? "units"
               : "rate";
       const top = value(order(rows, metric, low)[0], metric);
+      const winners = rows.filter((r) => value(r, metric) === top);
+      const axes = [/\bwaste\b/, /\b(?:production|output)\b/, /\bdowntime\b/, /\bstops?\b/].filter((re) =>
+        re.test(q),
+      );
+      if (axes.length > 1 || (low && /\b(highest|most|largest)\b/.test(q)))
+        return report([header, "Choose a single measure and direction for ranking.", ...lines]);
       if (rows.some((r) => value(r, metric) == null) || /longest|best|worst/.test(q))
         lines.push("Ranking withheld. Check coverage or specify highest or lowest.");
-      else
+      else {
+        reply.machine = winners[0].machine;
+        reply.comparison = { ...reply.comparison!, metric, low, tie: winners.length > 1 };
         lines.unshift(
           (low ? "Lowest " : "Highest ") +
             {
@@ -322,10 +347,11 @@ export async function advise(
               rate: "waste rate",
             }[metric] +
             " · " +
-            names(rows.filter((r) => value(r, metric) === top)) +
+            names(winners) +
             " · " +
             format(top, metric),
         );
+      }
     }
     return report([header, ...lines]);
   }
