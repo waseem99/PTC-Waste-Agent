@@ -566,6 +566,8 @@ def view(engine, principal, eq, *, pulse_only=False):
                 latest=adaptive.latest(conn, eq),
                 pending=adaptive.pending(conn, eq, principal),
             )
+        from backend.agents.lab import learning
+
         matches = adaptive.learn(runs, pulse)
         for cid, p in pulse.items():
             runs[cid]["advice"] = adaptive.branches(runs[cid], p, matches[cid])
@@ -574,6 +576,7 @@ def view(engine, principal, eq, *, pulse_only=False):
             book=book,
             runs=runs,
             pulse=pulse,
+            learning=learning(runs, pulse, number),
             effects=impact(conn, eq, runs, versions_list),
             revisions=versions_list if principal.role != "operator" else [],
         )

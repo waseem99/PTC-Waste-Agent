@@ -22,6 +22,7 @@ import { FollowUp, useFleet } from "./FollowUp";
 import { Activity } from "./Activity";
 import { observation } from "./observations";
 import "./studio.css";
+import { ShiftLab, AgentBar, type Section } from "./ShiftLab";
 import { decisionQuery } from "./shiftQuery";
 import { type Discussion, explainDecision } from "./ShiftReview";
 import { TeamBoard, useTeam, agentAnswer, handover } from "./Team";
@@ -217,6 +218,37 @@ function Console({
     }
   }, [session, technical, row]);
   const board = useRef<HTMLDivElement>(null);
+  const [tools, showTools] = useState<Section>();
+  const openTools = (s: Section) => {
+    voice.stop();
+    showTools(s);
+  };
+  const attention = team.data?.priority;
+  const investigation = team.data?.lines[row.machine.id];
+  const critical = rows.filter((r) => team.data?.lines[r.machine.id]?.state === "critical");
+  const stage = voice.listening
+    ? "Listening"
+    : voice.playing
+      ? "Speaking"
+      : busy
+        ? "Investigating"
+        : team.error || refresh
+          ? "Waiting for evidence"
+          : !team.data
+            ? "Checking reports"
+            : technical
+              ? session?.phase === "paused"
+                ? "Waiting for a sample"
+                : "Investigating"
+              : view === "Follow-up"
+                ? "Monitoring actions"
+                : investigation?.state === "unknown"
+                  ? "Waiting for reports"
+                  : investigation?.decision.hold
+                    ? "Waiting for review"
+                    : investigation?.decision.triggers.length
+                      ? "Investigating"
+                      : "Monitoring";
   const usable = (r: Row) => reconciled([r], range);
   const name = row.machine.name;
   const description = (r: Row) =>
@@ -305,6 +337,15 @@ function Console({
       [...old, { question, line: a.row.machine.name, response: a.text, source: a.source }].slice(-30),
     );
   }
+  async function shiftLine(id: string) {
+    if (team.data || team.error) return team.data?.lines[id];
+    wait(true);
+    try {
+      return (await team.initial.current)?.lines[id];
+    } finally {
+      wait(false);
+    }
+  }
   async function ask(s: string) {
     const question = s.trim();
     if (!question || busy) return;
@@ -313,6 +354,21 @@ function Console({
       return;
     }
     const normalized = phrasing(question, items);
+    const toolName: Record<string, Section> = {
+      "open shift lab": "Simulation",
+      "show prior cases": "Prior cases",
+      "session history": "Conversation",
+      "show imports": "Imports",
+    };
+    const targetTool = toolName[question.toLowerCase()];
+    if (Object.hasOwn(toolName, question.toLowerCase()) && targetTool) {
+      if (targetTool === "Imports" && role === "operator") {
+        say("Import monitoring requires a manager or reviewer.");
+        return;
+      }
+      openTools(targetTool);
+      return;
+    }
     display(undefined);
     if (/^(forget|clear conversation|start over)$/.test(normalized)) {
       save([]);
@@ -369,7 +425,7 @@ function Console({
     const review = decisionQuery(agentQ);
     if (review && !(review.topic === "lead" && technical && session && !review.n)) {
       const target = review.n ? rows.find((r) => r.machine.id === "DEMO-0" + review.n) : row;
-      const l = target && team.data?.lines[target.machine.id];
+      const l = target && (await shiftLine(target.machine.id));
       if (!target || !l || l.state === "unknown") {
         say("Shift evidence unavailable. Check the latest complete reports.");
         return;
@@ -394,7 +450,7 @@ function Console({
     );
     if (match) {
       const target = match[2] ? rows.find((r) => r.machine.id === "DEMO-0" + match[2]) : row;
-      const l = target && team.data?.lines[target.machine.id];
+      const l = target && (await shiftLine(target.machine.id));
       if (!target || !l || l.state === "unknown") {
         say("Shift evidence unavailable. Check the latest complete reports.");
         return;
@@ -418,7 +474,7 @@ function Console({
     ) {
       const n = agentQ.match(/[1-4]$/)?.[0];
       const target = n ? rows.find((r) => r.machine.id === "DEMO-0" + n) : row;
-      const l = target && team.data?.lines[target.machine.id];
+      const l = target && (await shiftLine(target.machine.id));
       if (target && l && l.state !== "unknown" && l.paths.length)
         inspectShift(handover(target.machine.id, l));
       else say("No matched inspection path. Review the evidence with a supervisor.");
@@ -628,6 +684,37 @@ function Console({
           )}
         </button>
       </div>
+      <AgentBar role={role} state={stage} onOpen={openTools} />
+      {tools && (
+        <ShiftLab
+          start={tools}
+          role={role}
+          id={row.machine.id}
+          rows={rows}
+          turns={turns}
+          close={() => showTools(undefined)}
+          open={open}
+        />
+      )}
+      {!practice && critical.length > 0 && view !== "Briefing" && (
+        <div className="sl-alert">
+          <strong>Critical · {critical.map((r) => r.machine.name).join(" / ")}</strong>
+          <small>
+            {attention?.length
+              ? "Check the latest shift before acting."
+              : "Different coverage · priority withheld."}
+          </small>
+          <button
+            disabled={busy || !!refresh}
+            onClick={() => {
+              change("Briefing", critical[0]);
+              board.current?.scrollTo({ top: 0 });
+            }}
+          >
+            Review shift
+          </button>
+        </div>
+      )}
       {refresh && (
         <div className="st-caution" role="alert">
           {warning ||

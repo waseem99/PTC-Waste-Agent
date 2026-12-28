@@ -485,6 +485,22 @@ def router(engine):
         except RuleError as exc:
             fail(exc)
 
+    @api.get("/studio/practice")
+    def practice(equipment_id:str, role:Literal["manager","operator","reviewer"], story:str, response:str="scripted"):
+        from backend.agents import lab
+        try:
+            return dict(equipment_id=equipment_id,story=story,response=response,frames=lab.play(equipment_id,story,response))
+        except RuleError as exc:
+            fail(exc)
+
+    @api.get("/studio/imports")
+    def import_status(role:Literal["manager","operator","reviewer"]):
+        from backend.ingestion import schedule
+        try:
+            return schedule.monitor(engine,role)
+        except RuleError as exc:
+            fail(exc)
+
     @api.get("/studio/team")
     def team_brief(role:Literal["manager","operator","reviewer"]):
         from backend.agents.team import read

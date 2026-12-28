@@ -76,6 +76,11 @@ def learn(runs, pulse):
         status = p["status"]
         if status in {"verified", "recurrence", "reassess"}:
             retained = status == "verified" and not p["recurring"]
+            if retained and "quality_check" in p:
+                quality = p["quality_check"]["status"]
+                if quality not in {"lower", "increased"}:
+                    continue
+                retained = quality == "lower"
             buckets[key(cid)][p["action"]].append((p["starts_at"], cid, retained))
     result = {}
     for cid in pulse:
