@@ -189,6 +189,8 @@ export default function Assistant(props: Props) {
           : [
               "What needs attention?",
               "Daily management briefing",
+              "Which two machines should I look at first if I have one technician?",
+              "How many waste units must we remove to get factory waste below 3%?",
               "Which machines look unusual?",
               "Factory summary",
               "What if we reduce factory waste by 10%?",

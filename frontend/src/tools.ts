@@ -1,3 +1,5 @@
+import { phrasing } from "./phrasing";
+import { operatorQuestion } from "./operator";
 import { forecastReview, type Backtest } from "./forecastReview";
 import { advise, type PlanScope } from "./advisor";
 import type { Screen } from "./Workspace";
@@ -42,15 +44,7 @@ export async function answer(raw: string, ctx: Context, previous?: Reply, optIn 
 }
 async function resolve(raw: string, ctx: Context, previous?: Reply, optIn = false): Promise<Reply> {
   const { items, current, range } = ctx;
-  let q = raw
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, " ")
-    .replace(/\b(last|past|latest) (hour|day)\b/g, "$1 1 $2");
-  // Match the configured display prefix as well as stable equipment codes.
-  q = q.replace(/\b([a-z]+)\s+(\d+)\b/g, (all, prefix, n) =>
-    items.some((m) => m.name.toLowerCase() === prefix + n) ? prefix + n : all,
-  );
+  let q = phrasing(raw, items);
   const named = items.filter((m) =>
     [m.code, m.name, m.id].some(
       (s) => s && (" " + q.replace(/[^a-z0-9-]/g, " ") + " ").includes(" " + s.toLowerCase() + " "),
@@ -146,6 +140,8 @@ async function resolve(raw: string, ctx: Context, previous?: Reply, optIn = fals
       { draft, page: "cases", source: k.definition },
     );
   }
+  const guided = await operatorQuestion(q.replace(/\s+/g, " ").trim(), marked, ctx, named, previous);
+  if (guided) return guided;
   const advice = await advise(q.trim().replace(/\s+/g, " "), marked, ctx, named, excluded, previous);
   if (advice) return advice;
   if (/\d{4}-\d{2}/.test(q))

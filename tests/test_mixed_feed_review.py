@@ -183,3 +183,47 @@ def test_range_rejects_conflicting_replay_broken_replacement_and_snapshot_mode()
     waste["count_mode"] = "cumulative"
     with pytest.raises(RuleError, match="timestamp_position"):
         build_review(document, SCOPE)
+
+
+@pytest.mark.parametrize("kind", ["waste", "quality"])
+def test_late_missing_window_corrected_replayed_and_stale(kind):
+    """A fresh last report alone cannot establish continuity."""
+    document = hourly_document()
+    a, b = interval_time(START), interval_time(END)
+    batches = document["quality"]["batches"]
+    batches.append(envelope(dict(batches[1]["record"], start=at(45), end=at(60))))
+    feed = document["waste"]["rows"] if kind == "waste" else batches
+    delayed = feed.pop(0)
+
+    def snapshot():
+        review = build_review(document, SCOPE, confirmed_waste=True)
+        scope = replace(SCOPE, feed_review=review)
+        return evidence_projection(scope, EQ, a, b, [], datetime(2025, 1, 1, 11, tzinfo=timezone.utc))
+
+    partial = snapshot()
+    assert partial["source_review"][kind]["totals"] is None
+    assert partial["source_review"][kind]["complete"] is False
+    assert partial["source_freshness"][kind]["status"] == "overdue"
+    other = "quality" if kind == "waste" else "waste"
+    assert partial["source_review"][other]["complete"] is True
+    corrected = deepcopy(delayed["record"])
+    if kind == "waste":
+        corrected.update(partial=3, tags={"invented": 3})
+    else:
+        corrected["events"][0]["count"] = 7
+    feed.extend([envelope(corrected, 2), delayed, deepcopy(delayed), envelope(corrected, 2)])
+    complete = snapshot()
+    feed.reverse()
+    assert snapshot() == complete
+    status = complete["source_review"][kind]
+    assert status["complete"] is True
+    assert status["totals"]["partial" if kind == "waste" else "defect_count"] == (23 if kind == "waste" else 9)
+    assert complete["source_review"][other] == partial["source_review"][other]
+
+
+def test_duplicate_cannot_mask_missing_interval_in_projected_snapshot():
+    a, b = interval_time(START), interval_time(END)
+    review = build_review(hourly_document(), SCOPE, confirmed_waste=True)["waste"]
+    review["intervals"][1] = deepcopy(review["intervals"][0])
+    result = source_rows(review, EQ, a, b, kind="waste")
+    assert not result["complete"] and result["totals"] is None

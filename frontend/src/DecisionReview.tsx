@@ -1,5 +1,7 @@
+import { Capacity } from "./Capacity";
+import { Monitor, defaults } from "./Monitor";
 import { PlanView } from "./PlanView";
-import { spikes, reviewWeights } from "./briefing";
+import { reviewWeights } from "./briefing";
 import { useEffect, useState } from "react";
 import {
   readHistory,
@@ -32,6 +34,7 @@ import "./decision.css";
 const panels = {
   Summary: ClipboardList,
   "Review plan": ScanSearch,
+  Capacity: Calculator,
   "What-if simulator": Calculator,
   Trends: TrendingUp,
   "Data health": Activity,
@@ -105,28 +108,22 @@ export function DecisionReview({ rows, range, initial, objective, change, weight
       active = false;
     };
   }, [panel, rows, range]);
-  const [repeated, showRepeated] = useState<string[]>([]);
+  const [settings, configure] = useState(defaults);
+  const [history, storeHistory] = useState<Record<string, number | null>>({});
   useEffect(() => {
     let active = true;
-    showRepeated([]);
+    storeHistory({});
     Promise.all(
       rows.map(async (r) => {
-        const history = await readHistory(r.machine);
-        if (!history) return r.machine.name + " · Action history unavailable.";
-        const count = recurrenceCount(history);
-        return count
-          ? r.machine.name +
-              " · " +
-              count +
-              " linked recurrences across all dates. Review the action history."
-          : "";
+        const h = await readHistory(r.machine);
+        return [r.machine.id, h ? recurrenceCount(h) : null] as const;
       }),
     )
-      .then((items) => {
-        if (active) showRepeated(items.filter(Boolean));
+      .then((entries) => {
+        if (active) storeHistory(Object.fromEntries(entries));
       })
       .catch(() => {
-        if (active) showRepeated(["Action history unavailable."]);
+        if (active) storeHistory(Object.fromEntries(rows.map((r) => [r.machine.id, null])));
       });
     return () => {
       active = false;
@@ -152,7 +149,12 @@ export function DecisionReview({ rows, range, initial, objective, change, weight
           );
         })}
       </div>
-      {panel === "Review plan" && <PlanView rows={rows} range={range} initial={initial?.reduction} />}
+      {panel === "Capacity" && (
+        <Capacity rows={rows} range={range} initial={initial?.panel === "Capacity" ? initial : undefined} />
+      )}
+      {panel === "Review plan" && (
+        <PlanView floor={settings.floor} rows={rows} range={range} initial={initial?.reduction} />
+      )}
       {panel === "Summary" && (
         <>
           <div className="heading">
@@ -221,21 +223,17 @@ export function DecisionReview({ rows, range, initial, objective, change, weight
               </div>
             ))}
           </div>
+          <Monitor
+            rows={rows}
+            range={range}
+            settings={settings}
+            set={configure}
+            history={history}
+            inspect={() => selectPanel("Review plan")}
+          />
           <div className="watch-items">
             <strong>Review prompts</strong>
-            {rows.map((row) => {
-              const count = spikes(row, range).items.length;
-              return (
-                count > 0 && (
-                  <p key={row.machine.id}>
-                    <button className="link" onClick={() => selectPanel("Review plan")}>
-                      {row.machine.name} · Review {count} hourly waste {count === 1 ? "spike" : "spikes"}
-                    </button>
-                  </p>
-                )
-              );
-            })}
-            {[...watches(rows, range), ...repeated].map((line, i) => (
+            {watches(rows, range, false).map((line, i) => (
               <p key={i}>{line}</p>
             ))}
           </div>

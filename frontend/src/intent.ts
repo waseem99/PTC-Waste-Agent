@@ -120,6 +120,21 @@ export async function available() {
     return false;
   }
 }
+// A model can suggest a read tool only. Strict grammar also rejects duplicate keys.
+export function validatedRead(raw: unknown, question: string): Intent | undefined {
+  if (typeof raw !== "string" || raw.length > 100) return;
+  const match = raw.match(/^\s*\{\s*"intent"\s*:\s*"([a-z]+)"\s*\}\s*$/);
+  if (!match || !labels.includes(match[1] as Intent)) return;
+  const intent = match[1] as Intent;
+  const known = classify(question);
+  if (known && known !== intent) return;
+  if (
+    !known &&
+    !(intent === "report" && /\b(summari[sz]e|results|performance|overview|waste|output)\b/i.test(question))
+  )
+    return;
+  return intent;
+}
 export async function plan(
   q: string,
   previous: Intent | undefined,
@@ -154,7 +169,7 @@ export async function plan(
           },
         ],
       });
-      const result = JSON.parse(
+      const result = validatedRead(
         await session.prompt(q, {
           signal,
           responseConstraint: {
@@ -164,12 +179,17 @@ export async function plan(
             additionalProperties: false,
           },
         }),
+        q,
       );
-      if (labels.includes(result.intent)) return { intent: result.intent, engine: "On-device model" };
+      if (result) return { intent: result, engine: "On-device model" };
     } catch {
       /* Local classifier remains available. */
     } finally {
-      session?.destroy();
+      try {
+        session?.destroy();
+      } catch {
+        /* Cleanup cannot change an answer. */
+      }
     }
   }
   return local(classify(q));

@@ -205,3 +205,29 @@
   height: 18px;
   accent-color: #096f69;
 }
+.daily-review {
+  margin: 14px 0;
+  padding: 14px 16px;
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  border: 1px solid #c6e4df;
+  border-radius: 10px;
+  background: #f4faf9;
+}
+.daily-review h3 {
+  margin: 0;
+  font-size: 15px;
+  color: #154659;
+}
+.daily-review p,
+.decision-copy {
+  white-space: pre-line;
+  margin: 7px 0;
+}
+.daily-review summary {
+  font-weight: 600;
+  cursor: pointer;
+  color: #095b55;
+  padding-top: 8px;
+}
