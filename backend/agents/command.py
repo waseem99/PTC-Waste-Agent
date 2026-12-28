@@ -4,7 +4,15 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import select
 
-from backend.agents import decisions, inquiry, investigation, lab, studio, team
+from backend.agents import (
+    conversation,
+    decisions,
+    inquiry,
+    investigation,
+    lab,
+    studio,
+    team,
+)
 from backend.intelligence.common import reflected, timestamp
 
 
@@ -108,6 +116,7 @@ def task(cid, run, p, now):
     item = (run.get("pinned") or {}).get("actions", {}).get(p["action"])
     return dict(
         id=cid,
+        followup=conversation.measured(cid, p, stage, step),
         stage=stage,
         step=step,
         late=late,
@@ -271,7 +280,9 @@ def build(conn, principal, tab, lines, aligned):
         w = work[eq] = summarize(line, tasks)
         edition, book = studio.active(books, eq)
         history = (
-            inquiry.experience(conn, eq, edition, runs, pulse) if book and runs else {}
+            inquiry.experience(conn, eq, edition, runs, pulse, line.get("start"))
+            if book and runs
+            else {}
         )
         inquiries[eq] = inquiry.prepare(eq, principal.role, line, w, book, history)
     leaders, reason = priority(lines, work, aligned)

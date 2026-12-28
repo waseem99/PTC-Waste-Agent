@@ -1,12 +1,21 @@
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useLayoutEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { ArrowRight, MessagesSquare, RotateCcw, Send } from "lucide-react";
 import { type Team } from "./Team";
 import { empty, interpret, state, explain, changeBrief, type Plan } from "./inquiry";
 import { Prediction, projectionText, responseText } from "./Prediction";
 import "./inquiry.css";
+import { ActivityStrip, Followups, Guide } from "./OperatorThread";
+import {
+  carry,
+  clean,
+  contextReply,
+  followQuestion,
+  detail,
+  type Turn,
+  type ThreadRecord,
+} from "./conversation";
 
-type Turn = { label: string; reply: string };
-export type Dialog = { ask: (s: string) => string | undefined; clear: () => void };
+export type Dialog = { speaker: () => string; ask: (s: string) => string | undefined; clear: () => void };
 type Props = {
   team: Team;
   id: string;
@@ -70,17 +79,18 @@ function canonical(label: string) {
 export function Inquiry(props: Props) {
   const { id, team, role } = props;
   const plan = team.command.inquiries?.[id];
-  const previous = useRef({ team, id });
+  const previous = useRef({ team, id, role });
+  const record = useRef<ThreadRecord | undefined>(undefined);
   const [change, alert] = useState("");
   useEffect(() => {
     const prior = previous.current;
-    if (prior.id !== id) alert("");
+    if (prior.id !== id || prior.role !== role) alert("");
     else if (prior.team !== team) {
       const update = changeBrief(prior.team, team, id, props.name);
       if (update) alert(update);
     }
-    previous.current = { team, id };
-  }, [team, id, props.name]);
+    previous.current = { team, id, role };
+  }, [team, id, role, props.name]);
   if (!plan) return null;
   return (
     <>
@@ -92,7 +102,8 @@ export function Inquiry(props: Props) {
       )}
       <Thread
         change={change}
-        key={plan.key}
+        key={[role, id, plan.key].join("/")}
+        record={record}
         {...props}
         plan={plan}
         storage={role ? storageKey(role, id) : ""}
@@ -103,6 +114,8 @@ export function Inquiry(props: Props) {
 
 function Thread({
   change,
+  record,
+  role,
   id,
   name,
   team,
@@ -113,14 +126,28 @@ function Thread({
   control,
   handoff,
   resume,
-}: Props & { plan: Plan; storage: string; change: string }) {
-  const [seed] = useState(() => recover(plan, storage));
-  const [open, expand] = useState(seed.events.length > 0),
+}: Props & {
+  plan: Plan;
+  storage: string;
+  change: string;
+  record: import("react").MutableRefObject<ThreadRecord | undefined>;
+}) {
+  const [seed] = useState(() => {
+    const draft = recover(plan, storage);
+    const prior = carry(record.current, id, role, team);
+    return { ...draft, expanded: prior?.open, history: [...(prior?.turns || []), ...draft.history] };
+  });
+  const [guided, guide] = useState(false);
+  const [open, expand] = useState(seed.expanded ?? seed.events.length > 0),
     [query, edit] = useState(""),
     [memory, update] = useState(seed.memory),
     [history, log] = useState(seed.history),
     [selected, preview] = useState("");
+  const speaker = useRef("Technical");
   const events = useRef(seed.events);
+  useLayoutEffect(() => {
+    record.current = { id, role, team, turns: history, open };
+  }, [id, role, team, history, open, record]);
   const [restored, show] = useState(
     seed.stale
       ? "Reports, guidance or saved work changed, or the draft expired. Recheck the sample."
@@ -158,6 +185,7 @@ function Thread({
     if (storage) forget(storage);
   }
   function ask(s: string, inside = false) {
+    speaker.current = "Technical";
     const q = s.trim();
     if (!q) return;
     const start =
@@ -168,19 +196,33 @@ function Thread({
       /^(?:what changed|what did i miss|kya badla|kya tabdeeli aayi|kya change hua)[?.!]?$/i.test(q);
     const compare = /^(?:compare responses|act now or wait|wait or act|abhi ya baad mein)[?.!]?$/i.test(q);
     const predict = /^(?:selected forecast|prediction range|forecast range|kitna waste hoga)[?.!]?$/i.test(q);
-    if (!open && !start && !inside && !summaryQuery && !compare && !predict) return;
+    const normalized = clean(q);
+    const guidedRequest =
+      /^(?:guide me|start guided check|guide me through this|check shuru karo|step by step batao)$/.test(
+        normalized,
+      );
+    const follow = followQuestion(normalized, history.at(-1), plan);
+    const supplemental = follow || contextReply(plan, memory, v.steps, normalized, v.text);
+    if (!inside && supplemental?.label === "Clarification" && !v.buttons.length) return;
+    const direct = guidedRequest || (!!supplemental && supplemental.label !== "Clarification");
+    if (!open && !start && !inside && !summaryQuery && !compare && !predict && !direct) return;
     if (disabled) return "Wait for the refreshed reports.";
     expand(true);
     edit("");
-    if (start) return v.text;
-    const r = interpret(plan, memory, q);
-    if (!inside && !r && !summaryQuery && !compare && !predict) return;
+    if (start || guidedRequest) {
+      if (guidedRequest && plan.routes.length) guide(true);
+      return v.text;
+    }
+    const r = follow ? undefined : interpret(plan, memory, q);
+    const explanation = explain(team, id, q);
+    if (!inside && !r && !summaryQuery && !compare && !predict && !supplemental && !explanation) return;
     const reply =
       (summaryQuery ? change || "No new report changes seen since opening this line." : "") ||
       (compare ? responseText(plan, memory, v.step, v.text) : "") ||
       (predict && line.state !== "unknown" ? projectionText(line) : "") ||
       r?.reply ||
-      explain(team, id, q) ||
+      supplemental?.reply ||
+      explanation ||
       "I can only check this line’s current evidence. Ask a supervisor about anything outside this checklist.";
     if (r && r.memory !== memory) {
       if (r.label === "Reset check") {
@@ -209,10 +251,32 @@ function Thread({
         }
       }
     }
-    log((items) => [...items, { label: r?.label || "Question", reply }].slice(-24));
+    const label =
+      r?.label ||
+      supplemental?.label ||
+      (compare
+        ? "Compare responses"
+        : predict
+          ? "Forecast range"
+          : summaryQuery
+            ? "What changed"
+            : explanation
+              ? "Evidence question"
+              : "Unrecognized request");
+    speaker.current = supplemental?.agent || (predict ? "Waste" : summaryQuery ? "Team" : "Technical");
+    log((items) =>
+      [
+        ...items,
+        {
+          label,
+          reply,
+          agent: speaker.current,
+        },
+      ].slice(-24),
+    );
     return reply;
   }
-  useImperativeHandle(control, () => ({ ask, clear }));
+  useImperativeHandle(control, () => ({ ask, clear, speaker: () => speaker.current }));
   const send = (s: string) => ask(s, true);
   const summary = plan.messages[0].text;
   const stepLabel = v.text;
@@ -231,6 +295,14 @@ function Thread({
           {open ? "Minimize conversation" : "Work with agents"}
         </button>
       </div>
+      <ActivityStrip plan={plan} memory={memory} unknown={line.state === "unknown"} />
+      <Followups
+        items={plan.followups || []}
+        onPick={(f) => {
+          expand(true);
+          log((items) => [...items, { label: f.label, agent: "Quality", reply: detail(f) }].slice(-24));
+        }}
+      />
       <div aria-live="polite" className="iq-signal">
         {!open && (
           <>
@@ -263,10 +335,35 @@ function Thread({
       ) : (
         <small>Different report cutoffs · review each line separately</small>
       )}
+      {guided && (
+        <Guide
+          title={name(id)}
+          plan={plan}
+          memory={memory}
+          disabled={disabled}
+          send={send}
+          close={() => guide(false)}
+        />
+      )}
       {open && (
         <fieldset disabled={disabled}>
           <div className="iq-body">
             <div>
+              {history.some((t) => t.past) && (
+                <details className="oc-past">
+                  <summary>Earlier exchanges · expired</summary>
+                  <p>For reference only. Recheck observations against the current report.</p>
+                  {history
+                    .filter((t) => t.past)
+                    .map((t, i) => (
+                      <div key={i}>
+                        <b>{t.label}</b>
+                        <p>{t.reply}</p>
+                      </div>
+                    ))}
+                </details>
+              )}
+              {change && <p className="oc-change">{change}</p>}
               <div className="iq-agents">
                 {plan.messages.map((m, i) => (
                   <div key={i}>
@@ -289,18 +386,28 @@ function Thread({
                   </div>
                 ))}
               </div>
-              {history.length > 0 && (
+              {history.some((t) => !t.past) && (
                 <div ref={logRef} className="iq-log" role="log" aria-label="Check history">
-                  {history.map((t, i) => (
-                    <div key={i}>
-                      <b>{t.label}</b>
-                      <p>{t.reply}</p>
-                    </div>
-                  ))}
+                  {history
+                    .filter((t) => !t.past)
+                    .map((t, i) => (
+                      <div key={i}>
+                        <b>{t.label}</b>
+                        <p>
+                          <strong>{t.agent || "Technical"} · </strong>
+                          {t.reply}
+                        </p>
+                      </div>
+                    ))}
                 </div>
               )}
               <div className="iq-prompt">
                 <strong>{stepLabel}</strong>
+                {plan.routes.length > 0 && !memory.referral && (
+                  <button className="oc-start" onClick={() => guide(true)}>
+                    Guided sample check
+                  </button>
+                )}
                 <div className="iq-options">
                   {v.buttons.map((text) => (
                     <button key={text} onClick={() => send(text)}>
@@ -342,6 +449,8 @@ function Thread({
                 <button onClick={() => send("Shift risk")}>Risk by shift end</button>
                 <button onClick={() => send("Compare responses")}>Compare responses</button>
                 <button onClick={() => send("Forecast range")}>Forecast range</button>
+                <button onClick={() => send("Earlier shifts")}>Earlier shifts</button>
+                <button onClick={() => send("Follow-up")}>Follow-up result</button>
                 <button onClick={clear}>
                   <RotateCcw size={12} /> Reset check
                 </button>

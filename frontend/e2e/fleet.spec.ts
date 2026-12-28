@@ -181,7 +181,11 @@ test("F15 F17–F20 F24 | read-only guards and reviewed closures on four machine
       await page.getByRole("group",{name:"Synthetic machines"}).getByRole("button").nth(i).click();
       await page.getByRole("button",{name:/Investigations/}).click();
       await page.getByLabel("Status filter").selectOption("closed");
-      await page.getByRole("button",{name:/Synthetic threshold breach/}).click();
+      // Wait for the filtered queue to replace the unfiltered results.
+      const breach=page.getByRole("button",{name:/Synthetic threshold breach/});
+      await expect(breach).toHaveCount(1);
+      await expect(breach).toHaveAccessibleName(/closed · automatic/);
+      await breach.click();
       await expect(page.locator(".state").first()).toHaveText("closed");
       await expect(page.getByText(/passed · report/).first()).toBeVisible();
       await expect(page.getByText(/case approve · demo-reviewer/).first()).toBeVisible();
@@ -611,3 +615,4 @@ import "./command";
 import "./factory-demo";
 import "./inquiry";
 import "./open-shift";
+import "./conversation";

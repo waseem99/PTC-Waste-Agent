@@ -6,7 +6,15 @@ from datetime import timedelta
 from functools import lru_cache
 from random import Random
 
-from backend.agents import command, decisions, inquiry, projection, studio, team
+from backend.agents import (
+    command,
+    conversation,
+    decisions,
+    inquiry,
+    projection,
+    studio,
+    team,
+)
 from backend.agents.factory import BEGIN, POLICY, H
 from backend.ingestion import training_portal as portal
 from backend.ingestion.fleet import PROFILES
@@ -190,6 +198,9 @@ def assess(history, sources, choices=""):
         lines[eq] = line
         work[eq] = command.summarize(line, [])
         plans[eq] = inquiry.prepare(eq, "manager", line, work[eq], book, {})
+        plans[eq]["followups"] = conversation.simulated(
+            eq, history, choices, {choice(eq, i): tag for i, tag in enumerate(TAGS)}
+        )
     leaders, reason = command.priority(lines, work, True)
     return dict(
         lines=lines,

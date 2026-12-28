@@ -250,7 +250,7 @@ export function reason(raw: string, state: State): Advice | undefined {
   }
   if (/\b(?:[a-z]+-?\d+|machine\s*\d+)\b/.test(q)) return;
   if (
-    /^(yes|yes please|yes investigate|go ahead|that one|why|why that one|investigate it|what about it|next|the other one)$/.test(
+    /^(yes|no|haan|han|ji|nahi|nahin|wohi|ok|kar do|do it|same|kyun|yes please|yes investigate|go ahead|that one|why|why that one|investigate it|what about it|next|the other one)[؟۔]*$/.test(
       q,
     ) &&
     !named.length &&

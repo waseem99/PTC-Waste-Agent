@@ -443,12 +443,30 @@ function Console({
       else handoverDesk();
       return;
     }
+    const answerFromReports = () => reason(question, {
+      rows,
+      row,
+      range,
+      view,
+      topic,
+      choices,
+      session,
+      effect: lib.result?.effects[resultId],
+    });
+    // A line choice takes precedence over replies to a previous inspection.
+    if (choices?.length) {
+      const selection = answerFromReports();
+      if (selection?.choices?.length) {
+        respond(question, selection);
+        return;
+      }
+    }
     const provisional = agentDialog.current?.ask(question);
     if (provisional) {
       respond(question, {
         row,
         view: "Briefing",
-        text: "Technical Agent · " + name + " · " + provisional,
+        text: (agentDialog.current?.speaker() || "Technical") + " Agent · " + name + " · " + provisional,
         source: "Provisional investigation · confirm in a measured case",
       });
       return;
@@ -689,16 +707,7 @@ function Console({
       orderPlan({ question, focus: intent.focus, language: intent.language });
       return;
     }
-    const response = reason(question, {
-      rows,
-      row,
-      range,
-      view,
-      topic,
-      choices,
-      session,
-      effect: lib.result?.effects[resultId],
-    });
+    const response = answerFromReports();
     if (response) {
       respond(question, response);
       return;
