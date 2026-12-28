@@ -17,6 +17,7 @@ export type Step = {
 };
 type Route = { tag: string; channel: string; sku: string; steps: Step[]; compare: boolean };
 export type Plan = {
+  review?: import("./Prediction").Review;
   key: string;
   mode: string;
   confidence: string;

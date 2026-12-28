@@ -12,7 +12,7 @@ Use an isolated synthetic dashboard. Open **Operator console â†’ Factory demo â†
 
 ## Investigate the benchmark
 
-Select **Agent benchmark**. Allow the first run to finish. **Back to shift** preserves the current exercise. Opening a forecast miss replaces it. Select seed 1 at hour three. The third machine projects 2.91%. Observe to the end without intervening and check the 5.47% outcome. The replay uses the evidence available at that hour.
+Select **Agent benchmark**. Allow the first run to finish. **Back to shift** preserves the current exercise. Opening a forecast miss replaces it. Select seed 1 at hour six. The third machine projects 4.45%. Observe to the end without intervening and check the 5.47% outcome. The replay uses the evidence available at that hour.
 
 Run `python -m backend.agents.shift_benchmark` for the fixed JSON report. A decision mismatch exits nonzero and includes examples. Run `python -m pytest -q tests/test_open_shift.py` for the comparison against the recorded baseline, receipt validation, state isolation and replay checks.
 
@@ -22,7 +22,7 @@ Run `python -m backend.agents.shift_benchmark` for the fixed JSON report. A deci
 | Required holds and eligible investigations | 2,056 and 4,807 checks, zero differences |
 | Priority including ties | 2,048 decisions, zero differences |
 | First defect suggestion | 2,450 matches on 2,499 attempts across 3,673 active fault hours |
-| Shift-end mean absolute error | 1.9556 percentage points across 5,120 estimates. The flat estimate performed better at 1.9191 |
-| Critical at shift end | 3,443 hits, 1,012 misses, 152 false alarms and 513 correct negatives |
+| Recent-pace reference error | 1.9556 percentage points across 5,120 estimates. The flat estimate performed better at 1.9191 |
+| Recent-pace critical classification | 3,443 hits, 1,012 misses, 152 false alarms and 513 correct negatives |
 
-Passing the rule checks does not establish reliable forecasts. See [the evaluation limits](../adr/0039-open-shift.md). This exercise cannot authorize equipment changes, case closure or release.
+See [predictive review](predictive-review.md) for the selected forecast and review margin. Passing the rule checks does not establish reliable forecasts. See [the evaluation limits](../adr/0039-open-shift.md). This exercise cannot authorize equipment changes, case closure or release.

@@ -76,6 +76,10 @@ def run(first=FIRST, count=COUNT):
     checks = Counter()
     examples = []
     errors = []
+    selected_errors = []
+    selected_counts = Counter()
+    methods = Counter()
+    selected_misses = []
     flat = []
     predictions = Counter()
 
@@ -140,6 +144,34 @@ def run(first=FIRST, count=COUNT):
                     errors.append(abs(estimate - final[eq]))
                     flat.append(abs(line["rate"] - final[eq]))
                     actual = final[eq] >= 5
+                    selected = line["decision"]["estimate"]
+                    value = selected["value"]
+                    methods[selected["method"]] += 1
+                    lower, upper = selected["interval"]
+                    selected_counts["covered"] += int(lower <= final[eq] <= upper)
+                    selected_errors.append(abs(value - final[eq]))
+                    for key, signal in (
+                        ("point", value >= 5),
+                        ("review", selected["signal"] == "review"),
+                    ):
+                        if signal != actual:
+                            selected_counts[
+                                key + ("_missed" if actual else "_false")
+                            ] += 1
+                    if (
+                        actual != (value >= 5)
+                        and len(selected_misses) < 4
+                        and not any(item["seed"] == seed for item in selected_misses)
+                    ):
+                        selected_misses.append(
+                            dict(
+                                seed=seed,
+                                hour=hour,
+                                line=eq,
+                                forecast=value,
+                                actual=round(final[eq], 4),
+                            )
+                        )
                     # The observation can have already crossed and then recovered.
                     predicted = estimate >= 5
                     predictions[
@@ -178,6 +210,22 @@ def run(first=FIRST, count=COUNT):
         count=count,
         metrics=metrics,
         failures=examples,
+        selected=dict(
+            n=len(selected_errors),
+            mae=round(sum(selected_errors) / len(selected_errors), 4),
+            methods=dict(methods),
+            misses=selected_misses,
+            **{
+                k: selected_counts[k]
+                for k in (
+                    "covered",
+                    "point_missed",
+                    "point_false",
+                    "review_missed",
+                    "review_false",
+                )
+            },
+        ),
         forecast=dict(
             n=len(errors),
             mae=round(sum(errors) / len(errors), 4),

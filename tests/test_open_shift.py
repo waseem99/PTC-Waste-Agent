@@ -124,6 +124,22 @@ def test_benchmark_and_export_parity(api):  # noqa: F811
         )
     )
     assert f["mae"] > 0 and f["flat"] > 0 and f["misses"]
+    # Keep the original pace regression below. Evaluate the new method and
+    # advisory separately, including the trade-off before applying a margin.
+    selected = report["selected"]
+    assert selected["n"] == sum(selected["methods"].values()) == f["n"]
+    assert selected["mae"] < min(f["flat"], f["mae"])
+    assert selected["review_missed"] < f["false_negative"]
+    assert selected["review_false"] < f["false_positive"]
+    assert selected["point_missed"] <= selected["review_missed"]
+    assert selected["point_false"] >= selected["review_false"]
+    assert 0.85 < selected["covered"] / selected["n"] <= 1
+    first = selected["misses"][0]
+    example = shift.play(first["seed"], "0" * (first["hour"] - 1))
+    assert (
+        example["team"]["lines"][first["line"]]["decision"]["estimate"]["value"]
+        == first["forecast"]
+    )
     d = report["diagnosis"]
     # Pin the observation-only baseline. Report lost coverage separately from
     # precision so silence cannot improve the score without review.

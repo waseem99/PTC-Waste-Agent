@@ -21,6 +21,7 @@ import { explainDecision } from "./ShiftReview";
 import { describe, requestTopic, type Task } from "./command";
 import type { Row } from "./factory";
 import "./factory-demo.css";
+import { selected } from "./Prediction";
 import { OpenShift } from "./OpenShift";
 
 const stories = {
@@ -490,7 +491,7 @@ function Player({ story, rows, reset }: { story: Story; rows: Row[]; reset: () =
                   <Trace l={line} />
                   <small>
                     {line.forecast !== null
-                      ? "Shift end " + pct(line.forecast)
+                      ? "Shift end " + pct(selected(line)!)
                       : line.remaining
                         ? "Forecast pending"
                         : "Final shift rate"}

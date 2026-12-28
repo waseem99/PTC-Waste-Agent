@@ -6,7 +6,7 @@ from datetime import timedelta
 from functools import lru_cache
 from random import Random
 
-from backend.agents import command, decisions, inquiry, studio, team
+from backend.agents import command, decisions, inquiry, projection, studio, team
 from backend.agents.factory import BEGIN, POLICY, H
 from backend.ingestion import training_portal as portal
 from backend.ingestion.fleet import PROFILES
@@ -163,7 +163,7 @@ def library(eq):
     return studio.active([], eq)
 
 
-def assess(history, sources):
+def assess(history, sources, choices=""):
     lines, work, plans = {}, {}, {}
     for eq in LINES:
         edition, book = library(eq)
@@ -175,6 +175,18 @@ def assess(history, sources):
             edition,
             book,
         )
+        treated = any(choice(eq, i) in choices for i in (0, 1))
+        if line["decision"]["estimate"] and not treated:
+            line["decision"]["estimate"] = projection.predict(
+                eq, [frame[eq] for frame in history]
+            )
+        line["decision"]["simulation"] = True
+        if not treated:
+            for tag, trial in line["decision"]["comparison"].items():
+                if tag in line["recent"]["matches"]:
+                    trial["paired"] = projection.paired(
+                        eq, len(history), tag, history[-1][eq]
+                    )
         lines[eq] = line
         work[eq] = command.summarize(line, [])
         plans[eq] = inquiry.prepare(eq, "manager", line, work[eq], book, {})
@@ -239,7 +251,7 @@ def play(seed, choices):
             sources = [
                 v["source"] for r in receipts for v in r.values() if "source" in v
             ]
-            data = assess(history, sources)
+            data = assess(history, sources, prefix)
             options = allowed(data)
             if action and action not in options:
                 raise RuleError("unsupported_shift_choice")

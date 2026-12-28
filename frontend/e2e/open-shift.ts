@@ -106,3 +106,45 @@ test("open shift | score rules separately from outcomes and reproduce a miss", a
   await expect(chosen).toContainText(text.match(/(\d+\.\d+%) actual/)![1]);
   expect(writes).toEqual([]);
 });
+
+test("open shift | explain the response, challenge a conflict and withhold unsupported ranges", async ({
+  page,
+}) => {
+  const { panel, click, hour, writes } = await setup(page);
+  const evidence = panel.getByLabel("Automatic evidence review");
+  await expect(evidence).toContainText("Critical waste measured");
+  await evidence.locator("summary").click();
+  await expect(evidence).toContainText("Shift and latest hour agree");
+  await expect(evidence).toContainText("4 output units");
+  await expect(evidence).toContainText("26 of 36 paired trials improved.");
+  await click("Work with agents");
+  await click("Compare responses");
+  await expect(panel.getByRole("log")).toContainText("if delayed an hour");
+  await click("Simulate D-A response");
+  await hour(2);
+  await click("Observe next hour");
+  await hour(3);
+  await expect(evidence).toContainText("Limited evidence");
+  await expect(evidence).not.toContainText("Saved now");
+  await panel.locator(".fd-fleet button").nth(2).click();
+  await expect(evidence).toContainText("90% target");
+  await evidence.locator("summary").click();
+  await expect(evidence).toContainText("160 calibration shifts");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => evidence.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  await evidence.screenshot({ path: "test-results/screenshots/predictive-phone.png" });
+  await click("Observe next hour");
+  await hour(4);
+  await panel.locator(".fd-fleet button").nth(3).click();
+  await evidence.locator("summary").click();
+  await expect(evidence).toContainText("Quality challenges");
+  await expect(evidence).not.toContainText("Saved now");
+  await expect.poll(() => evidence.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1280, height: 1080 });
+  await evidence.screenshot({ path: "test-results/screenshots/predictive-challenge.png" });
+  await click("Restart shift");
+  await hour(1);
+  await evidence.locator("summary").click();
+  await evidence.screenshot({ path: "test-results/screenshots/predictive-options.png" });
+  expect(writes).toEqual([]);
+});
