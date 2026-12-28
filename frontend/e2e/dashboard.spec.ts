@@ -401,3 +401,4 @@ import "./adaptive";
 import "./operations";
 import "./team";
 import "./shift-lab";
+import "./command";

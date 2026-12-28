@@ -90,3 +90,5 @@ WA-024, WA-026 and WA-027 — [Three-agent rehearsal](uat/operator-team.md) join
 WA-024, WA-026 and WA-027 — [Shift decision rehearsal](uat/shift-decisions.md) adds automatic advisory investigations, evidence challenges, hypothesis ranking, failure follow-up and threshold scenarios. [Decision 0034](adr/0034-shift-decisions.md) records forecast assumptions and the human decision boundary. Synthetic validation only.
 
 WA-024, WA-026 and WA-027 — [Operator practice](uat/shift-lab.md) adds visible agent states, conversation history, six interactive shift scenarios, reviewed action comparisons and a resumable local import scheduler. [Decision 0035](adr/0035-shift-lab.md) records the rehearsal and approval boundaries. Live adapters remain pending.
+
+WA-024, WA-026 and WA-027 — [Command centre acceptance](uat/agent-command.md) connects shift alerts, scoped investigation recovery, comparable action history and independent verification. [Decision 0036](adr/0036-agent-command.md) specifies alert lifetime and synthetic routing assumptions.

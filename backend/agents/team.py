@@ -216,13 +216,19 @@ def read(engine, role):
             lines[eq] = brief(
                 conn, eq, latest.get(eq), cfg, tables["configuration_versions"]
             )
-    aligned = (
-        all(v["rate"] is not None for v in lines.values())
-        and len({v["end"] for v in lines.values()}) == 1
-    )
+        from backend.agents import command
+
+        aligned = (
+            all(v["rate"] is not None for v in lines.values())
+            and len({v["end"] for v in lines.values()}) == 1
+        )
+        work = command.build(
+            conn, principal, tables["configuration_versions"], lines, aligned
+        )
     priority = decisions.priority(lines) if aligned else []
     return dict(
         lines=lines,
+        command=work,
         aligned=aligned,
         priority=priority,
         warning=float(cfg[2]),

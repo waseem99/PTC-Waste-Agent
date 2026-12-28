@@ -33,7 +33,8 @@ export type Line = {
   reports: (Packet["reports"][number] & { source: string })[];
   paths: { component: string; channel: string; tag: string }[];
 };
-type Team = {
+export type Team = {
+  command: import("./command").Command;
   lines: Record<string, Line | { state: "unknown"; end: string | null }>;
   aligned: boolean;
   priority: string[];
@@ -43,6 +44,7 @@ type Team = {
 const pc = (n: number) => n.toFixed(2) + "%";
 const clock = (iso: string) => date(iso).slice(11, 16);
 export function useTeam(role: string) {
+  const check = useRef<() => void>(() => {});
   const initial = useRef<Promise<Team | undefined> | undefined>(undefined);
   const [version, refresh] = useState(0),
     [data, set] = useState<Team>(),
@@ -86,6 +88,7 @@ export function useTeam(role: string) {
         busy = false;
       }
     }
+    check.current = run;
     initial.current = run();
     const timer = setInterval(run, 30000);
     document.addEventListener("visibilitychange", run);
@@ -100,6 +103,7 @@ export function useTeam(role: string) {
     error,
     notice,
     initial,
+    check: () => check.current(),
     clear: () => alert(""),
     reload: () => {
       alert("");
@@ -185,6 +189,7 @@ function Trace({ l }: { l: Line }) {
 }
 export function TeamBoard({
   team,
+  desk,
   rows,
   row,
   discussion,
@@ -195,6 +200,7 @@ export function TeamBoard({
   groups,
   busy,
 }: {
+  desk: () => void;
   team: ReturnType<typeof useTeam>;
   rows: Row[];
   row: Row;
@@ -211,7 +217,11 @@ export function TeamBoard({
   const current = data?.lines[row.machine.id];
   const line = current?.state !== "unknown" ? current : undefined;
   useEffect(() => select(0), [row.machine.id]);
-  const labels = data?.priority.map((id) => rows.find((r) => r.machine.id === id)?.machine.name).join(" / ");
+  const work = data?.command.lines[row.machine.id];
+  const directed = work && ["resume", "escalate", "hold", "verify", "watch"].includes(work.stage);
+  const labels = data?.command.leaders
+    .map((id) => rows.find((r) => r.machine.id === id)?.machine.name)
+    .join(" / ");
   const statuses = groups
     .flatMap((g) => Object.values(g.records || {}).map((p) => ({ name: g.machine.name, p })))
     .filter((x) => x.p.case_status !== "investigating" || outcome(x.p)[0] === "danger");
@@ -222,7 +232,7 @@ export function TeamBoard({
       <div className="tm-heading">
         <div>
           <small>
-            <Radio size={14} /> SHIFT WATCH · SYNTHETIC
+            <Radio size={14} /> AGENT COMMAND CENTRE · SYNTHETIC
           </small>
           <h2 aria-live="polite">
             {error
@@ -232,9 +242,14 @@ export function TeamBoard({
                 : !data.aligned
                   ? "Different coverage · ranking withheld"
                   : labels
-                    ? labels + (data.priority.length > 1 ? " need attention" : " needs attention")
+                    ? labels + (data.command.leaders.length > 1 ? " need attention" : " needs attention")
                     : "Monitoring all lines"}
           </h2>
+          {data && (
+            <span className="cc-reason">
+              {data.command.reason} · Reviewing {row.machine.name}
+            </span>
+          )}
         </div>
         <div>
           {data && (
@@ -247,23 +262,68 @@ export function TeamBoard({
           </button>
         </div>
       </div>
-      {data?.priority
-        .filter((id) => id !== row.machine.id)
-        .map((id) => {
-          const target = rows.find((r) => r.machine.id === id);
-          return (
-            target && (
-              <button key={id} disabled={busy} onClick={() => choose(target)}>
-                Review priority · {target.machine.name}
-              </button>
-            )
-          );
-        })}
+      {data &&
+        [...new Set([...data.command.leaders, ...data.priority])]
+          .filter((id) => id !== row.machine.id)
+          .map((id) => {
+            const target = rows.find((r) => r.machine.id === id);
+            return (
+              target && (
+                <button key={id} disabled={busy} onClick={() => choose(target)}>
+                  Review priority · {target.machine.name}
+                </button>
+              )
+            );
+          })}
       {notice && (
         <button aria-live="polite" onClick={team.clear}>
           {notice} Dismiss
         </button>
       )}
+      {line && (
+        <>
+          <div className="tm-exchange" aria-label="Agent handoffs">
+            {line.exchange.map((e, i) => {
+              const Icon = [AudioLines, ScanEye, Wrench][i];
+              return (
+                <button
+                  key={e.agent}
+                  className={"tm-agent agent" + i}
+                  aria-pressed={active === i}
+                  onClick={() => select(i)}
+                >
+                  <span className="tm-ring">
+                    <Icon size={23} />
+                  </span>
+                  <span>
+                    <b>{e.agent} Agent</b>
+                    <small>
+                      To {e.to} <ArrowRight size={13} />
+                    </small>
+                  </span>
+                  <p>{directed && e.agent === "Technical" ? work.step : e.text}</p>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {work &&
+        (work.tasks.some((t) => t.saved || t.stage === "escalate") ||
+          work.alerts.some((a) => a.kind === "overdue")) && (
+          <div className="cc-focus">
+            <div>
+              <b>
+                {row.machine.name} · {work.pending} open · {work.awaiting} awaiting checks
+              </b>
+              <p>
+                {work.tasks.find((t) => t.saved)?.component || "Saved work"} ·{" "}
+                {work.stage === "escalate" ? "Supervisor review required" : work.step}
+              </p>
+            </div>
+            <button onClick={desk}>Review saved work</button>
+          </div>
+        )}
       {data && (
         <div className="tm-fleet">
           {rows.map((r) => {
@@ -326,30 +386,6 @@ export function TeamBoard({
               inspect({ ...packet, answers: [...packet.answers, ...notes] });
             }}
           />
-          <div className="tm-exchange" aria-label="Agent handoffs">
-            {line.exchange.map((e, i) => {
-              const Icon = [AudioLines, ScanEye, Wrench][i];
-              return (
-                <button
-                  key={e.agent}
-                  className={"tm-agent agent" + i}
-                  aria-pressed={active === i}
-                  onClick={() => select(i)}
-                >
-                  <span className="tm-ring">
-                    <Icon size={23} />
-                  </span>
-                  <span>
-                    <b>{e.agent} Agent</b>
-                    <small>
-                      To {e.to} <ArrowRight size={13} />
-                    </small>
-                  </span>
-                  <p>{e.text}</p>
-                </button>
-              );
-            })}
-          </div>
           <div className="tm-detail">
             <div>
               {active === 0 ? (
@@ -388,7 +424,12 @@ export function TeamBoard({
               )}
             </div>
             <div>
-              <button disabled={busy} onClick={() => speak(agentAnswer(line, line.exchange[active].agent))}>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  speak(directed && active === 2 ? work.step : agentAnswer(line, line.exchange[active].agent))
+                }
+              >
                 Read aloud
               </button>
               <button

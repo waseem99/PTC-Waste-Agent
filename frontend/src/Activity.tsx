@@ -27,6 +27,7 @@ type Line = {
   open: number;
   recurring: number;
   pending: Record<string, number>;
+  review_stages?: Record<string, number>;
   leaders: string[];
   matches: Match[];
   sources: string[];
@@ -222,6 +223,12 @@ export function Activity({
                 {line.watch.waiting ?? 0} waiting
               </p>
               <small>Advisory only. A reviewer still verifies the case.</small>
+              {line.review_stages && (
+                <p>
+                  {line.review_stages.verified || 0} independently verified · {line.review_stages.verify || 0}{" "}
+                  awaiting verification · {line.review_stages.escalate || 0} requiring escalation
+                </p>
+              )}
               <p>{line.recurring} recurring open cases</p>
               {Object.entries(line.pending).map(([k, n]) => (
                 <div className="ops-row" key={k}>
