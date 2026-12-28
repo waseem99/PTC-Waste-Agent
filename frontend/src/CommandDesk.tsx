@@ -64,9 +64,9 @@ export function CommandDesk({
           </strong>
         )}
       </button>
-      <span className="cc-sr" role="status" aria-atomic="true">
+      <div className="cc-sr" role="status" aria-atomic="true">
         {unread.length > 0 ? unread.map((a) => name(a.id) + " · " + a.label).join(". ") : ""}
-      </span>
+      </div>
       {show && (
         <dialog
           className="sl-dialog cc-desk"

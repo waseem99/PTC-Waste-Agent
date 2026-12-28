@@ -74,6 +74,7 @@ test("command | team handover and provisional observations remain read only", as
   await field.fill("shift ka khulasa");
   await field.press("Enter");
   await expect(desk).toContainText("0 unread");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
   expect(await desk.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBeTruthy();
   await desk.screenshot({ path: dir + "command-mobile.png", animations: "disabled" });
   expect(writes).toEqual([]);
