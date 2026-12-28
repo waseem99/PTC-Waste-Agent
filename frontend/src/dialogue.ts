@@ -54,6 +54,13 @@ export function interpret(raw: string, rows: Row[], current: Row, context?: Cont
     )
   )
     return;
+  // Let the existing fleet, simulation and historical tools resolve their own scopes.
+  if (
+    /\b(?:combine[ds]?|fleet|factory|plant|across|compare|versus|vs|difference|excluding|except|without|prioriti[sz]e|highest|lowest|most|least|ranking|rank|if|instead|improving|reduction|target|targets|breaches|scenario|shift|forecast|projection|previous day|last \d+ hours?|past \d+ hours?)\b/.test(
+      input,
+    )
+  )
+    return;
   const lang: Language = /[\u0600-\u06ff]/.test(input)
     ? "ur"
     : /\b(aur|batao|batayein|kya|kitna|kitni|kitne|bhi|hai|ka|ki|par|ruki|wahi|dikhao)\b/.test(input)

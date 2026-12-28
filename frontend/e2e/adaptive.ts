@@ -99,6 +99,14 @@ test("adaptive | multilingual requests, scoped follow-ups and baseline", async (
             calls++;
           }
   expect(unique.size).toBe(1080);
+  for (const question of [
+    "Combined waste rate and downtime for DEMO-01 and DEMO-03",
+    "If DEMO-03 reduces waste by 20%, what would the combined waste rate be?",
+    "If DEMO-03 cuts waste by 20%, what is the factory waste rate?",
+    "Which machine has the highest rate in the last 2 hours?",
+    "Prioritize waste, downtime and reliability",
+  ])
+    expect(bundle(question, rows, rows[0], range), question).toBeUndefined();
   const rejects = [
     "rate and output on line 1 and line 3",
     "output and stops for line 8",
