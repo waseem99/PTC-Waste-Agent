@@ -22,6 +22,8 @@ import { FollowUp, useFleet } from "./FollowUp";
 import { Activity } from "./Activity";
 import { observation } from "./observations";
 import "./studio.css";
+import { decisionQuery } from "./shiftQuery";
+import { type Discussion, explainDecision } from "./ShiftReview";
 import { TeamBoard, useTeam, agentAnswer, handover } from "./Team";
 const tabs = [
   "Briefing",
@@ -160,6 +162,7 @@ function Console({
     lib = useBook(row.machine.id, role);
   const fleet = useFleet(items, role);
   const team = useTeam(role);
+  const discussion = useRef<Discussion>(null);
   function inspectShift(packet: Packet) {
     const target = rows.find((r) => r.machine.id === packet.eq);
     if (!target || refresh || busy) return;
@@ -363,6 +366,29 @@ function Console({
       return;
     }
     const agentQ = question.toLowerCase().replace(/[.?!؟۔]+$/, "");
+    const review = decisionQuery(agentQ);
+    if (review && !(review.topic === "lead" && technical && session && !review.n)) {
+      const target = review.n ? rows.find((r) => r.machine.id === "DEMO-0" + review.n) : row;
+      const l = target && team.data?.lines[target.machine.id];
+      if (!target || !l || l.state === "unknown") {
+        say("Shift evidence unavailable. Check the latest complete reports.");
+        return;
+      }
+      const specialist =
+        review.topic === "lead" ? "Technical" : review.topic === "evidence" ? "Quality" : "Waste";
+      const decisionText =
+        target === row && discussion.current
+          ? discussion.current.answer(review.topic)
+          : explainDecision(l, review.topic);
+      change("Briefing", target);
+      respond(question, {
+        row: target,
+        view: "Briefing",
+        text: specialist + " Agent · " + target.machine.name + " · " + decisionText,
+        source: date(l.start) + " – " + date(l.end) + " · " + l.reports.length + " hourly reports",
+      });
+      return;
+    }
     const match = agentQ.match(
       /^(?:(?:ask|bring in|show|consult) )?(quality agent|technical handoff|shift end forecast|shift-end forecast|where will we land|how will the shift end|what did quality find|quality ka kya kehna hai|کوالٹی ایجنٹ)(?: (?:for |on )?(?:line ?|machine ?|cyg)([1-4]))?$/,
     );
@@ -419,7 +445,11 @@ function Console({
     }
     if (technical) {
       const pulse = lib.result?.pulse[picks[row.machine.id]];
-      const detailed = technicalQuestion(question, session, pulse);
+      const detailed = technicalQuestion(
+        review?.topic === "lead" ? "why this check" : question,
+        session,
+        pulse,
+      );
       const reply = detailed
         ? { text: detailed, draft: undefined }
         : (consult(question, session, pulse) ?? observation(question, session, pulse));
@@ -617,6 +647,8 @@ function Console({
       {view === "Briefing" && (
         <TeamBoard
           team={team}
+          discussion={discussion}
+          ask={ask}
           rows={rows}
           row={row}
           groups={fleet.data}
@@ -807,6 +839,9 @@ function Console({
             "What are my top losses?",
             "Ask Quality Agent",
             "Shift end forecast",
+            "What if we do nothing?",
+            "Compare options",
+            "Forecast reliability",
             "Bring in technical agent",
             "8-hour forecast",
             "Waste categories",
@@ -953,6 +988,11 @@ function Console({
         <Diagnosis
           key={row.machine.id}
           packet={packet?.eq === row.machine.id ? packet : undefined}
+          obsolete={
+            packet?.eq === row.machine.id &&
+            !!packet.snapshot &&
+            packet.snapshot !== JSON.stringify(team.data?.lines[row.machine.id])
+          }
           draft={draft}
           initial={picks[row.machine.id]}
           onPick={(id) => {

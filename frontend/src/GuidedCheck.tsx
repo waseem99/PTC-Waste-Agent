@@ -4,6 +4,18 @@ import { useVoice } from "./Voice";
 import type { Decision } from "./continuity";
 import type { Path } from "./operatorModel";
 
+function StationStrip({ active }: { active: string }) {
+  return (
+    <ol className="dr-map" aria-label="Training station schematic">
+      {["Intake", "Transfer", "Inspection", "Output"].map((station, i) => (
+        <li key={station} aria-current={active === station ? "step" : undefined}>
+          <span>{i + 1}</span>
+          {station}
+        </li>
+      ))}
+    </ol>
+  );
+}
 type Props = {
   name: string;
   component: Path;
@@ -87,6 +99,7 @@ export function GuidedCheck(p: Props) {
       <h2>
         {p.name} · {p.component.component}
       </h2>
+      <StationStrip active={p.component.component} />
       <p>{p.component.inspection}</p>
       <div className="tm-range">
         <small>
@@ -244,6 +257,7 @@ export function Rehearsal({
         </button>
       </header>
       <h2>{station.component}</h2>
+      <StationStrip active={station.component} />
       <p>{station.inspection}</p>
       <button onClick={() => speak(station.inspection)}>
         <Volume2 size={16} />

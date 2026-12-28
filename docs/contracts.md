@@ -81,3 +81,9 @@ GET /api/v1/studio/team?role=manager|operator|reviewer is a read-only synthetic 
 A local-only export simulator supplies one closed synthetic hour for the four lines. Each batch requires waste, four quarter-hour quality slots and state coverage per machine. On success commit all three source snapshots and an audit event together. Replays must not duplicate facts. Missing, corrupt, conflicting or out-of-order exports cannot advance the receipt.
 
 The studio pulse may include a quality_check for post-action points. Compare only complete hourly intervals with all four inspection slots and the observed tag. Return the inspection quantities, source IDs and status. Missing observations cannot be interpreted as zero. The badge distinguishes improved waste from a conflicting inspection trend. No automated attestation.
+
+### WA-024 · Proactive shift review
+
+The synthetic team snapshot adds a read-only decision per covered line. It includes triggers, separate waste and inspection leaders, conflict or coverage holds, ranked published hypotheses, a traceable exchange and a conditional outlook. Use aligned, completed intervals. Project additional units and the first hourly crossing for each training band at unchanged pace. Compare a hypothetical future reduction now and after one hour. Withhold future estimates at shift end or before three hours. Include chronological errors where available. Fleet priority uses the same snapshot and never switches an active inspection.
+
+The local advisory monitor records the same decision with its evidence, including revised source and edition context. A recommendation is neither a physical finding nor a command. Studio pulse may include a next review for an unsuccessful intervention. Review only remaining pinned checks, escalate conflicts, and require existing human confirmation, version and audit controls. No new case mutation, external service, provider or schema.

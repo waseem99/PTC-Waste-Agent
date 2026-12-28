@@ -554,7 +554,11 @@ def view(engine, principal, eq, *, pulse_only=False):
         from backend.agents.team import quality_outcomes
 
         pulse = investigation.monitor(conn, eq, runs)
+        from backend.agents.decisions import recovery
+
         quality_outcomes(conn, eq, runs, pulse)
+        for cid, result in pulse.items():
+            result["recovery"] = recovery(runs[cid], result)
         if pulse_only:
             return dict(
                 equipment_id=eq,

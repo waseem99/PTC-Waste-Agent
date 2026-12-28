@@ -5,7 +5,7 @@ from datetime import timedelta
 import os
 from decimal import Decimal, InvalidOperation
 from sqlalchemy import func
-from backend.agents import studio, supervisor
+from backend.agents import decisions, studio, supervisor
 from backend.ingestion.fleet import PROFILES
 from backend.ingestion.runtime import active_facts
 from backend.intelligence.common import RuleError, begin_read, reflected
@@ -94,7 +94,7 @@ def quality_agent(rows):
     )
 
 
-def technical_agent(quality, book):
+def technical_agent(quality, book, candidates=()):
     matched = {m["tag"] for m in quality["matches"]}
     mapped = {m["tag"] for m in (book or {}).get("mappings", {}).values()}
     if not matched or not matched <= mapped:
@@ -103,15 +103,12 @@ def technical_agent(quality, book):
             "Hold guidance until inspection evidence and published mappings agree.",
         )
     paths = []
-    for m in book["mappings"].values():
-        if m["tag"] in matched and m["actions"]:
-            paths.append(
-                dict(
-                    tag=m["tag"],
-                    channel=m["channel"],
-                    component=book["actions"][m["actions"][0]]["component"],
-                )
-            )
+    seen = set()
+    for item in candidates:
+        key = (item["tag"], item["channel"])
+        if item["tag"] in matched and key not in seen:
+            seen.add(key)
+            paths.append({k: item[k] for k in ("tag", "channel", "component")})
     return (
         paths,
         "Confirm the channel and measured case before choosing a station. Cause unconfirmed.",
@@ -152,7 +149,21 @@ def brief(conn, eq, end, config, tab):
         )
     quality = quality_agent(rows)
     edition, book = studio.active(studio.versions(conn, tab, eq, studio.BOOK), eq)
-    paths, technical = technical_agent(quality, book)
+    decision = decisions.assess(rows, end, config, book)
+    if not decision:
+        return empty
+    paths, _ = technical_agent(quality, book, decision["candidates"])
+    if "rise" in decision["triggers"]:
+        waste += f" Hourly rate rose from {decision['previous_hour']:.2f}% to {decision['latest_hour']:.2f}%."
+    technical = decision["step"]
+    if decision["hold"] == "disagreement":
+        quality["message"] = (
+            "Waste leads on "
+            + ", ".join(decision["waste_leaders"])
+            + ". Inspections lead on "
+            + ", ".join(decision["quality_leaders"])
+            + ". Same-hour agreement is missing."
+        )
     exchange = [
         dict(agent="Waste", to="Quality", text=waste),
         dict(agent="Quality", to="Technical", text=quality["message"]),
@@ -160,6 +171,7 @@ def brief(conn, eq, end, config, tab):
     ]
     return dict(
         **current,
+        decision=decision,
         state=state,
         start=iso(end - elapsed * H),
         end=iso(end),
@@ -208,14 +220,7 @@ def read(engine, role):
         all(v["rate"] is not None for v in lines.values())
         and len({v["end"] for v in lines.values()}) == 1
     )
-    priority = []
-    if aligned:
-        high = max(Decimal(v["waste"]) / v["production"] for v in lines.values())
-        priority = [
-            eq
-            for eq, v in lines.items()
-            if v["state"] != "normal" and Decimal(v["waste"]) / v["production"] == high
-        ]
+    priority = decisions.priority(lines) if aligned else []
     return dict(
         lines=lines,
         aligned=aligned,

@@ -164,6 +164,8 @@ def test_persistent_monitor(api, monkeypatch):  # noqa:F811
 
     manager = read("manager")
     assert len(manager["history"]) == 8
+    assert all("decision" in h["brief"] for h in manager["history"])
+    assert manager["lines"][EQ]["decision"]["reports"]
     assert read("operator")["history"] == []
     assert len(manager["lines"]) == 4
     assert not any(str(cid) in json.dumps(manager) for cid, _ in before)

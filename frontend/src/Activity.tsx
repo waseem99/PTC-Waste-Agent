@@ -15,6 +15,7 @@ const next = {
 };
 type Match = { at: string; tag: string; report: string; stopped: boolean };
 type Line = {
+  decision?: import("./ShiftReview").DecisionReview | null;
   end: string | null;
   current: { rate: number; production: number; waste: number } | null;
   previous: { rate: number } | null;
@@ -246,6 +247,13 @@ export function Activity({
                       {h.current ? "Matches current evidence" : "Historical evidence · reassess before use"} ·{" "}
                       {rate(h.brief)} · {h.brief.open} open · {h.brief.flags} exceptions
                     </p>
+                    {h.brief.decision && (
+                      <p>
+                        Shift investigation ·{" "}
+                        {h.brief.decision.triggers.join(" / ").replaceAll("_", " ") || "monitoring"} ·{" "}
+                        {h.brief.decision.step}
+                      </p>
+                    )}
                     <small>
                       Report cutoff {h.brief.end ? date(h.brief.end) : "unavailable"} · revision {h.version}
                     </small>

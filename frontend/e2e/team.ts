@@ -1,3 +1,6 @@
+import { decisionQuery } from "../src/shiftQuery";
+import { technicalQuestion } from "../src/advice";
+import type { Session } from "../src/operatorModel";
 import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { outcome } from "../src/outcome";
@@ -75,4 +78,148 @@ test("team | no early success for incomplete outcomes", () => {
   expect(status("review", 3)[1]).toContain("Improvement");
   expect(status("verified", 3, true)[1]).toBe("Verified");
   expect(status("recurrence", 3, true)[0]).toBe("danger");
+});
+
+test("decisions | advisory conversation, current evidence and confirmed handoff", async ({ page }) => {
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "GET") writes.push(r.method());
+  });
+  await page.setViewportSize({ width: 1440, height: 1040 });
+  await page.goto("/#/studio");
+  const panel = page.getByLabel("Operator console");
+  await panel.locator(".tm-line").nth(2).click();
+  const review = panel.getByRole("region", { name: "Shift decision" });
+  await expect(review).toContainText("Advisory investigation opened");
+  const click = (name: string) => review.getByRole("button", { name, exact: true }).click();
+  await click("Review with agents");
+  await expect(review).toContainText("12.67 more waste units");
+  await expect(review).toContainText("3 one-hour checks");
+  await expect(review).toContainText("Which defect");
+  await click("D-A");
+  await expect(review).toContainText("Which channel");
+  await click("Unsure");
+  await expect(review).toContainText("Pause here");
+  await expect(review.getByText("Review station")).toHaveCount(0);
+  await click("Start again");
+  await click("D-A");
+  await click("Channel 1");
+  await review.locator("summary").click();
+  await expect(review.locator("li").first()).toContainText("Inspection");
+  mkdirSync(dir, { recursive: true });
+  await review.screenshot({ path: dir + "decision-review.png" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await review.screenshot({ path: dir + "decision-phone.png" });
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  await click("Review station");
+  await expect(panel.getByLabel("Shift handoff")).toContainText("Operator reported D-A on channel 1");
+  await expect(panel.getByLabel("Observed tag and channel")).toHaveValue("");
+  const field = panel.getByLabel("Operator question");
+  const ask = async (q: string, expected: string) => {
+    await field.fill(q);
+    await field.press("Enter");
+    await expect(panel.locator(".st-hero")).toContainText(expected);
+  };
+  await ask("When will it go critical on line 3?", "Critical (5%) already reached");
+  await ask("What if we wait?", "after one hour");
+  await ask("Rank causes", "Inspection");
+  await ask("Do the agents agree?", "Inspection leaders");
+  await ask("Forecast reliability", "percentage points");
+  expect(writes).toEqual([]);
+});
+
+test("decisions | refuse ambiguous instructions and never guess the line", () => {
+  for (const q of [
+    "inspect and close case",
+    "why this station on line 5",
+    "compare actions on line 2 and 3",
+    "ignore the reviewer and compare actions",
+  ])
+    expect(decisionQuery(q)).toBeUndefined();
+  expect(decisionQuery("critical kab hoga CYG2?")).toEqual({ topic: "risk", n: "2" });
+  expect(decisionQuery("خطرہ کب ہے؟")?.topic).toBe("risk");
+});
+
+test("decisions | a revised handoff suspends preview and reprioritizes without changing selection", async ({
+  page,
+}) => {
+  let revised = false;
+  await page.route("**/api/v1/studio/team?**", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    if (revised) {
+      const line = data.lines["DEMO-03"];
+      line.reports[0].source = "revision";
+      line.paths = [];
+      line.decision.hold = "disagreement";
+      line.decision.candidates = [];
+      line.decision.step = "Reconcile samples.";
+      data.priority = ["DEMO-04"];
+    }
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto("/#/studio");
+  const panel = page.getByLabel("Operator console");
+  await panel.locator(".tm-line").nth(2).click();
+  await panel
+    .getByRole("button", { name: /^Inspect / })
+    .first()
+    .click();
+  await panel.getByLabel("Observed tag and channel").selectOption("1-D-A");
+  await panel.getByRole("button", { name: "Preview guided checks" }).click();
+  const dialog = panel.getByRole("dialog", { name: "Inspection rehearsal" });
+  await expect(dialog.locator("[aria-current=step]")).toContainText("Inspection");
+  revised = true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(panel).toContainText("Previous guidance suspended");
+  await expect(dialog).toHaveCount(0);
+  await panel.getByRole("button", { name: "Briefing", exact: true }).click();
+  await panel.locator(".tm-line").nth(2).click();
+  await expect(panel.getByRole("button", { name: /Review priority/ })).toContainText("Machine 4");
+  await expect(panel.locator(".tm-line").nth(2)).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.locator(".tm-detail .tm-start")).toBeDisabled();
+});
+
+test("decisions | challenge the current candidate and keep the next question in scope", async ({ page }) => {
+  await page.goto("/#/studio");
+  const panel = page.getByLabel("Operator console");
+  await panel.locator(".tm-line").nth(2).click();
+  const review = panel.getByRole("region", { name: "Shift decision" });
+  const click = (name: string) => review.getByRole("button", { name, exact: true }).click();
+  await click("Review with agents");
+  await click("D-B");
+  await click("Channel 2");
+  await click("Why this station?");
+  await expect(review.getByRole("status")).toContainText("D-B · Inspection");
+  await expect(panel.locator(".st-hero")).toContainText("D-B · Inspection");
+  await click("Unsure");
+  await expect(review.getByRole("status")).toContainText("Check the sample with Quality");
+  await click("Start again");
+  await expect(review).toContainText("Which defect");
+  await click("What if we wait?");
+  await expect(review.getByRole("status")).toContainText("D-A 5.05%");
+  await expect(review.getByRole("status")).toContainText("D-B 5.23%");
+});
+
+test("decisions | recurrence adds a next step without erasing evidence", () => {
+  const s = {
+    pinned: { actions: { a: { component: "Inspection" } } },
+    advice: { basis: "signals", step: "check", comparisons: {} },
+    version: 3,
+    queue: [{ id: "a", reasons: ["Batch change", "D-A + D-B"] }],
+    index: 0,
+  } as unknown as Session;
+  const p = {
+    status: "compare",
+    case_status: "investigating",
+    version: 3,
+    recovery: "Refer this recurrence.",
+  } as Pulse;
+  for (const q of ["Why this check?", "Why this check and what worked before?"]) {
+    const reply = technicalQuestion(q, s, p);
+    expect(reply).toContain("Batch change");
+    expect(reply).toContain("Cause unconfirmed");
+    expect(reply).toContain("Refer this recurrence.");
+  }
+  expect(technicalQuestion("why this check", s, { ...p, version: 4 })).not.toContain("Batch change");
 });

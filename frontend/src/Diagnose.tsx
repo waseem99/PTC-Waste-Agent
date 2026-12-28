@@ -125,6 +125,7 @@ type Props = {
   open: (id: string) => void;
   initial?: string;
   packet?: Packet;
+  obsolete?: boolean;
   draft?: Draft;
   onPick: (id: string) => void;
   onSpeak: (s: string) => void;
@@ -221,8 +222,19 @@ export function Diagnosis(p: Props) {
   const book = session ? session.pinned : result.book;
   const mappings = Object.values(book?.mappings || {});
   const selected = mappings.find((m) => m.channel + "-" + m.tag === tag);
+  const advisory = p.packet?.order
+    ?.filter((a) => a.tag === selected?.tag && a.channel === selected?.channel)
+    .map((a) => a.action);
+  const previewOrder =
+    selected &&
+    advisory &&
+    advisory.length === selected.actions.length &&
+    selected.actions.every((key) => advisory.includes(key))
+      ? advisory
+      : selected?.actions;
+  const stale = p.obsolete || (p.packet?.snapshot && p.packet.edition !== result.edition);
   const q = session?.queue[session.index],
-    key = q?.id || selected?.actions[0],
+    key = q?.id || previewOrder?.[0],
     path = key && book?.actions[key],
     phase = session?.phase;
   const writable =
@@ -314,7 +326,8 @@ export function Diagnosis(p: Props) {
     <div className="studio-split">
       <div>
         <h3>{p.row.machine.name} · Station map</h3>
-        {p.packet && (
+        {stale && <p role="alert">Shift evidence changed. Reopen the briefing for a fresh handoff.</p>}
+        {p.packet && !stale && (
           <section className="fp" aria-label="Shift handoff">
             <b>
               {p.packet.summary.startsWith("Three-agent")
@@ -512,7 +525,9 @@ export function Diagnosis(p: Props) {
         )}
         {pulse && <Progress p={pulse} />}
         {pulse && session && <BranchTree s={session} p={pulse} />}
-        {pulse?.status === "changed" ? (
+        {stale ? (
+          <p>Previous guidance suspended. Review the latest reports.</p>
+        ) : pulse?.status === "changed" ? (
           <p role="alert">Evidence changed. Return to the case for independent review.</p>
         ) : mismatch ? (
           <p>Choose a case inside the transferred window and edition.</p>
@@ -564,7 +579,7 @@ export function Diagnosis(p: Props) {
                     </button>
                     {demo && (
                       <Rehearsal
-                        paths={selected.actions.map((key) => book.actions[key])}
+                        paths={(previewOrder ?? selected.actions).map((key) => book.actions[key])}
                         speak={p.onSpeak}
                         close={() => preview(false)}
                       />
