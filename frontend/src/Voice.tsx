@@ -11,6 +11,7 @@ type Listener = {
 };
 type Support = { SpeechRecognition?: new () => Listener; webkitSpeechRecognition?: new () => Listener };
 export function useVoice() {
+  const [language, selectLanguage] = useState("en-US");
   const [notice, warn] = useState(""),
     [listening, listen] = useState(false),
     [playing, play] = useState(false);
@@ -32,13 +33,17 @@ export function useVoice() {
     stop();
     warn("");
     const synth = window.speechSynthesis;
-    const voices = synth?.getVoices().filter((v) => v.localService && /^en/i.test(v.lang)) || [];
+    const voices =
+      synth
+        ?.getVoices()
+        .filter((v) => v.localService && (/[\u0600-\u06ff]/.test(text) ? /^ur/i : /^en/i).test(v.lang)) || [];
     if (!voices.length) {
       warn("Local speech unavailable. Read the text below.");
       return;
     }
     const speech = new SpeechSynthesisUtterance(text.slice(0, 540));
     speech.voice = voices[technical && voices.length > 1 ? 1 : 0];
+    speech.lang = speech.voice.lang;
     speech.pitch = technical ? 0.86 : 1.04;
     speech.rate = technical ? 0.93 : 1;
     speech.onend = speech.onerror = (ev: Event) => {
@@ -68,7 +73,7 @@ export function useVoice() {
       const mic = new C();
       if (!("processLocally" in mic)) throw Error();
       mic.processLocally = true;
-      mic.lang = "en-US";
+      mic.lang = language;
       if (!mic.processLocally) throw Error();
       ref.current = mic;
       mic.onresult = (e) => {
@@ -94,7 +99,7 @@ export function useVoice() {
       warn("On-device recognition unavailable. Type your question instead.");
     }
   }
-  return { speak, stop, dictate, notice, listening, playing };
+  return { language, selectLanguage, speak, stop, dictate, notice, listening, playing };
 }
 export function Voice({
   voice,
@@ -208,6 +213,17 @@ export function Voice({
           />{" "}
           Voice follow-ups
         </label>
+        <select
+          aria-label="Local dictation language"
+          value={voice.language}
+          onChange={(e) => {
+            cancel();
+            voice.selectLanguage(e.target.value);
+          }}
+        >
+          <option value="en-US">English</option>
+          <option value="ur-PK">اردو</option>
+        </select>
         <small role="status">
           {voice.listening
             ? "Listening locally…"

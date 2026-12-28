@@ -76,3 +76,5 @@ WA-024 and WA-034 — [Operator review](uat/scoped-decisions.md) covers constrai
 WA-026 and WA-027 — [Operator console rehearsal](uat/operator-studio.md) and [decision 0027](adr/0027-operator-studio.md) cover offline revision comparison, a synthetic training library, scoped investigation and independent follow-up checks. Production procedures, source reconciliation and operator sign-off remain open.
 
 WA-024, WA-026 and WA-027 — [Operator reasoning](uat/operator-reasoning.md) adds synthetic early warnings, contextual handoff, optional on-device intent and speech, event reassessment, revision checks and measured outcome comparisons. [Decision 0028](adr/0028-operator-reasoning.md) records the proposed assumptions and limits.
+
+WA-024, WA-026 and WA-027 — [Shift planner rehearsal](uat/shift-supervisor.md) covers scoped evidence ordering, multilingual shift questions, case handover, reviewed outcomes and isolated replay. [Decision 0029](adr/0029-shift-supervisor.md) records provisional shift boundaries and optional local inference. Actual reports, operator acceptance and release approval remain open.

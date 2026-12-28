@@ -17,7 +17,7 @@ from backend.agents.service import read as read_agent, advance as advance_agent
 from backend.intelligence.quality import quality_metrics
 from backend.intelligence.advanced import analytics, action_outcomes
 from backend.intelligence import admin
-from backend.agents import studio
+from backend.agents import studio, supervisor
 from fastapi.responses import Response
 from backend.intelligence.verification import evidence_candidates
 
@@ -481,6 +481,23 @@ def router(engine):
         try:
             result=action_outcomes(engine,equipment_id)
             return dict(result,outcomes=[serialize(x) for x in result["outcomes"]],recurrences=[serialize(x) for x in result["recurrences"]])
+        except RuleError as exc:
+            fail(exc)
+
+    @api.get("/studio/shift")
+    def shift_read(body:supervisor.Review=Query()):
+        if body.model:
+            raise HTTPException(403,detail={"code":"explicit_model_request_required"})
+        try:
+            return supervisor.plan(engine,principal(body.role,body.equipment_id),body)
+        except RuleError as exc:
+            fail(exc)
+
+    @api.post("/demo/studio/shift")
+    def shift_model(body:supervisor.Review,request:Request):
+        write_gate(request)
+        try:
+            return supervisor.plan(engine,principal(body.role,body.equipment_id),body)
         except RuleError as exc:
             fail(exc)
 

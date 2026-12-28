@@ -4,7 +4,7 @@ import { reconciled } from "./briefing";
 import { type WindowRange, date, fmt } from "./presentation";
 import { phrasing } from "./phrasing";
 
-export type Scene = "Briefing" | "Status" | "Diagnose" | "Forecast" | "Log" | "Categories";
+export type Scene = "Planner" | "Briefing" | "Status" | "Diagnose" | "Forecast" | "Log" | "Categories";
 export type Topic = "rise" | "loss" | "tags" | "forecast" | "technical" | "results";
 export type Advice = { row: Row; view: Scene; text: string; topic?: Topic; choices?: Row[]; source: string };
 const hour = 3600000;

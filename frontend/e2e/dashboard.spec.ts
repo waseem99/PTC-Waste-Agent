@@ -395,3 +395,4 @@ test("operator | separate review constraints, alerts and full-period exclusion",
 import {studioTests} from "./studio";
 studioTests(true);
 import "./reasoning";
+import "./shift";

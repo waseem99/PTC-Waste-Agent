@@ -13,8 +13,10 @@ import { Voice, useVoice } from "./Voice";
 import { useBook, opening, routeCommand, horizon } from "./operatorModel";
 import { Diagnosis } from "./Diagnose";
 import { Log, Outlook } from "./Outlook";
+import { inquiry, type Focus, type Language } from "./shift";
+import { Supervisor, ShiftPrompt } from "./Supervisor";
 import "./studio.css";
-const tabs = ["Briefing", "Status", "Diagnose", "Categories", "Forecast", "Log"] as const;
+const tabs = ["Briefing", "Planner", "Status", "Diagnose", "Categories", "Forecast", "Log"] as const;
 type View = (typeof tabs)[number];
 type Props = {
   items: Equipment[];
@@ -107,6 +109,13 @@ function Console({
   const [last, remember] = useState<Reply>(),
     [busy, wait] = useState(false),
     [full, expand] = useState(false);
+  const [revision, revise] = useState(0);
+  const [planQuery, orderPlan] = useState({
+    question: "",
+    focus: "auto" as Focus,
+    language: "en" as Language,
+  });
+  const [practice, preview] = useState(false);
   const [sequence, advance] = useState(0);
   const [turns, save] = useState<{ question: string; response: string; source: string; line: string }[]>([]);
   const [topic, discuss] = useState<Topic | undefined>(active ? "technical" : undefined),
@@ -166,6 +175,9 @@ function Console({
             ? "tags"
             : undefined,
     );
+    preview(false);
+    revise((n) => n + 1);
+    orderPlan({ question: "", focus: "auto", language: "en" });
     scene(next);
     if (next === "Briefing") r = intro.row;
     if (r !== row) {
@@ -176,6 +188,7 @@ function Console({
     say(
       {
         Briefing: intro.text,
+        Planner: "Reviewing two eight-hour windows…",
         Status: description(r),
         Diagnose: r.machine.name + " · " + nextCheck(r === row ? session : undefined),
         Categories:
@@ -217,6 +230,21 @@ function Console({
       remember(undefined);
       savePick({});
       change("Briefing");
+      return;
+    }
+    if (practice) {
+      say("Practice only. Exit replay to ask about saved reports.");
+      return;
+    }
+    const intent = inquiry(question, items, row.machine, view === "Planner");
+    if (intent) {
+      const target = rows.find((r) => r.machine.id === intent.machine.id);
+      if (intent.ambiguity || !target) {
+        say("Choose one known line for the shift review.");
+        return;
+      }
+      change("Planner", target);
+      orderPlan({ question, focus: intent.focus, language: intent.language });
       return;
     }
     const response = reason(question, {
@@ -441,6 +469,7 @@ function Console({
         <div className="st-actions">
           {[
             "What needs attention?",
+            "Shift briefing",
             "What are my top losses?",
             "Bring in technical agent",
             "8-hour forecast",
@@ -468,6 +497,39 @@ function Console({
           }
         />
       )}
+      {view === "Briefing" && !refresh && (
+        <ShiftPrompt
+          key={row.machine.id}
+          eq={row.machine.id}
+          end={range.end}
+          role={role}
+          busy={busy}
+          ask={ask}
+        />
+      )}
+      {view === "Planner" &&
+        (refresh ? (
+          <p>Refresh the changed window before reviewing a plan.</p>
+        ) : (
+          <Supervisor
+            key={[row.machine.id, role, range.end, revision].join("/")}
+            eq={row.machine.id}
+            end={range.end}
+            role={role}
+            enabled={enabled}
+            query={planQuery}
+            onPractice={preview}
+            onOpen={handoff}
+            onDiagnose={() => change("Diagnose")}
+            onSummary={(text, source, q) => {
+              if (q) respond(q, { row, view: "Planner", text, source });
+              else {
+                voice.stop();
+                say(text);
+              }
+            }}
+          />
+        ))}
       {view === "Status" && (
         <div className="studio-split">
           <div>

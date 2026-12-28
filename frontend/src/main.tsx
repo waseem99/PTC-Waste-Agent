@@ -1468,6 +1468,7 @@ function App() {
         </main>
         {chat && current && range && (
           <Assistant
+            shiftRole={verified() ? undefined : role}
             key={[selected, range.start, range.end, role, refresh].join("/")}
             items={equipment}
             current={current}
