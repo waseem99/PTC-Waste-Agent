@@ -37,13 +37,18 @@ export default function Assistant(props: Props) {
   }, [turns, drawer, full, pending]);
   async function ask(question: string) {
     if (!question.trim() || pending) return;
+    if (/^(?:clear conversation|forget|start over)$/i.test(question.trim())) {
+      set([]);
+      type("");
+      return;
+    }
     wait(true);
     type("");
     const reply = await answer(question, props, last, local).catch(() => ({
       machine: current,
       text: "I couldn’t retrieve that evidence. Refresh and check the reporting window.",
     }));
-    set((t) => [...t.slice(-19), { ...reply, question }]);
+    set((t) => [...t.slice(-29), { ...reply, question }]);
     wait(false);
   }
   function review(r: Reply) {

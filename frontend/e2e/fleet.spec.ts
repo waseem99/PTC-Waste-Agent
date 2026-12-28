@@ -567,3 +567,40 @@ test("operator | separate review constraints, alerts and full-period exclusion",
 });
 import {studioTests} from "./studio";
 studioTests(false);
+
+test("adaptive fleet | active reports, revised source, missing line and recovery",async({page})=>{
+  let phase="original";
+  await page.route("**/studio/pulse?**",async route=>{
+    const response=await route.fetch();
+    const body=await response.json();
+    if(body.equipment_id==="DEMO-03"&&body.latest){
+      if(phase==="missing") body.latest=null;
+      else if(phase==="changed"){
+        body.latest.reports[15].id="revised";
+        body.latest.current.waste=body.latest.current.production;
+        body.latest.direction="rising";
+      }
+    }
+    await route.fulfill({response,json:body});
+  });
+  await page.goto("/#/studio");
+  const panel=page.getByLabel("Operator console");
+  await panel.getByRole("button",{name:"Follow-up",exact:true}).click();
+  const brief=panel.getByLabel("Latest shift priorities");
+  await expect(brief).toContainText("Two 8h windows");
+  await expect(panel.locator(".fp-lines summary")).toHaveCount(4);
+  const recheck=()=>page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  phase="changed";
+  await recheck();
+  await expect(brief).toContainText("100%");
+  await expect(panel.getByLabel("Fleet follow-up")).toContainText("Evidence or case status changed");
+  phase="missing";
+  await recheck();
+  await expect(brief).toContainText("priority withheld");
+  phase="original";
+  await panel.getByRole("button",{name:"Check now"}).click();
+  await expect(brief).toContainText("Two 8h windows");
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  await panel.getByLabel("Fleet follow-up").screenshot({path:"test-results/screenshots/adaptive-four-mobile.png"});
+});

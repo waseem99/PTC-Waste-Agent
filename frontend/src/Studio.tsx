@@ -16,7 +16,9 @@ import { Log, Outlook } from "./Outlook";
 import { inquiry, type Focus, type Language } from "./shift";
 import { Supervisor, ShiftPrompt, type InvestigationChat } from "./Supervisor";
 import { consult, type Draft, type Packet } from "./continuity";
-import { FollowUp } from "./FollowUp";
+import { bundle, type Bundle, type Context } from "./dialogue";
+import { technicalQuestion } from "./advice";
+import { FollowUp, useFleet } from "./FollowUp";
 import "./studio.css";
 const tabs = [
   "Briefing",
@@ -149,15 +151,44 @@ function Console({
   const voice = useVoice(),
     technical = view === "Diagnose",
     lib = useBook(row.machine.id, role);
+  const fleet = useFleet(items, role);
+  const [context, retain] = useState<Context>();
+  const [card, display] = useState<Bundle>();
   const session = lib.result?.runs[picks[row.machine.id]];
   const sessionVersion = useRef("");
+  const updated = fleet.data.find((g) => g.machine.id === row.machine.id)?.records?.[picks[row.machine.id]];
+  const lastPulse = useRef("");
+  useEffect(() => {
+    if (!updated || !session || !technical || updated.version < session.version) return;
+    const token = JSON.stringify([session.case_id, updated]);
+    if (lastPulse.current === token) return;
+    lastPulse.current = token;
+    const prior = lib.result?.pulse[session.case_id];
+    if (
+      prior &&
+      updated.case_version >= prior.case_version &&
+      JSON.stringify(updated) !== JSON.stringify(prior)
+    ) {
+      propose(undefined);
+      voice.stop();
+      say("Case evidence changed. Rechecking guidance…");
+      lib.reload();
+    }
+  }, [updated, session, technical]);
+
   useEffect(() => {
     if (!session || !technical) return;
-    const key = [session.case_id, session.version, session.pinned !== null].join("/");
+    const key = [session.case_id, session.version, session.pinned !== null, session.advice?.step].join("/");
     if (key !== sessionVersion.current) {
       sessionVersion.current = key;
       voice.stop();
-      say(row.machine.name + " · " + nextCheck(session));
+      say(
+        row.machine.name +
+          " · " +
+          (session.advice?.step === "changed"
+            ? "Evidence changed. Request a fresh review."
+            : nextCheck(session)),
+      );
       discuss("technical");
     }
   }, [session, technical, row]);
@@ -178,6 +209,8 @@ function Console({
   const handoff = (id: string) => open(row.machine.id, id);
   function change(next: View, r = row) {
     voice.stop();
+    retain(undefined);
+    display(undefined);
     offer(undefined);
     result("");
     discuss(
@@ -196,6 +229,7 @@ function Console({
     orderPlan({ question: "", focus: "auto", language: "en" });
     scene(next);
     if (next === "Briefing") r = intro.row;
+    if (next === "Follow-up") fleet.check();
     if (r !== row) {
       remember(undefined);
       focus(r);
@@ -239,7 +273,7 @@ function Console({
     say(a.text);
     advance((x) => x + 1);
     save((old) =>
-      [...old, { question, line: a.row.machine.name, response: a.text, source: a.source }].slice(-10),
+      [...old, { question, line: a.row.machine.name, response: a.text, source: a.source }].slice(-30),
     );
   }
   async function ask(s: string) {
@@ -250,6 +284,7 @@ function Console({
       return;
     }
     const normalized = phrasing(question, items);
+    display(undefined);
     if (/^(forget|clear conversation|start over)$/.test(normalized)) {
       save([]);
       remember(undefined);
@@ -259,6 +294,20 @@ function Console({
     }
     if (practice) {
       say("Practice only. Exit replay to ask about saved reports.");
+      return;
+    }
+    if (
+      /^(?:what should (?:we|i) (?:look at|review|check) first|latest priorities|which line needs attention|sab se pehle kya dekhein|پہلے کیا دیکھیں)[?.؟]*$/i.test(
+        question,
+      )
+    ) {
+      change("Follow-up");
+      respond(question, {
+        row,
+        view: "Follow-up",
+        text: fleet.brief.text,
+        source: "Latest active reports · scoped linked cases",
+      });
       return;
     }
     if (
@@ -289,7 +338,9 @@ function Console({
       }
     }
     if (technical) {
-      const reply = consult(question, session, lib.result?.pulse[picks[row.machine.id]]);
+      const pulse = lib.result?.pulse[picks[row.machine.id]];
+      const detailed = technicalQuestion(question, session, pulse);
+      const reply = detailed ? { text: detailed, draft: undefined } : consult(question, session, pulse);
       if (reply) {
         const text = reply.draft && !enabled ? "Read-only session. No changes made." : reply.text;
         propose(enabled ? reply.draft : undefined);
@@ -310,6 +361,23 @@ function Console({
         return;
       }
     }
+    const multi = bundle(question, rows, row, range, context);
+    if (multi && !(view === "Planner" && multi.readings.length === 1 && !context)) {
+      if (!multi.clarify) {
+        propose(undefined);
+        carry(undefined);
+        retain(multi.memory);
+      }
+      respond(question, {
+        row: multi.line,
+        view: multi.clarify ? view : "Status",
+        text: multi.text,
+        source: multi.source,
+      });
+      display(multi);
+      return;
+    }
+    retain(undefined);
     const intent = inquiry(question, items, row.machine, view === "Planner");
     if (intent) {
       const target = rows.find((r) => r.machine.id === intent.machine.id);
@@ -462,6 +530,68 @@ function Console({
           {turns.at(-1)?.response === speech && <small>{turns.at(-1)?.source}</small>}
         </div>
       </div>
+      {card && card.text === speech && (
+        <section className="ad-reply" aria-label="Answer evidence">
+          {card.readings.length > 0 && (
+            <div className="ad-values">
+              {card.readings.map((r) => (
+                <div key={r.field}>
+                  <small>{r.label}</small>
+                  <strong>{r.detail}</strong>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="st-actions">
+            {card.clarify ? (
+              <>
+                {rows.map((r) => (
+                  <button key={r.machine.id} disabled={busy} onClick={() => change("Status", r)}>
+                    Select {r.machine.name}
+                  </button>
+                ))}
+              </>
+            ) : (
+              <>
+                {context &&
+                  rows
+                    .filter((r) => r !== row)
+                    .map((r) => (
+                      <button
+                        key={r.machine.id}
+                        disabled={busy}
+                        onClick={() => ask("Same for line " + Number(r.machine.code.match(/\d+$/)?.[0]))}
+                      >
+                        Same for {r.machine.name}
+                      </button>
+                    ))}
+                {context?.prior && <button onClick={() => ask("previous line again")}>Previous line</button>}
+              </>
+            )}
+          </div>
+        </section>
+      )}
+      {!practice &&
+        !refresh &&
+        view !== "Follow-up" &&
+        fleet.data.length > 0 &&
+        (view === "Briefing" || fleet.changed) && (
+          <button className="sp-prompt" disabled={busy} onClick={() => ask("Latest priorities")}>
+            <span role="status">
+              {fleet.changed ? "Updated evidence" : "Latest review"} · {fleet.brief.text}
+            </span>{" "}
+            →
+          </button>
+        )}
+      {technical && session?.advice && (
+        <div className="st-actions">
+          {["Why this check", "Similar cases", "What if this fails"].map((q) => (
+            <button key={q} disabled={busy || !!refresh} onClick={() => ask(q)}>
+              {q}
+            </button>
+          ))}
+        </div>
+      )}
       <Voice
         turn={sequence}
         line={row.machine.id}
@@ -613,7 +743,7 @@ function Console({
           />
         ))}
       {(view === "Briefing" || view === "Follow-up") && !refresh && (
-        <FollowUp items={items} role={role} open={open} compact={view === "Briefing"} investigate={resume} />
+        <FollowUp fleet={fleet} open={open} compact={view === "Briefing"} investigate={resume} />
       )}
       {view === "Status" && (
         <div className="studio-split">

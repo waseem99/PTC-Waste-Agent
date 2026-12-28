@@ -121,6 +121,7 @@ def visible(conn, eq, principal, runs):
 
 def monitor(conn, eq, runs):
     """Re-evaluate persisted work on read. No status or evidence is written."""
+    from backend.agents import adaptive
     from backend.agents.studio import participation
 
     if not runs:
@@ -129,7 +130,7 @@ def monitor(conn, eq, runs):
     c, x, a = [t[k] for k in ("cases", "case_context", "corrective_actions")]
     cases = (
         conn.execute(
-            select(c, x.c.recurrence_of)
+            select(c, x.c.recurrence_of, x.c.starts_at, x.c.ends_at)
             .join(x, x.c.case_id == c.c.id)
             .where(c.c.equipment_id == eq)
             .order_by(
@@ -157,6 +158,8 @@ def monitor(conn, eq, runs):
         elif status == "investigating":
             if case["row_version"] != s["case_version"]:
                 status = note = "restart"
+            elif not adaptive.baseline_matches(conn, case, s):
+                status = note = "changed"
             else:
                 status = decide(s, book)["status"]
                 note = s.get("reason", status)

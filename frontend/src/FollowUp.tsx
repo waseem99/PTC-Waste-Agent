@@ -5,6 +5,7 @@ import { request } from "./auth";
 import { fmt, date } from "./presentation";
 import type { Equipment } from "./main";
 import "./follow.css";
+import { type Group, triage, inspect } from "./arrival";
 export function Progress({ p }: { p: Pulse }) {
   const max = Math.max(1, ...p.points.map((h) => (100 * h.waste) / h.production));
   return (
@@ -41,23 +42,11 @@ export function Progress({ p }: { p: Pulse }) {
   );
 }
 type Records = Record<string, Pulse>;
-type Group = { machine: Equipment; records?: Records };
-export function FollowUp({
-  items,
-  role,
-  open,
-  investigate,
-  compact = false,
-}: {
-  items: Equipment[];
-  role: string;
-  open: (id: string, cid: string) => void;
-  investigate: (id: string, cid: string) => void;
-  compact?: boolean;
-}) {
+export function useFleet(items: Equipment[], role: string) {
   const [data, set] = useState<Group[]>([]),
     [changed, notify] = useState(false),
     [seq, refresh] = useState(0);
+
   useEffect(() => {
     let live = true,
       previous = "",
@@ -68,11 +57,14 @@ export function FollowUp({
       const next = await Promise.all(
         items.map(async (machine) => {
           try {
-            const result = await request<{ equipment_id: string; pulse: Records }>(
-              "/studio/pulse?" + new URLSearchParams({ equipment_id: machine.id, role }),
-            );
+            const result = await request<{
+              equipment_id: string;
+              pulse: Records;
+              pending: Group["pending"];
+              latest: Group["latest"];
+            }>("/studio/pulse?" + new URLSearchParams({ equipment_id: machine.id, role }));
             if (result.equipment_id !== machine.id) throw Error();
-            return { machine, records: result.pulse };
+            return { machine, records: result.pulse, pending: result.pending, latest: result.latest };
           } catch {
             return { machine };
           }
@@ -94,6 +86,29 @@ export function FollowUp({
       document.removeEventListener("visibilitychange", scan);
     };
   }, [items, role, seq]);
+
+  return {
+    data,
+    changed,
+    check: () => {
+      notify(false);
+      refresh((n) => n + 1);
+    },
+    brief: triage(data, items.length),
+  };
+}
+export function FollowUp({
+  fleet,
+  open,
+  investigate,
+  compact = false,
+}: {
+  fleet: ReturnType<typeof useFleet>;
+  open: (id: string, cid: string) => void;
+  investigate: (id: string, cid: string) => void;
+  compact?: boolean;
+}) {
+  const { data, changed, check, brief } = fleet;
   const priority = [
     "recurrence",
     "reassess",
@@ -112,7 +127,8 @@ export function FollowUp({
   const tasks = data
     .flatMap((g) => Object.entries(g.records ?? {}).map(([id, p]) => ({ id, p, line: g.machine })))
     .sort((a, b) => rank(a.p.status) - rank(b.p.status));
-  const top = tasks[0];
+  const target = brief.leaders[0]?.group.machine;
+  const top = brief.leaders.length === 1 ? tasks.find((t) => t.line.id === target?.id) : undefined;
   if (compact)
     return top && priority.includes(top.p.status) ? (
       <button
@@ -126,7 +142,7 @@ export function FollowUp({
     <section className="fp-board" aria-label="Fleet follow-up">
       <div className="st-actions">
         <h3>Case follow-up</h3>
-        <button onClick={() => refresh((n) => n + 1)}>Check now</button>
+        <button onClick={check}>Check now</button>
       </div>
       <small>All dates · scoped technical sessions · rechecked every 30 seconds while visible</small>
       {changed && (
@@ -134,16 +150,47 @@ export function FollowUp({
           Evidence or case status changed. Review the current result.
         </p>
       )}
+      <section className="ad-branch" aria-label="Latest shift priorities">
+        <b>{brief.text}</b>
+        <p>
+          Latest active reports, independent of the selected dates. Exceptions and recurrences come first,
+          then rising rates and open work. Within each tier, compare excess waste at current output, then
+          visible open cases. Ties stay visible.
+        </p>
+      </section>
       <div className="fp-lines">
-        {data.map(({ machine, records }) => {
+        {data.map((g) => {
+          const { machine, records } = g,
+            c = inspect(g);
           const rows = Object.values(records ?? {});
           return (
             <section className="fp" key={machine.id}>
               <b>{machine.name}</b>
-              <strong>{records ? rows.length : "—"}</strong>
+              {c && g.latest ? (
+                <>
+                  <strong>{c.rates}</strong>
+                  <span>{c.reason}</span>
+                  <small>
+                    {date(c.end)} · {c.open} open · {g.pending?.recurring ?? "—"} recurring
+                  </small>
+                  <details>
+                    <summary>16 reports</summary>
+                    {g.latest.reports.map((r) => (
+                      <small key={r.id}>
+                        {r.id} · {r.source}
+                      </small>
+                    ))}
+                  </details>
+                </>
+              ) : (
+                <span>Report comparison unavailable</span>
+              )}
+              {g.pending?.oldest && (
+                <button onClick={() => open(machine.id, g.pending!.oldest!)}>Oldest open case</button>
+              )}
               <small>
                 {records
-                  ? rows.filter((p) => priority.includes(p.status)).length + " flagged"
+                  ? rows.filter((p) => priority.includes(p.status)).length + " linked alerts"
                   : "Unavailable"}
               </small>
             </section>
