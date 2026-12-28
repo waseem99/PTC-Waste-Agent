@@ -532,3 +532,36 @@ test("advisor | decision challenge, subperiod, simulator and read isolation",asy
  await page.screenshot({path:"test-results/screenshots/advisor-mobile.png",fullPage:true});
  expect(writes).toEqual([]);
 });
+
+test("operator | separate review constraints, alerts and full-period exclusion",async({page})=>{
+ const writes:string[]=[];
+ page.on("request",r=>{if(r.method()==="POST")writes.push(r.url())});
+ await page.setViewportSize({width:1440,height:980});
+ await page.goto("/#/assistant");
+ const input=page.getByLabel("Message Waste Agent");
+ const last=page.getByRole("log").locator("article").last();
+ await input.fill("What if we take machine 3 offline?");await input.press("Enter");
+ await expect(last).toContainText("184 / 5,700");
+ await last.getByRole("button",{name:"View factory"}).click();
+ const pane=page.getByRole("region",{name:"Planning constraints"});
+ await expect(pane).toContainText("184 / 5,700");
+ await expect(pane).toContainText("short by 6 unit");
+ await pane.getByLabel("Review slots").selectOption("2");
+ await expect(pane).toContainText("short by 28 unit");
+ await pane.getByLabel("Maximum reduction per machine (%)").fill("50");
+ await expect(pane).toContainText("Minimum machines · 2");
+ await page.screenshot({path:"test-results/screenshots/constraints-fleet.png",fullPage:true});
+ await page.getByRole("button",{name:"Summary",exact:true}).click();
+ const monitor=page.getByRole("region",{name:"Automatic management summary"});
+ await expect(monitor).toContainText("294 waste / 7,700");
+ await monitor.getByText("Configure review alerts").click();
+ await monitor.getByLabel("Stops at least").selectOption("1");
+ await expect(monitor).toContainText("4 of 4 machines flagged");
+ await page.setViewportSize({width:390,height:844});
+ await monitor.scrollIntoViewIfNeeded();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ await monitor.screenshot({path:"test-results/screenshots/alerts-fleet-mobile.png"});
+ await monitor.getByRole("button",{name:"Reset review alerts"}).click();
+ await expect(monitor.getByLabel("Stops at least")).toHaveValue("2");
+ expect(writes).toEqual([]);
+});

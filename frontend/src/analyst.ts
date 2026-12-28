@@ -64,7 +64,7 @@ export function priorityScore(rows: Row[], range: WindowRange, weights: Weights)
 }
 export const rankingNote =
   "Relative priority across the selection. Higher burden earns one point per machine outranked, ties earn half. Lower MTBF ranks first. Scores do not measure probability or savings.";
-export function watches(rows: Row[], range: WindowRange) {
+export function watches(rows: Row[], range: WindowRange, includeStops = true) {
   const alerts: string[] = [];
   for (const row of rows) {
     const t = trend([row], range);
@@ -76,10 +76,16 @@ export function watches(rows: Row[], range: WindowRange) {
       );
     const h = row.quality?.machine.stop_windows.overall;
     if (!h?.coverage_complete) alerts.push(prefix + "Verify missing machine history.");
-    else if (h.stops != null && h.stops > 1)
+    else if (includeStops && h.stops != null && h.stops > 1)
       alerts.push(prefix + h.stops + " unplanned stops. Review repeated interruptions.");
   }
-  return alerts.length ? alerts : ["No rising half-window rate or repeated stops detected."];
+  return alerts.length
+    ? alerts
+    : [
+        includeStops
+          ? "No rising half-window rate or repeated stops detected."
+          : "No rising half-window rate detected.",
+      ];
 }
 type History = {
   outcomes: {

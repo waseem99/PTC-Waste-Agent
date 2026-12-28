@@ -27,7 +27,7 @@ function median(xs: number[]) {
   return (a[Math.floor((a.length - 1) / 2)] + a[Math.floor(a.length / 2)]) / 2;
 }
 // The reference sample ends BEFORE each observation. No look-ahead.
-export function spikes(row: Row, range: WindowRange) {
+export function spikes(row: Row, range: WindowRange, floor = 1) {
   const missing = { items: [] as string[], available: false };
   if (!reconciled([row], range)) return missing;
   const hours = [...row.k!.reports].sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
@@ -41,7 +41,7 @@ export function spikes(row: Row, range: WindowRange) {
   for (let i = 6; i < rates.length; i++) {
     const prior = rates.slice(i - 6, i);
     const center = median(prior);
-    const limit = center + Math.max(1, 3 * median(prior.map((x) => Math.abs(x - center))));
+    const limit = center + Math.max(floor, 3 * median(prior.map((x) => Math.abs(x - center))));
     if (rates[i] > limit + 1e-9)
       items.push(
         date(hours[i].starts_at) +

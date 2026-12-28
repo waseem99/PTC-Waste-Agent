@@ -3,7 +3,17 @@ import { reviewPlan, spikes, spikeRule } from "./briefing";
 import { total, type Row } from "./factory";
 import { fmt, type WindowRange } from "./presentation";
 
-export function PlanView({ rows, range, initial }: { rows: Row[]; range: WindowRange; initial?: number }) {
+export function PlanView({
+  rows,
+  range,
+  initial,
+  floor,
+}: {
+  floor: number;
+  rows: Row[];
+  range: WindowRange;
+  initial?: number;
+}) {
   const [cut, setCut] = useState(initial ?? 10);
   const result = reviewPlan(rows, range, cut);
   const maximum = total(rows, "units") || 1;
@@ -54,9 +64,9 @@ export function PlanView({ rows, range, initial }: { rows: Row[]; range: WindowR
         )}
       </div>
       <h3>Hourly exception review</h3>
-      <p>{spikeRule}</p>
+      <p>{spikeRule.replace("1 percentage point", floor + " percentage point" + (floor === 1 ? "" : "s"))}</p>
       {rows.map((row) => {
-        const scan = spikes(row, range);
+        const scan = spikes(row, range, floor);
         return (
           <details key={row.machine.id}>
             <summary>

@@ -228,7 +228,8 @@ export async function factoryQuestion({
           ? fields
           : [m];
   if (measures.length > 6) return clarify("Choose up to six measures per comparison.");
-  const data = await readRows(selected, ctx.range, measures, tag);
+  const includeOutput=wantsSum&&measures.length===1&&measures[0]==="units";
+  const data = await readRows(selected, ctx.range,includeOutput?["rate"]:measures, tag);
   const main = measures[0];
   const all = order(data, main, low);
   const valid = all.filter((r) => value(r, main) != null);
@@ -347,6 +348,7 @@ export async function factoryQuestion({
                 : "This measure cannot be summed."),
         )
         .join("\n");
+    if(includeOutput&&total(data,"rate")!=null)text+=" waste / "+fmt(total(data,"production"))+" produced · "+fmt(total(data,"rate"),true);
     if (measures.some((k) => (k === "rate" || additive.includes(k)) && total(data, k) == null))
       text += "\nIncomplete or incompatible evidence. No partial totals.";
   } else {
@@ -365,6 +367,7 @@ export async function factoryQuestion({
     low,
     tag,
     tie,
+    leaders: first && !missing ? shown.filter(r=>value(r,main)===value(first,main)).map(r=>r.machine.id):undefined,
     rule,
     scope: selected.map((e) => e.id),
   };

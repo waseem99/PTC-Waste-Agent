@@ -206,7 +206,7 @@ test("chat | optional model only classifies reads, cannot supply answers or exec
     Object.defineProperty(window,"LanguageModel",{configurable:true,value:{
       availability:async()=>"available",
       create:async()=>({
-        prompt:async()=>++calls===1?'{"intent":"report","value":"999%"}':'{"intent":"approve"}',
+        prompt:async()=>++calls===1?'{"intent":"report"}':calls===2?'{"intent":"report","value":"999%"}':'{"intent":"approve"}',
         destroy(){}
       })
     }});
@@ -221,7 +221,11 @@ test("chat | optional model only classifies reads, cannot supply answers or exec
   await expect(log).toContainText("4.67%");
   await expect(log).not.toContainText("999%");
   await input.fill("summary");await input.press("Enter");
-  await expect(log).toContainText("Local classifier");
+  await expect(log.locator("article").last()).toContainText("Local classifier");
+  await expect(log).not.toContainText("999%");
+  await input.fill("summary");await input.press("Enter");
+  await expect(log.locator("article")).toHaveCount(3);
+  await expect(log.locator("article").last()).toContainText("Local classifier");
   await expect(page.getByRole("button",{name:"Confirm & create case"})).toHaveCount(0);
   expect(mutations).toEqual([]);
   await page.keyboard.press("Escape");
@@ -350,4 +354,41 @@ test("advisor | daily plan, contextual challenge and mobile alternatives",async(
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
   await page.screenshot({path:"test-results/screenshots/daily-mobile.png",fullPage:true});
   expect(writes).toEqual([]);
+});
+
+test("operator | separate review constraints, alerts and full-period exclusion",async({page})=>{
+ const writes:string[]=[];
+ page.on("request",r=>{if(r.method()==="POST")writes.push(r.url())});
+ await page.setViewportSize({width:1440,height:980});
+ await page.goto("/#/assistant");
+ const input=page.getByLabel("Message Waste Agent");
+ const last=page.getByRole("log").locator("article").last();
+ await input.fill("What if we take machine 3 offline?");await input.press("Enter");
+ await expect(last).toContainText("Unavailable");
+ await page.getByRole("button",{name:"Factory",exact:true}).click();
+ await page.locator(".fleet-picks button").nth(0).click();
+ await page.locator(".fleet-picks button").nth(1).click();
+ await page.getByRole("button",{name:"Capacity",exact:true}).click();
+ const pane=page.getByRole("region",{name:"Planning constraints"});
+ await pane.getByRole("button",{name:"Exclude Machine 3"}).click();
+ await expect(pane).toContainText("60 / 2,400");
+ await expect(pane).toContainText("short by 5 unit");
+ await pane.getByLabel("Review slots").selectOption("1");
+ await expect(pane).toContainText("short by 17 unit");
+ await pane.getByLabel("Maximum reduction per machine (%)").fill("50");
+ await expect(pane).toContainText("Minimum machines · 1");
+ await page.screenshot({path:"test-results/screenshots/constraints.png",fullPage:true});
+ await page.getByRole("button",{name:"Summary",exact:true}).click();
+ const monitor=page.getByRole("region",{name:"Automatic management summary"});
+ await expect(monitor).toContainText("170 waste / 4,400");
+ await monitor.getByText("Configure review alerts").click();
+ await monitor.getByLabel("Stops at least").selectOption("1");
+ await expect(monitor).toContainText("2 of 2 machines flagged");
+ await page.setViewportSize({width:390,height:844});
+ await monitor.scrollIntoViewIfNeeded();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ await monitor.screenshot({path:"test-results/screenshots/alerts-mobile.png"});
+ await monitor.getByRole("button",{name:"Reset review alerts"}).click();
+ await expect(monitor.getByLabel("Stops at least")).toHaveValue("2");
+ expect(writes).toEqual([]);
 });

@@ -7,7 +7,17 @@ import { total, value, format, order, priority, type Row } from "./factory";
 export const objectives = ["units", "rate", "downtime", "stops", "mtbf"] as const;
 export type Objective = (typeof objectives)[number];
 export type Decision = {
-  panel: "Review plan" | "Investigation signals" | "Summary" | "What-if simulator" | "Trends" | "Data health";
+  cap?: number;
+  slots?: number;
+  excluded?: string[];
+  panel:
+    | "Capacity"
+    | "Review plan"
+    | "Investigation signals"
+    | "Summary"
+    | "What-if simulator"
+    | "Trends"
+    | "Data health";
   objective?: Objective;
   affected?: string[];
   reduction?: number;

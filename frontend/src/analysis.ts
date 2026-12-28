@@ -26,6 +26,7 @@ export type Comparison = {
   tag?: string;
   axis: "fleet" | "hour" | "tag" | "single";
   tie?: boolean;
+  leaders?:string[];
   fields?: Metric[];
   aggregate?: boolean;
   rule?: Rule;
@@ -408,6 +409,7 @@ export async function analyse(
     low,
     tag: code,
     tie: tied,
+    leaders: !hidden && best!=null ? rows.filter(r=>r.value===best).map(r=>r.machine.id):undefined,
   };
   const title = tableLabel(m, code) + " · " + (low ? "lowest" : "highest") + " first";
   return {

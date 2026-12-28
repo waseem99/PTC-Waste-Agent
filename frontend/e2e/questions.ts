@@ -1,3 +1,5 @@
+import {independent} from "./independent";
+import {operatorChecks} from "./operatorChecks";
 import { advisorChecks } from "./advisor";
 import { analystChecks } from "./analyst";
 import { decisionChecks } from "./decisions";
@@ -20,6 +22,8 @@ test.describe("evidence answers", () => {
   decisionChecks(ctx);
   analystChecks(ctx);
   advisorChecks(ctx);
+  operatorChecks(ctx);
+  independent(ctx);
   test.beforeAll(async () => {
     globalThis.fetch = async (input, init) => {
       if (init?.method === "POST") throw Error("unexpected write");

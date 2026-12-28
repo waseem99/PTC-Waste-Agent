@@ -139,7 +139,14 @@ def source_rows(review,eq,start,end,*,kind,model=False):
     rows=[r for r in review["intervals"] if r["equipment_id"]==eq
           and start<=interval_time(r["start"])<interval_time(r["end"])<=end]
     expected=(end-start)//step if start<end and aligned(start,minutes) and aligned(end,minutes) else None
-    complete=expected is not None and expected==len(rows)
+    # A repeated slot must never stand in for a missing slot, even when a
+    # previously validated snapshot is projected from a cache.
+    rows.sort(key=lambda row: interval_time(row["start"]))
+    complete = expected is not None and expected == len(rows) and all(
+        interval_time(row["start"]) == start + i * step
+        and interval_time(row["end"]) == start + (i + 1) * step
+        for i, row in enumerate(rows)
+    )
     if kind=="waste":
         selected=[{k:r[k] for k in ("start","end","good","partial","partial_rate")} for r in rows]
         totals=None
