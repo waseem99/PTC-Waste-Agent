@@ -1,3 +1,4 @@
+import { type Discussion, DecisionPanel, type DecisionReview } from "./ShiftReview";
 import { outcome } from "./outcome";
 import { useEffect, useState } from "react";
 import { AudioLines, ScanEye, Wrench, ArrowRight, Radio, RefreshCw, AlertTriangle } from "lucide-react";
@@ -9,7 +10,8 @@ import type { Group } from "./arrival";
 import "./team.css";
 
 type Exchange = { agent: "Waste" | "Quality" | "Technical"; to: string; text: string };
-type Line = {
+export type Line = {
+  decision: DecisionReview;
   state: "critical" | "warning" | "normal";
   rate: number;
   forecast: number | null;
@@ -122,6 +124,8 @@ export function agentAnswer(l: Line, agent: string) {
 export function handover(id: string, l: Line): Packet {
   return {
     eq: id,
+    snapshot: JSON.stringify(l),
+    order: l.decision.candidates.map(({ tag, channel, action }) => ({ tag, channel, action })),
     window: date(l.start) + " – " + date(l.end),
     reports: l.reports,
     leads: [...new Set(l.paths.map((p) => p.tag))],
@@ -180,6 +184,8 @@ export function TeamBoard({
   team,
   rows,
   row,
+  discussion,
+  ask,
   choose,
   inspect,
   speak,
@@ -189,6 +195,8 @@ export function TeamBoard({
   team: ReturnType<typeof useTeam>;
   rows: Row[];
   row: Row;
+  discussion: import("react").Ref<Discussion>;
+  ask: (question: string) => void;
   choose: (r: Row) => void;
   inspect: (packet: Packet) => void;
   speak: (s: string) => void;
@@ -222,7 +230,7 @@ export function TeamBoard({
                   ? "Different coverage · ranking withheld"
                   : labels
                     ? labels + (data.priority.length > 1 ? " need attention" : " needs attention")
-                    : "All lines below warning"}
+                    : "Monitoring all lines"}
           </h2>
         </div>
         <div>
@@ -236,6 +244,18 @@ export function TeamBoard({
           </button>
         </div>
       </div>
+      {data?.priority
+        .filter((id) => id !== row.machine.id)
+        .map((id) => {
+          const target = rows.find((r) => r.machine.id === id);
+          return (
+            target && (
+              <button key={id} disabled={busy} onClick={() => choose(target)}>
+                Review priority · {target.machine.name}
+              </button>
+            )
+          );
+        })}
       {notice && (
         <button aria-live="polite" onClick={team.clear}>
           {notice} Dismiss
@@ -286,10 +306,23 @@ export function TeamBoard({
           <AlertTriangle size={15} />
           {urgent.name} · {urgent.p.tag}
           <Outcome p={urgent.p} />
+          {urgent.p.recovery && <span>{urgent.p.recovery}</span>}
         </div>
       )}
       {line && (
         <>
+          <DecisionPanel
+            key={JSON.stringify([row.machine.id, line])}
+            line={line}
+            discussion={discussion}
+            name={row.machine.name}
+            ask={ask}
+            busy={busy}
+            handoff={(notes) => {
+              const packet = handover(row.machine.id, line);
+              inspect({ ...packet, answers: [...packet.answers, ...notes] });
+            }}
+          />
           <div className="tm-exchange" aria-label="Agent handoffs">
             {line.exchange.map((e, i) => {
               const Icon = [AudioLines, ScanEye, Wrench][i];

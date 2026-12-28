@@ -20,6 +20,7 @@ export type Point = {
   starts_at: string;
 };
 export type Pulse = {
+  recovery?: string | null;
   points: Point[];
   quality_check?: {
     status: "pending" | "lower" | "increased" | "not_sustained";
@@ -39,6 +40,8 @@ export type Pulse = {
   starts_at: string;
 };
 export type Packet = {
+  snapshot?: string;
+  order?: { tag: string; channel: string; action: string }[];
   eq: string;
   window: string;
   reports: { at: string; id: string; tags: string[] }[];
@@ -125,6 +128,7 @@ export function outcome(p: Pulse) {
   const text = p.points.map((h) => fmt((h.waste * 100) / h.production, true)).join(" → ");
   return (
     message(p) +
+    (p.recovery ? " " + p.recovery : "") +
     (p.target ? " " + threshold(p) : "") +
     (text ? " Waste rate · " + text + "." : "") +
     (p.status === "reassess" || p.status === "wait" ? " " + p.reason.replaceAll("_", " ") + "." : "") +

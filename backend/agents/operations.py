@@ -165,6 +165,9 @@ def inspect(conn, eq, actor, periods):
     if latest:
         end = utc(datetime.fromisoformat(latest["end"]))
         rows, stops, sources = supervisor.evidence(conn, eq, end)
+        from backend.agents import decisions, team
+
+        record["decision"] = decisions.assess(rows, end, team.policy(), book)
         plan = supervisor.analyze(
             eq,
             end,

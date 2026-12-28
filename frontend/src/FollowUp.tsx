@@ -12,6 +12,7 @@ export function Progress({ p }: { p: Pulse }) {
   return (
     <section className="fp" aria-label="Action evidence">
       <Outcome p={p} /> <b>{message(p)}</b>
+      {p.recovery && <p className="st-caution">Next review · {p.recovery}</p>}
       {p.quality_check && (
         <p>
           Quality Agent · {p.tag} per hour · {p.quality_check.counts.join(" → ") || "Unavailable"} ·{" "}
