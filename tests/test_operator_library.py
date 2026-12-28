@@ -204,7 +204,16 @@ def test_diagnosis_and_independent_evidence(client):
     step(5, "observe", "new_observation_required", event="Restart")
     step(5, "observe", "unrecognized_event", event="Other", evidence="Test")
     step(5, "observe", event="Restart", evidence="Sample reference")
+
+    def handover():
+        return c.get(
+            "/api/v1/studio/shift",
+            params=dict(equipment_id=EQ, role="operator", end="2020-01-01T16:00:00Z"),
+        ).json()["memory"]
+
     run = get(c)["runs"][case]
+    saved = next(r for r in handover()["pending"] if r["case_id"] == case)
+    assert saved["phase"] == run["phase"] and saved["excluded"] == run["index"]
     assert [q["id"] for q in run["queue"]][:2] == ["TEST-03", "TEST-02"]
     assert run["trail"][-1]["event"] == "Restart"
     step(6, "support", evidence="Sample checked")
@@ -236,6 +245,10 @@ def test_diagnosis_and_independent_evidence(client):
     assert approve()["status"] == "closed"
     effect = get(c)["effects"][case]
     assert effect["action"] == "TEST-02"
+    memory = handover()
+    assert all(r["case_id"] != case for r in memory["pending"])
+    score = next(r for r in memory["scores"] if r["action"] == "TEST-02")
+    assert score["reviewed"] == 1 and score["score"] is None
     assert effect["units"] == round(
         effect["before_waste"] * effect["production"] / effect["before_production"]
         - effect["waste"],

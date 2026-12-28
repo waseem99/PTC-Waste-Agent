@@ -1,3 +1,4 @@
+import { inquiry, readShift, brief, stamp } from "./shift";
 import { phrasing } from "./phrasing";
 import { operatorQuestion } from "./operator";
 import { forecastReview, type Backtest } from "./forecastReview";
@@ -9,6 +10,7 @@ import { query, fmt, date, type WindowRange } from "./presentation";
 import { plan, type Intent } from "./intent";
 import type { Case, Equipment, KPI, Quality, Evaluation, Page } from "./main";
 export type Context = {
+  shiftRole?: string;
   items: Equipment[];
   current: Equipment;
   range: WindowRange;
@@ -16,6 +18,7 @@ export type Context = {
   canDraft: boolean;
 };
 export type Reply = {
+  shift?: boolean;
   plan?: PlanScope;
   historical?: Pick<PlanScope, "ids" | "range" | "partial">;
   comparison?: Comparison;
@@ -30,6 +33,22 @@ export type Reply = {
   engine?: string;
 };
 export async function answer(raw: string, ctx: Context, previous?: Reply, optIn = false): Promise<Reply> {
+  if (ctx.shiftRole && raw.length <= 350) {
+    const intent = inquiry(raw, ctx.items, previous?.machine ?? ctx.current, !!previous?.shift);
+    if (intent) {
+      const { machine, language, focus } = intent;
+      if (intent.ambiguity)
+        return { text: "Choose one known line for the shift review.", machine: ctx.current };
+      const p = await readShift(machine.id, ctx.range.end, ctx.shiftRole, focus);
+      return {
+        machine,
+        shift: true,
+        text: machine.name + " · " + brief(p, language, focus),
+        engine: p.engine,
+        source: stamp(p, 16) + " – " + stamp(p, 0) + " · Planner",
+      };
+    }
+  }
   const reply = await resolve(raw, ctx, previous, optIn);
   if (
     previous?.plan &&
