@@ -1,3 +1,5 @@
+import { consult, type Pulse } from "./continuity";
+import type { Session } from "./operatorModel";
 import { inquiry, readShift, brief, stamp } from "./shift";
 import { phrasing } from "./phrasing";
 import { operatorQuestion } from "./operator";
@@ -34,6 +36,26 @@ export type Reply = {
 };
 export async function answer(raw: string, ctx: Context, previous?: Reply, optIn = false): Promise<Reply> {
   if (ctx.shiftRole && raw.length <= 350) {
+    if (ctx.activeCase && (!previous || previous.machine.id === ctx.current.id) && consult(raw)) {
+      const id = ctx.activeCase.id;
+      const data = await request<{ runs: Record<string, Session>; pulse: Record<string, Pulse> }>(
+        "/studio?" + new URLSearchParams({ equipment_id: ctx.current.id, role: ctx.shiftRole }),
+      );
+      const p = data.pulse[id],
+        s = data.runs[id];
+      if (s && p) {
+        const reply = consult(raw, s, p)!;
+        return {
+          machine: ctx.current,
+          caseId: id,
+          text: reply.draft
+            ? "Open the technical review to enter this observation with a reference. No changes made."
+            : reply.text,
+          engine: "Verified session data",
+          source: "Linked case · " + p.tag + " · edition " + p.edition,
+        };
+      }
+    }
     const intent = inquiry(raw, ctx.items, previous?.machine ?? ctx.current, !!previous?.shift);
     if (intent) {
       const { machine, language, focus } = intent;

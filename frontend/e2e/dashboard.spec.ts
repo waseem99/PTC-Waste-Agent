@@ -396,3 +396,4 @@ import {studioTests} from "./studio";
 studioTests(true);
 import "./reasoning";
 import "./shift";
+import {continuityTests} from "./continuity";continuityTests();

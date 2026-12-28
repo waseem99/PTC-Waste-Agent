@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { transfer, type Packet } from "./continuity";
+import { useEffect, useState, useImperativeHandle, type Ref } from "react";
 import { date, fmt } from "./presentation";
 import {
   type Language,
@@ -51,12 +52,14 @@ export function ShiftPrompt({
     </button>
   ) : null;
 }
+export type InvestigationChat = { answer: (choice: string) => void };
 type Props = Scope & {
+  chat: Ref<InvestigationChat>;
   enabled: boolean;
   query: { question: string; focus: Focus; language: Language };
   onPractice: (v: boolean) => void;
   onOpen: (id: string) => void;
-  onDiagnose: () => void;
+  onDiagnose: (packet: Packet) => void;
   onSummary: (text: string, source: string, q?: string) => void;
 };
 export function Supervisor({
@@ -69,6 +72,7 @@ export function Supervisor({
   onPractice,
   onOpen,
   onDiagnose,
+  chat,
 }: Props) {
   const [replay, set] = useState<Replay>(),
     [playing, play] = useState(false),
@@ -181,7 +185,7 @@ export function Supervisor({
           </button>
         </p>
       ) : data ? (
-        <Report p={data} open={onOpen} diagnose={onDiagnose} />
+        <Report chat={chat} p={data} open={onOpen} diagnose={onDiagnose} />
       ) : (
         <p role="status">Checking hourly evidence…</p>
       )}
@@ -197,7 +201,17 @@ function counts(values: Record<string, number> | null) {
     : "Unknown";
 }
 
-function Report({ p, open, diagnose }: { p: Shift; open: Props["onOpen"]; diagnose: Props["onDiagnose"] }) {
+function Report({
+  p,
+  open,
+  diagnose,
+  chat,
+}: {
+  chat: Props["chat"];
+  p: Shift;
+  open: Props["onOpen"];
+  diagnose: Props["onDiagnose"];
+}) {
   const [idx, inspect] = useState(15),
     [cut, reduce] = useState(10);
   const h = p.hours[idx],
@@ -285,7 +299,7 @@ function Report({ p, open, diagnose }: { p: Shift; open: Props["onOpen"]; diagno
           </small>
           <h3>{labels[p.order[0]]}</h3>
           <p>{explanation(p, p.order[0])}</p>
-          <Investigation p={p} diagnose={diagnose} />
+          <Investigation chat={chat} p={p} diagnose={diagnose} />
         </section>
       </div>
       <div className="sp-grid">
@@ -404,11 +418,37 @@ const questions: Record<Tool, string> = {
   tags: "Does the physical sample match the leading tag?",
   coverage: "Can you recover the missing records?",
 };
-function Investigation({ p, diagnose }: { p: Shift; diagnose: () => void }) {
+function Investigation({
+  p,
+  diagnose,
+  chat,
+}: {
+  chat: Props["chat"];
+  p: Shift;
+  diagnose: Props["onDiagnose"];
+}) {
   const [answers, record] = useState<string[]>([]);
   const k = p.order[answers.length],
     last = answers.at(-1);
   const done = !k || last === "Unknown" || last === "Yes" || !!(answers.length && p.gaps.length);
+  function send(values: string[]) {
+    const packet = transfer(
+      p,
+      values.map((a, i) => questions[p.order[i]] + " " + a),
+    );
+    if (packet) diagnose(packet);
+  }
+  function answer(choice: string) {
+    if (choice === "handoff") {
+      send(answers);
+      return;
+    }
+    if (done) return;
+    const next = [...answers, choice];
+    record(next);
+    if (choice === "Yes" && !p.simulated && !p.gaps.length) send(next);
+  }
+  useImperativeHandle(chat, () => ({ answer }));
   return (
     <div className="sp-question">
       {answers.map((a, i) => (
@@ -431,17 +471,22 @@ function Investigation({ p, diagnose }: { p: Shift; diagnose: () => void }) {
           <p>{questions[k]}</p>
           <div className="st-actions">
             {["Yes", "No", "Unknown"].map((a) => (
-              <button key={a} onClick={() => record([...answers, a])}>
+              <button key={a} onClick={() => answer(a)}>
                 {a}
               </button>
             ))}
           </div>
         </>
       )}
-      <small>Exploratory answers only · unsaved</small>
+      <small>
+        Exploratory answers only · unsaved
+        {!p.simulated && !p.gaps.length ? " · Yes opens technical review" : ""}
+      </small>
       <div className="st-actions">
         {!!answers.length && <button onClick={() => record([])}>Start again</button>}
-        {!p.simulated && !p.gaps.length && <button onClick={diagnose}>Open technical review</button>}
+        {!p.simulated && !p.gaps.length && (
+          <button onClick={() => send(answers)}>Open technical review</button>
+        )}
       </div>
     </div>
   );

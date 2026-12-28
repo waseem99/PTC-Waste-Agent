@@ -1,3 +1,4 @@
+import type { Decision, Pulse } from "./continuity";
 import { useEffect, useState } from "react";
 import { request } from "./auth";
 import { type WindowRange, fmt } from "./presentation";
@@ -21,6 +22,9 @@ export type Book = {
 };
 export type Scope = { tag: string; channel: string; sku: string; edition: number };
 export type Session = {
+  decision?: Decision | null;
+  baseline?: string[];
+  readings?: Record<string, { value: number; reference: string }>;
   scope: Scope;
   version: number;
   phase: string;
@@ -35,6 +39,9 @@ export type Session = {
   starts_at?: string;
   ends_at?: string;
   trail: {
+    reading?: number | null;
+    component?: string;
+    comparison?: string;
     event?: string;
     actor: string;
     evidence: string;
@@ -70,6 +77,7 @@ export type Effect = {
   recurring: boolean;
 };
 type Snapshot = {
+  pulse: Record<string, Pulse>;
   effects: Record<string, Effect>;
   book: Book | null;
   edition: number;

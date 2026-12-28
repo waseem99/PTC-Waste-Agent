@@ -4,7 +4,16 @@ import { reconciled } from "./briefing";
 import { type WindowRange, date, fmt } from "./presentation";
 import { phrasing } from "./phrasing";
 
-export type Scene = "Planner" | "Briefing" | "Status" | "Diagnose" | "Forecast" | "Log" | "Categories";
+import { nextDecision } from "./continuity";
+export type Scene =
+  | "Follow-up"
+  | "Planner"
+  | "Briefing"
+  | "Status"
+  | "Diagnose"
+  | "Forecast"
+  | "Log"
+  | "Categories";
 export type Topic = "rise" | "loss" | "tags" | "forecast" | "technical" | "results";
 export type Advice = { row: Row; view: Scene; text: string; topic?: Topic; choices?: Row[]; source: string };
 const hour = 3600000;
@@ -117,6 +126,8 @@ export function nextCheck(s: Session | undefined) {
   if (s.phase === "attested") return "Both intervals attested. A reviewer must decide the case separately.";
   if (s.phase === "supported")
     return "Evidence recorded. " + (a?.verification || "Request independent review.");
+  const instruction = nextDecision(s.decision);
+  if (instruction) return instruction;
   if (s.phase !== "review" || !a) return "The evidence is incomplete. Ask a reviewer.";
   return (
     a.component +

@@ -347,6 +347,7 @@ def test_referral_and_withdrawal_stop_guidance(client, reason):
     )
     move("withdraw")
     assert get(client)["runs"][case]["pinned"] is None
+    assert get(client)["pulse"][case]["status"] == "withdrawn"
     step(2, "physical", "withdrawn_guidance")
 
 
@@ -399,3 +400,132 @@ def test_stale_approval_and_removal_review(client):
     review(1, err="version_conflict", ack=True)
     review(1, "reject")
     assert get(client)["edition"] == 2
+
+
+def test_guided_review(client):
+    c = client
+    raw = c.get("/api/v1/studio/sample.xlsx?guided=true").content
+    post(
+        c,
+        "studio/revisions",
+        dict(
+            role="manager",
+            equipment_id=EQ,
+            version=0,
+            operation="stage",
+            workbook=base64.b64encode(raw).decode(),
+        ),
+    )
+    proposal = get(c)["revisions"][0]["payload"]
+    for role, op in [("reviewer", "approve"), ("manager", "publish")]:
+        post(
+            c,
+            "studio/revisions",
+            dict(
+                role=role,
+                operation=op,
+                equipment_id=EQ,
+                version=1,
+                fingerprint=proposal["fingerprint"],
+            ),
+        )
+    case = next(
+        r["id"]
+        for r in c.get("/api/v1/cases?equipment_id=" + EQ).json()["items"]
+        if "T13:" in r["starts_at"]
+    )
+
+    def command(n, op, **kw):
+        return post(
+            c,
+            "cases/" + case + "/commands",
+            dict(
+                role="manager",
+                operation=op,
+                expected_version=n,
+                command_key="case-" + op,
+                **kw,
+            ),
+        )
+
+    command(1, "assign", owner="demo-operator")
+    command(2, "start")
+
+    def send(n, op, error=None, **kw):
+        return post(
+            c,
+            "studio/steps",
+            dict(
+                role="operator",
+                equipment_id=EQ,
+                case_id=case,
+                case_version=3,
+                version=n,
+                operation=op,
+                **kw,
+            ),
+            error,
+        )
+
+    send(0, "begin", "handoff_changed", edition=1, tag="D-A", origin_report="stale")
+    send(0, "begin", edition=1, tag="D-A", event="Restart")
+    send(1, "physical")
+    send(2, "support", "reading_required", evidence="Proof")
+    send(2, "exclude", "reading_required")
+    args = dict(component="Transfer", reading=95, evidence="A")
+    send(2, "measure", "station_changed", **(args | {"component": "Intake"}))
+    send(2, "measure", "reading_reference_required", **(args | {"evidence": " "}))
+    assert send(2, "measure", **args) == send(2, "measure", **args)
+    send(3, "measure", "explicit_correction_required", **args)
+    send(3, "exclude", "reading_outside_band")
+    send(3, "support", "reading_outside_band", evidence="Proof")
+    send(3, "correct", "new_observation_required", **args)
+    send(3, "correct", **(args | {"reading": 50, "evidence": "B"}))
+    state = get(c)["runs"][case]
+    assert (
+        state["readings"]["Transfer"]["value"] == 50
+        and state["trail"][-2]["reading"] == 95
+    )
+    assert state["decision"]["competing"] and state["decision"]["status"] == "compare"
+    send(4, "support", "comparison_required", evidence="Proof")
+    send(4, "exclude", "comparison_required")
+    send(4, "support", evidence="Proof", comparison="Independent comparison A")
+    command(3, "record_action", note="Evidence recorded")
+    command(4, "submit_review")
+    result = get(c)["pulse"][case]
+    assert result["status"] == "review" and len(result["points"]) == 3
+    assert result["points"][0]["report"] == state["baseline"][0]
+    confirm = dict(
+        role="reviewer",
+        equipment_id=EQ,
+        case_id=case,
+        case_version=5,
+        version=5,
+        operation="attest",
+        quality_pass=True,
+        same_scope=True,
+        report_id=result["points"][1]["report"],
+    )
+    post(c, "studio/steps", confirm, "review_reference_required")
+    post(c, "studio/steps", confirm | dict(evidence="Attestation B"))
+    assert get(c)["pulse"][case]["status"] == "decision"
+    assert (
+        c.get(
+            "/api/v1/studio/pulse", params=dict(role="reviewer", equipment_id=EQ)
+        ).json()["pulse"][case]["status"]
+        == "decision"
+    )
+
+
+def test_limits_and_conflicts():
+    from backend.agents.investigation import limits
+
+    assert limits("Sample index 0-90") == [0, 90]
+    for value in (
+        "Sample index 50-50",
+        "Sample index 80-20",
+        "Sample index 20-105",
+        "Adjust value",
+    ):
+        with pytest.raises(RuleError):
+            limits(value)
