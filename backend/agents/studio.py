@@ -263,7 +263,10 @@ def revise(engine, principal, eq, body):
                 {"sections": base} if base else None, {"sections": incoming}
             )
             version = books[0]["version"] + 1 if books else 1
+            from backend.agents.operations import simulate_revision
+
             payload = dict(
+                preview=simulate_revision(conn, eq, incoming, base, tab),
                 source=parsed["sha256"],
                 sections=incoming,
                 base=latest,
@@ -569,8 +572,8 @@ def view(engine, principal, eq, *, pulse_only=False):
         )
 
 
-def participation(conn, case, session, report_id, points=None):
-    """Two consecutive, comparable post-action reports, with no observed migration."""
+def participation(conn, case, session, report_id, points=None, *, periods=2):
+    """Consecutive, comparable post-action reports, with no observed migration."""
     from backend.intelligence.kpis import summarize
     from backend.intelligence.verification import resolve
 
@@ -624,7 +627,9 @@ def participation(conn, case, session, report_id, points=None):
     check([baseline["id"]] == session["baseline"], "updated_evidence")
     check(baseline["tags"].get(tag, 0) > 0, "tag_evidence_required")
     ids = []
-    for at in (post, post + duration):
+    check(2 <= periods <= 6, "invalid_watch_length")
+    for i in range(periods):
+        at = post + i * duration
         r = read(at, at + duration)
         check(measurement["passed"], "continue_investigation")
         check(set(r["tags"]) == set(baseline["tags"]), "tag_coverage_changed")

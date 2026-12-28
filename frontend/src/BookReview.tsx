@@ -166,6 +166,35 @@ export function BookReview({ id, role, enabled }: { id: string; role: string; en
             {r.actor} · {r.payload.reviewer || "Awaiting independent review"} · file{" "}
             {r.payload.source.slice(0, 12)}
           </small>
+          {r.payload.preview && (
+            <details>
+              <summary>Historical impact at staging · {r.payload.preview.reports} reports</summary>
+              <p>
+                {r.payload.preview.comparisons} mapped comparisons · {r.payload.preview.changed} reordered ·{" "}
+                {r.payload.preview.added} added · {r.payload.preview.removed} removed ·{" "}
+                {r.payload.preview.skipped} skipped reports
+              </p>
+              <p>
+                {r.payload.preview.parameter_changes} changed parameter rules ·{" "}
+                {r.payload.preview.affected_sessions} sessions with affected paths or readings
+              </p>
+              <p>
+                Unmapped observations · {r.payload.preview.unknown.join(", ") || "None"} ·{" "}
+                {r.payload.preview.conflicts.length} conflicts · {r.payload.preview.duplicates.length}{" "}
+                duplicate groups
+              </p>
+              {r.payload.preview.examples.map((e) => (
+                <p key={e.at + e.channel + e.tag}>
+                  {e.at} · {e.tag} / {e.channel} · {e.before.join(" → ") || "Unmapped"} ⇒{" "}
+                  {e.after.join(" → ") || "Unmapped"}
+                </p>
+              ))}
+              <small>
+                Replay uses recorded tags and checklist order before event input. Active sessions retain their
+                editions.
+              </small>
+            </details>
+          )}
           {r.payload.rehearsal && (
             <p>
               {r.payload.rehearsal.scenarios} path checks passed · based on edition {r.payload.base}

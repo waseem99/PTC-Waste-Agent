@@ -31,6 +31,8 @@ export type Shift = {
   sources: string[];
   engine: string;
   model_available: boolean;
+  provider?: "local" | "azure" | null;
+  baseline?: Tool;
   order: Tool[];
   gaps: string[];
   signals: {
@@ -232,10 +234,11 @@ export async function readShift(
   focus: Focus = "auto",
   replay?: Replay,
   model = false,
+  hints: string[] = [],
 ) {
   const args = { equipment_id: eq, end, role, focus, ...replay };
   const p = model
-    ? await request<Shift>("/demo/studio/shift", { ...args, model })
+    ? await request<Shift>("/demo/studio/shift", { ...args, model, hints })
     : await request<Shift>(
         "/studio/shift?" + new URLSearchParams(Object.entries(args).map(([k, v]) => [k, String(v)])),
       );

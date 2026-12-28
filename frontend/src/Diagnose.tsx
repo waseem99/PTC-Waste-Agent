@@ -7,6 +7,7 @@ import type { useBook } from "./operatorModel";
 import { Progress } from "./FollowUp";
 import { nextDecision, type Packet, type Draft } from "./continuity";
 import { explain, history } from "./advice";
+import { BranchTree } from "./Activity";
 import { Index } from "./BookReview";
 
 const zones = ["Intake", "Transfer", "Inspection", "Output"];
@@ -186,6 +187,11 @@ export function Diagnosis(p: Props) {
   useEffect(() => {
     const draft = p.draft;
     if (!draft || draft.id !== cid || draft.version !== version) return;
+    if (draft.event === undefined && draft.value === undefined) {
+      enter("");
+      reportEvent(undefined);
+      contrast("");
+    }
     if (draft.event !== undefined) reportEvent(draft.event);
     if (draft.value !== undefined) enter(String(draft.value));
     note("");
@@ -471,6 +477,7 @@ export function Diagnosis(p: Props) {
           </p>
         )}
         {pulse && <Progress p={pulse} />}
+        {pulse && session && <BranchTree s={session} p={pulse} />}
         {pulse?.status === "changed" ? (
           <p role="alert">Evidence changed. Return to the case for independent review.</p>
         ) : mismatch ? (

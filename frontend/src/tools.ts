@@ -1,3 +1,4 @@
+import { observation } from "./observations";
 import { technicalQuestion } from "./advice";
 import { bundle, interpret, type Context as Conversation } from "./dialogue";
 import { readRows, type Row } from "./factory";
@@ -43,7 +44,7 @@ export async function answer(raw: string, ctx: Context, previous?: Reply, optIn 
     if (
       ctx.activeCase &&
       (!previous || previous.machine.id === ctx.current.id) &&
-      (consult(raw) || technicalQuestion(raw))
+      (consult(raw) || technicalQuestion(raw) || observation(raw))
     ) {
       const id = ctx.activeCase.id;
       const data = await request<{ runs: Record<string, Session>; pulse: Record<string, Pulse> }>(
@@ -53,7 +54,9 @@ export async function answer(raw: string, ctx: Context, previous?: Reply, optIn 
         s = data.runs[id];
       if (s && p) {
         const explanation = technicalQuestion(raw, s, p);
-        const reply = explanation ? { text: explanation, draft: undefined } : consult(raw, s, p)!;
+        const reply = explanation
+          ? { text: explanation, draft: undefined }
+          : (consult(raw, s, p) ?? observation(raw, s, p))!;
         return {
           machine: ctx.current,
           caseId: id,

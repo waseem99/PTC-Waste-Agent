@@ -484,6 +484,14 @@ def router(engine):
         except RuleError as exc:
             fail(exc)
 
+    @api.get("/studio/activity")
+    def activity(role:Literal["manager","operator","reviewer"]):
+        from backend.agents.operations import activity as assess
+        try:
+            return assess(engine,role)
+        except RuleError as exc:
+            fail(exc)
+
     @api.get("/studio/pulse")
     def read_pulse(equipment_id:str,role:Literal["manager","operator","reviewer"]):
         try:

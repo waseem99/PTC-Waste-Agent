@@ -133,7 +133,7 @@ export function nextDecision(d?: Decision | null) {
       d.component + " · " + messages[d.status] + (d.band ? " Training range " + d.band.join("–") + "." : "")
     );
 }
-export type AdviceTurn = { text: string; draft?: Draft };
+export type AdviceTurn = { text: string; uncertain?: boolean; draft?: Draft };
 export function consult(raw: string, s?: Session, p?: Pulse): AdviceTurn | undefined {
   const q = normalizeSpeech(raw)
     .replace(/\s+/g, " ")
@@ -186,6 +186,8 @@ export function consult(raw: string, s?: Session, p?: Pulse): AdviceTurn | undef
     return { text: outcome(p) };
   const d = s.decision;
   if (!d) return { text: "Refresh the measured case." };
+  if ((reading || event) && /[?؟]/.test(raw))
+    return { uncertain: true, text: "Confirm the observation before drafting a change." };
   if (reading || event) {
     if (s.phase !== "review")
       return reply(

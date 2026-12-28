@@ -7,6 +7,7 @@ import { phrasing } from "./phrasing";
 import { nextDecision } from "./continuity";
 export type Scene =
   | "Follow-up"
+  | "Activity"
   | "Planner"
   | "Briefing"
   | "Status"
