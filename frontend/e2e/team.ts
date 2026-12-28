@@ -1,3 +1,6 @@
+import { decisionQuery } from "../src/shiftQuery";
+import { technicalQuestion } from "../src/advice";
+import type { Session } from "../src/operatorModel";
 import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { outcome } from "../src/outcome";
@@ -76,8 +79,6 @@ test("team | no early success for incomplete outcomes", () => {
   expect(status("verified", 3, true)[1]).toBe("Verified");
   expect(status("recurrence", 3, true)[0]).toBe("danger");
 });
-
-import { decisionQuery } from "../src/shiftQuery";
 
 test("decisions | advisory conversation, current evidence and confirmed handoff", async ({ page }) => {
   const writes: string[] = [];
@@ -198,4 +199,27 @@ test("decisions | challenge the current candidate and keep the next question in 
   await click("What if we wait?");
   await expect(review.getByRole("status")).toContainText("D-A 5.05%");
   await expect(review.getByRole("status")).toContainText("D-B 5.23%");
+});
+
+test("decisions | recurrence adds a next step without erasing evidence", () => {
+  const s = {
+    pinned: { actions: { a: { component: "Inspection" } } },
+    advice: { basis: "signals", step: "check", comparisons: {} },
+    version: 3,
+    queue: [{ id: "a", reasons: ["Batch change", "D-A + D-B"] }],
+    index: 0,
+  } as unknown as Session;
+  const p = {
+    status: "compare",
+    case_status: "investigating",
+    version: 3,
+    recovery: "Refer this recurrence.",
+  } as Pulse;
+  for (const q of ["Why this check?", "Why this check and what worked before?"]) {
+    const reply = technicalQuestion(q, s, p);
+    expect(reply).toContain("Batch change");
+    expect(reply).toContain("Cause unconfirmed");
+    expect(reply).toContain("Refer this recurrence.");
+  }
+  expect(technicalQuestion("why this check", s, { ...p, version: 4 })).not.toContain("Batch change");
 });

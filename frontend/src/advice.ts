@@ -98,7 +98,7 @@ export function technicalQuestion(raw: string, s?: Session, p?: Pulse) {
     ["withdrawn", "restart", "changed"].includes(p.status)
   )
     return "Choose a current investigation with reviewed guidance.";
-  return [why || both ? p.recovery || explain(s, p) : "", past || both ? history(s) : ""]
+  return [why || both ? explain(s, p) : "", why || both ? p.recovery : "", past || both ? history(s) : ""]
     .filter(Boolean)
     .join(" ");
 }
