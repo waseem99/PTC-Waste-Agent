@@ -55,6 +55,9 @@ class Simulator:
             raise RuleError("invalid_story")
         self.story = story
 
+    def equipment(self, kind, eq):
+        return eq
+
     def download(self, kind, hour):
         rows = []
         start = START + hour * H
@@ -67,7 +70,7 @@ class Simulator:
             )
             scope = dict(
                 id=key,
-                equipment=eq,
+                equipment=self.equipment(kind, eq),
                 start=start.isoformat(),
                 end=(start + H).isoformat(),
             )
@@ -76,7 +79,7 @@ class Simulator:
                     rows.append(
                         dict(
                             id=f"{key}-{slot}",
-                            equipment=eq,
+                            equipment=self.equipment(kind, eq),
                             timestamp=(start + slot * H / 4).isoformat(),
                             defect="D-A" if slot % 2 == 0 else "D-B",
                             quantity=n - 1 if slot % 2 == 0 else 1,
@@ -140,7 +143,7 @@ def validate(kind, item, hour, mapping):
         raise RuleError("invalid_counts")
 
 
-def collect(engine, hour, driver: Driver | None = None):
+def require_local(engine):
     if not (
         engine.dialect.name == "sqlite"
         and os.getenv("APP_MODE") == "synthetic"
@@ -151,6 +154,10 @@ def collect(engine, hour, driver: Driver | None = None):
         and not os.getenv("PARTIAL_SCOPE_REVIEW_CONFIG")
     ):
         raise RuleError("synthetic_retrieval_disabled")
+
+
+def collect(engine, hour, driver: Driver | None = None):
+    require_local(engine)
     if type(hour) is not int or not 16 <= hour < 40:
         raise RuleError("invalid_training_hour")
     driver = driver or Simulator()
@@ -178,6 +185,13 @@ def collect(engine, hour, driver: Driver | None = None):
         receipts = {}
         for kind, item in items.items():
             mapping = published_mapping(conn, kind)
+            if isinstance(driver, Simulator):
+                for eq in PROFILES:
+                    alias = driver.equipment(kind, eq)
+                    if alias != eq:
+                        if mapping.equipment.get(alias, eq) != eq:
+                            raise RuleError("mapping_conflict")
+                        mapping.equipment[alias] = eq
             validate(kind, item, hour, mapping)
             result = runtime.attempt(
                 conn,

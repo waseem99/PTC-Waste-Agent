@@ -605,3 +605,4 @@ test("adaptive fleet | active reports, revised source, missing line and recovery
   await panel.getByLabel("Fleet follow-up").screenshot({path:"test-results/screenshots/adaptive-four-mobile.png"});
 });
 import "./team";
+import "./shift-lab";

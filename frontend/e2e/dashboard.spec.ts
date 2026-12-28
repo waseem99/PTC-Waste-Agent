@@ -400,3 +400,4 @@ import {continuityTests} from "./continuity";continuityTests();
 import "./adaptive";
 import "./operations";
 import "./team";
+import "./shift-lab";

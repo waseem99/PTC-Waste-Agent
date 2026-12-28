@@ -1,6 +1,6 @@
 import { type Discussion, DecisionPanel, type DecisionReview } from "./ShiftReview";
 import { outcome } from "./outcome";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { AudioLines, ScanEye, Wrench, ArrowRight, Radio, RefreshCw, AlertTriangle } from "lucide-react";
 import { request } from "./auth";
 import { date, fmt } from "./presentation";
@@ -43,6 +43,7 @@ type Team = {
 const pc = (n: number) => n.toFixed(2) + "%";
 const clock = (iso: string) => date(iso).slice(11, 16);
 export function useTeam(role: string) {
+  const initial = useRef<Promise<Team | undefined> | undefined>(undefined);
   const [version, refresh] = useState(0),
     [data, set] = useState<Team>(),
     [error, fail] = useState(false),
@@ -74,6 +75,7 @@ export function useTeam(role: string) {
         last = next;
         set(next);
         fail(false);
+        return next;
       } catch {
         if (live) {
           set(undefined);
@@ -84,7 +86,7 @@ export function useTeam(role: string) {
         busy = false;
       }
     }
-    run();
+    initial.current = run();
     const timer = setInterval(run, 30000);
     document.addEventListener("visibilitychange", run);
     return () => {
@@ -97,6 +99,7 @@ export function useTeam(role: string) {
     data,
     error,
     notice,
+    initial,
     clear: () => alert(""),
     reload: () => {
       alert("");
