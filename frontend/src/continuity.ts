@@ -21,6 +21,11 @@ export type Point = {
 };
 export type Pulse = {
   points: Point[];
+  quality_check?: {
+    status: "pending" | "lower" | "increased" | "not_sustained";
+    counts: number[];
+    sources: string[];
+  };
   target?: { rate: number; limit: number; passed: boolean } | null;
   status: string;
   reason: string;

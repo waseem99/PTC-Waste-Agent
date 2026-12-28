@@ -84,3 +84,5 @@ WA-024, WA-026 and WA-027 — [Continuous investigation rehearsal](uat/investiga
 WA-024 and WA-026 — [Adaptive review](uat/adaptive-review.md) covers compound questions, latest hourly evidence, scoped priorities and case comparisons. [Decision 0031](adr/0031-adaptive-review.md) records advisory rules and limits.
 
 WA-024, WA-026 and WA-027 — [Agent operations rehearsal](uat/agent-operations.md) covers interrupted investigations, aligned evidence, staged library changes, advisory handovers and paired provider evaluation. [Decision 0032](adr/0032-agent-operations.md) limits the optional Azure adapter to evidence selection. Live inference, real report validation and site acceptance remain open.
+
+WA-024, WA-026 and WA-027 — [Three-agent rehearsal](uat/operator-team.md) joins shift risk, Quality evidence, guided technical checks, feedback and synthetic report retrieval. [Decision 0033](adr/0033-operator-team.md) records training assumptions. Onsite export discovery, approved source mapping, actual provider evaluation and human acceptance remain open.

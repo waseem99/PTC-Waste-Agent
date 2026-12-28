@@ -551,7 +551,10 @@ def view(engine, principal, eq, *, pulse_only=False):
             _, pinned = active(versions_list, eq, run["scope"]["edition"])
             run["pinned"] = pinned
             run["decision"] = investigation.decide(run, pinned) if pinned else None
+        from backend.agents.team import quality_outcomes
+
         pulse = investigation.monitor(conn, eq, runs)
+        quality_outcomes(conn, eq, runs, pulse)
         if pulse_only:
             return dict(
                 equipment_id=eq,

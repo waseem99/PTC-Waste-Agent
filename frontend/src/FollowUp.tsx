@@ -1,3 +1,4 @@
+import { Outcome } from "./Team";
 import { useState, useEffect } from "react";
 import type { Pulse } from "./continuity";
 import { message, threshold, pointLabel } from "./continuity";
@@ -10,7 +11,13 @@ export function Progress({ p }: { p: Pulse }) {
   const max = Math.max(1, ...p.points.map((h) => (100 * h.waste) / h.production));
   return (
     <section className="fp" aria-label="Action evidence">
-      <b>{message(p)}</b>
+      <Outcome p={p} /> <b>{message(p)}</b>
+      {p.quality_check && (
+        <p>
+          Quality Agent · {p.tag} per hour · {p.quality_check.counts.join(" → ") || "Unavailable"} ·{" "}
+          {p.quality_check.status.replaceAll("_", " ")}. Independent review required.
+        </p>
+      )}
       {p.recurring && <p className="st-caution">Linked recurrence · manual review required</p>}
       {p.target && <p>{threshold(p)}</p>}
       {p.reason !== p.status && p.reason !== "continue_investigation" && (
@@ -31,6 +38,9 @@ export function Progress({ p }: { p: Pulse }) {
       {!!p.points.length && (
         <details>
           <summary>Report references</summary>
+          {p.quality_check?.sources.map((s) => (
+            <p key={s}>Inspection · {s}</p>
+          ))}
           {p.points.map((h) => (
             <p key={h.report}>
               {h.report} · {h.source}

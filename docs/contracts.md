@@ -73,3 +73,11 @@ The scoped pulse read includes latest (two complete eight-hour waste windows end
 ### Synthetic agent operations
 
 GET /api/v1/studio/activity takes one demo role and returns a read-only four-line review, aligned co-observations, recommended checks, and recent scheduled briefings for supervisors. Scheduled work is separately opt-in and records advisory summaries only. The existing explicit shift POST accepts a bounded set of intent hints. The optional Azure adapter may select one eligible check, with no prose, calculations, case identifiers, report data or raw conversation leaving the application. No provider call occurs on GET, in the scheduler or during Azure replay.
+
+### WA-024 · Three-agent training briefing
+
+GET /api/v1/studio/team?role=manager|operator|reviewer is a read-only synthetic fleet snapshot. Return one record per line, with its latest report cutoff, shift bounds in UTC, cumulative observed and conditional projected waste rates, explicitly synthetic severity bands, independent inspection counts by defect, source references, ordered specialist handoffs and applicable published mapping options. Withhold a fleet recommendation for mixed cutoffs or incomplete waste. Never infer a physical channel or permit a case command from a match. The inspection assistant reuses versioned studio steps with explicit confirmation.
+
+A local-only export simulator supplies one closed synthetic hour for the four lines. Each batch requires waste, four quarter-hour quality slots and state coverage per machine. On success commit all three source snapshots and an audit event together. Replays must not duplicate facts. Missing, corrupt, conflicting or out-of-order exports cannot advance the receipt.
+
+The studio pulse may include a quality_check for post-action points. Compare only complete hourly intervals with all four inspection slots and the observed tag. Return the inspection quantities, source IDs and status. Missing observations cannot be interpreted as zero. The badge distinguishes improved waste from a conflicting inspection trend. No automated attestation.

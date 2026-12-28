@@ -508,6 +508,8 @@ def test_guided_review(client):
     result = get(c)["pulse"][case]
     assert result["status"] == "review" and len(result["points"]) == 3
     assert result["points"][0]["report"] == state["baseline"][0]
+    assert len(result["quality_check"]["counts"]) == 3
+    assert result["quality_check"]["sources"]
     confirm = dict(
         role="reviewer",
         equipment_id=EQ,
