@@ -1,0 +1,108 @@
+import { expect, test, type Page } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+
+async function setup(page: Page) {
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "GET") writes.push(r.method());
+  });
+  await page.setViewportSize({ width: 1440, height: 1120 });
+  await page.goto("/#/studio");
+  const dialog = page.getByRole("dialog", { name: "Factory demonstration" });
+  await page
+    .getByLabel("Operator console")
+    .getByRole("button", { name: "Factory demo", exact: true })
+    .click();
+  await dialog.getByRole("button", { name: "Open shift", exact: true }).click();
+  const panel = dialog.getByRole("region", { name: "Unscripted shift" });
+  const btn = (name: string) => panel.getByRole("button", { name, exact: true });
+  const click = (name: string) => btn(name).click();
+  const hour = (n: number) => expect(panel.locator(".fd-clock")).toContainText("Hour " + n + " of 8");
+  await hour(1);
+  const shot = async (label: string) => {
+    mkdirSync("test-results/screenshots", { recursive: true });
+    await dialog.evaluate((e) => e.scrollTo(0, 0));
+    await expect.poll(() => dialog.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+    await dialog.screenshot({
+      path: "test-results/screenshots/open-shift-" + label + ".png",
+      animations: "disabled",
+    });
+  };
+  return { panel, btn, click, hour, shot, writes };
+}
+
+test("open shift | change a response, rewind, recover a late file and finish the run", async ({ page }) => {
+  const { panel, btn, click, hour, shot, writes } = await setup(page);
+  await expect(panel.locator(".fd-fleet button")).toHaveCount(4);
+  const impact = panel.locator(".os-impact");
+  await click("Simulate D-A response");
+  await hour(2);
+  await expect(impact).toContainText("· -4");
+  const outcome = await impact.innerText();
+  await shot("response");
+  await click("Undo hour");
+  await hour(1);
+  await click("Observe next hour");
+  await hour(2);
+  await expect(impact).not.toContainText("· -4");
+  await click("Restart shift");
+  await hour(1);
+  await click("Simulate D-A response");
+  await hour(2);
+  expect(await impact.innerText()).toBe(outcome);
+  await click("Observe next hour");
+  await hour(3);
+  await expect(panel.locator(".os-actions")).toContainText("Quality report delayed");
+  await expect(btn("Simulate D-A response")).toHaveCount(0);
+  await panel.locator(".os-log summary").click();
+  await expect(panel.locator(".os-log")).toContainText("quality · delayed");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot("phone");
+  await click("Observe next hour");
+  await hour(4);
+  await expect(panel.locator(".os-log")).toContainText("Delayed quality file received at hour 4");
+  await panel.locator(".fd-fleet button").nth(3).click();
+  await expect(panel.locator(".iq")).toContainText("contested");
+  for (let h = 5; h <= 8; h++) {
+    await click("Observe next hour");
+    await hour(h);
+    await expect(panel.locator(".fd-fleet button").nth(3)).toHaveAttribute("aria-pressed", "true");
+  }
+  await expect(btn("Observe next hour")).toHaveCount(0);
+  await expect(panel.locator(".os-actions")).toContainText("SHIFT COMPLETE");
+  await click("Return to hour 3");
+  await hour(3);
+  await expect(panel.locator(".os-actions")).toContainText("Quality report delayed");
+  await panel.getByLabel("Shift seed").fill("0");
+  await expect(btn("Load seed")).toBeDisabled();
+  await click("New shift");
+  await hour(1);
+  await expect(panel.getByLabel("Shift seed")).not.toHaveValue("109");
+  expect(writes).toEqual([]);
+});
+
+test("open shift | score rules separately from outcomes and reproduce a miss", async ({ page }) => {
+  const { panel, click, hour, shot, writes } = await setup(page);
+  await click("Agent benchmark");
+  const results = panel.getByLabel("Agent benchmark results");
+  await expect(results).toContainText("256 synthetic shifts", { timeout: 80000 });
+  await expect(results).toContainText("8192 / 8192");
+  await expect(results).toContainText("2048 / 2048");
+  await expect(results).toContainText("5120 forecasts");
+  await shot("benchmark");
+  const miss = results.locator(".os-examples button").first();
+  const text = await miss.innerText();
+  const m = text.match(/Seed (\d+) · Hour (\d+)/)!;
+  const predicted = text.match(/(\d+\.\d+%) predicted/)![1];
+  await miss.click();
+  await hour(Number(m[2]));
+  await expect(panel.getByLabel("Shift seed")).toHaveValue(m[1]);
+  const chosen = panel.locator(".fd-fleet button[aria-pressed=true]");
+  await expect(chosen).toContainText(predicted);
+  for (let i = Number(m[2]) + 1; i <= 8; i++) {
+    await click("Observe next hour");
+    await hour(i);
+  }
+  await expect(chosen).toContainText(text.match(/(\d+\.\d+%) actual/)![1]);
+  expect(writes).toEqual([]);
+});

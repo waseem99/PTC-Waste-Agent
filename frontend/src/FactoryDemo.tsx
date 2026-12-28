@@ -21,6 +21,7 @@ import { explainDecision } from "./ShiftReview";
 import { describe, requestTopic, type Task } from "./command";
 import type { Row } from "./factory";
 import "./factory-demo.css";
+import { OpenShift } from "./OpenShift";
 
 const stories = {
   recovery: "Successful response",
@@ -536,7 +537,7 @@ function Player({ story, rows, reset }: { story: Story; rows: Row[]; reset: () =
 }
 
 export function FactoryDemo({ rows, close }: { rows: Row[]; close: () => void }) {
-  const [story, choose] = useState<Story>("recovery"),
+  const [story, choose] = useState<Story | "open">("recovery"),
     [version, bump] = useState(0);
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -571,16 +572,23 @@ export function FactoryDemo({ rows, close }: { rows: Row[]; close: () => void })
               {stories[s]}
             </button>
           ))}
+          <button aria-pressed={story === "open"} onClick={() => choose("open")}>
+            Open shift
+          </button>
         </div>
-        <Player
-          key={story + version}
-          story={story}
-          rows={rows}
-          reset={() => {
-            bump((n) => n + 1);
-            ref.current?.scrollTo(0, 0);
-          }}
-        />
+        {story === "open" ? (
+          <OpenShift rows={rows} />
+        ) : (
+          <Player
+            key={story + version}
+            story={story}
+            rows={rows}
+            reset={() => {
+              bump((n) => n + 1);
+              ref.current?.scrollTo(0, 0);
+            }}
+          />
+        )}
       </div>
     </dialog>
   );
