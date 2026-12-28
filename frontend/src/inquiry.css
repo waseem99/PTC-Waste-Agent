@@ -1,0 +1,228 @@
+.studio .iq {
+  container-type: inline-size;
+  color: #e7f4ff;
+  background: linear-gradient(115deg, #10353f, #0c2233 60%);
+  padding: 16px;
+  border: 1px solid #306270;
+  border-radius: 16px;
+  margin: 14px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  font-size: 14px;
+  text-align: left;
+}
+.studio .iq :is(.iq-title, .iq-queue, .iq-options, form) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.studio .iq .iq-title {
+  justify-content: space-between;
+}
+.studio .iq small {
+  font-size: 11px;
+  color: #a3cedc;
+  letter-spacing: 0.05em;
+}
+.studio .iq h3 {
+  font-size: 20px;
+  color: inherit;
+  margin: 3px 0;
+}
+.studio .iq h3 span {
+  font-size: 12px;
+  vertical-align: middle;
+  background: #18394d;
+  border-radius: 20px;
+  padding: 4px 9px;
+  color: #abd8f2;
+}
+.studio .iq button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 550;
+  border: 1px solid #31556c;
+  background: #10283c;
+  color: #dfedfb;
+  border-radius: 9px;
+  cursor: pointer;
+  max-width: 100%;
+  padding: 8px 11px;
+  text-align: left;
+}
+.studio .iq button:is(:hover, [aria-pressed="true"]) {
+  border-color: #8addd7;
+  background: #164455;
+}
+.studio .iq :is(button, input):focus-visible {
+  outline: 2px solid #acdfef;
+  outline-offset: 2px;
+}
+.studio .iq button:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+.studio .iq button.iq-action,
+.studio .iq .iq-prompt button:first-child {
+  color: #062835;
+  background: #80e5d2;
+  font-weight: 700;
+}
+.iq-signal {
+  margin: 7px 0;
+  color: #bfd9e9;
+}
+.iq-signal b {
+  color: #effbff;
+}
+.iq-queue strong {
+  font-variant-numeric: tabular-nums;
+  color: #ffcc90;
+}
+.studio .iq fieldset {
+  border: none;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.iq-body {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+.iq-body > div,
+.studio .iq aside {
+  min-width: 0;
+  position: static;
+  display: block;
+  width: auto;
+  height: auto;
+  border: 1px solid #27475b;
+  border-radius: 12px;
+  background: #0a1e2d;
+  padding: 14px;
+}
+.studio .iq p {
+  font-size: 13px;
+  margin: 5px 0 9px;
+  color: #c2daeb;
+}
+.iq-agents > div {
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  gap: 6px;
+  font-size: 13px;
+  margin-bottom: 9px;
+}
+.iq-agents b {
+  color: #8cdcff;
+}
+.iq-agents div:nth-child(2) b {
+  color: #cbb7ff;
+}
+.iq-agents div:last-child b {
+  color: #ffcf8c;
+}
+.iq-log {
+  max-height: 195px;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding-right: 6px;
+}
+.iq-log b {
+  display: block;
+  text-align: right;
+  color: #8de7d5;
+  font-size: 13px;
+}
+.iq-log p {
+  border-left: 2px solid #4f849e;
+  padding-left: 8px;
+}
+.iq-prompt,
+.iq-station {
+  background: #132f43;
+  padding: 12px;
+  border-radius: 10px;
+  margin: 9px 0;
+}
+.studio .iq .iq-options {
+  margin-top: 8px;
+}
+.studio .iq form input {
+  min-width: 0;
+  width: auto;
+  flex: 1;
+  color: #eee;
+  background: #0a1c2b;
+  border: 1px solid #385e78;
+  border-radius: 9px;
+  padding: 10px;
+  font-size: 14px;
+  cursor: text;
+}
+.iq-map {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.studio .iq-map button {
+  flex-direction: column;
+  padding: 8px 2px;
+  gap: 2px;
+  color: #accadd;
+}
+.studio .iq-map button[aria-current] {
+  border-color: #ffc36c;
+  color: #ffcf8e;
+  background: #322c27;
+}
+.iq-map span {
+  font-size: 11px;
+}
+.studio .iq aside small:last-child {
+  display: block;
+  margin-top: 14px;
+  letter-spacing: 0;
+}
+.studio .iq details {
+  margin: 12px 0;
+  cursor: pointer;
+}
+@container (max-width:710px) {
+  .iq-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .iq-agents > div {
+    display: block;
+  }
+  .iq-agents b {
+    display: block;
+  }
+  .studio .iq .iq-queue button {
+    padding: 7px;
+  }
+}
+.studio .iq-change {
+  border-left: 3px solid #ffc779;
+  background: #24323b;
+  padding: 12px 16px;
+  margin-top: 14px;
+  color: #eee;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.studio .iq-change b {
+  display: block;
+  color: #ffcf8e;
+}
+.studio .iq-change button {
+  font-size: 12px;
+  padding: 5px 10px;
+}

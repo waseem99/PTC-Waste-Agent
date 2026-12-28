@@ -107,3 +107,11 @@ Only revalidated, scoped, same-edition, channel, SKU and defect history may infl
 GET /api/v1/studio/factory accepts a fixed synthetic story (recovery, failure, recurrence or watch) and a one-based frame. The guided stories contain eight completed hourly arrivals plus operator and reviewer or escalation checkpoints. Watch contains 24 completed arrivals and no simulated human decisions. Return only generated evidence up to that frame, with its shift briefing, visible training tasks, active case evidence and event history. The training clock starts at 10:00 UTC and uses eight-hour shifts. These projections are separate from workspace settings.
 
 The synthetic SQLite dashboard supplies schema metadata only. Use fresh in-memory fixtures and fixed training personas. No caller-supplied payload, case, actor, path or connection. A frame is repeatable and contains no workspace records. Seek and reset change only the local viewer. No case command endpoint, external data, model, scheduler or deployment is required. The verified API has no demonstration endpoint.
+
+### WA-024 · Adaptive agent investigations
+
+Plan in the existing scoped team read. Reconcile shift and latest observations, forecast crossings, rank simultaneous incidents, then generate bounded specialist questions and reviewed alternatives. Reuse the same projection in operator mode and isolated playback. Test contradictory reports, changing guidance, scoped history, corrections and multiple lines before review.
+
+The command response gains a queue of tied priority groups and per-line inquiry snapshots. Each snapshot binds its role, machine, edition, source evidence, tasks and verified experience. Counts from different feeds stay separate. Same-hour agreement supports inspection only. Hold recommendations on missing or contradictory evidence. Never infer a channel, a measurement, an approved intervention or causality. Only explicit sample, channel and product selections enable scoped advice.
+
+A local conversation may replay a bounded sequence of recognized training observations against an identical snapshot. Do not cache free text or server case contents. Drop stale drafts on evidence change. Real case operations remain exclusively in existing scoped, versioned workflows. No autonomous writes or model access.

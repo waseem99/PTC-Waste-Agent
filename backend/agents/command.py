@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import select
 
-from backend.agents import decisions, investigation, lab, studio, team
+from backend.agents import decisions, inquiry, investigation, lab, studio, team
 from backend.intelligence.common import reflected, timestamp
 
 
@@ -26,6 +26,10 @@ def reviewed(conn, eq, principal, tab, books, scope=None):
 def prior(conn, eq, principal, tab, books, scope, outcomes):
     """Only use reviewed outcomes that still agree with both feeds."""
     runs, pulse = reviewed(conn, eq, principal, tab, books, scope)
+    return credits(conn, runs, pulse, scope, outcomes)
+
+
+def credits(conn, runs, pulse, scope, outcomes):
     if not runs:
         return {}
     valid = {
@@ -40,7 +44,9 @@ def prior(conn, eq, principal, tab, books, scope, outcomes):
     weights = studio.past(outcomes, valid, scope)
     return {
         a["action"]: weights[a["action"]]
-        for group in lab.learning(runs, pulse, scope["edition"])
+        for group in lab.learning(
+            runs, {k: pulse[k] for k in runs if k in pulse}, scope["edition"]
+        )
         for a in group["actions"]
         if not a["flag"] and a["action"] in weights
     }
@@ -152,7 +158,7 @@ def backlog(conn, eq, principal, tab, now):
                     else "Open the case and confirm its owner and evidence.",
                 )
             )
-    return tasks
+    return tasks, books, runs, pulse
 
 
 def summarize(line, tasks):
@@ -259,9 +265,20 @@ def priority(lines, work, aligned):
 
 def build(conn, principal, tab, lines, aligned):
     now = timestamp()
-    work = {
-        eq: summarize(line, backlog(conn, eq, principal, tab, now))
-        for eq, line in lines.items()
-    }
+    work, inquiries = {}, {}
+    for eq, line in lines.items():
+        tasks, books, runs, pulse = backlog(conn, eq, principal, tab, now)
+        w = work[eq] = summarize(line, tasks)
+        edition, book = studio.active(books, eq)
+        history = (
+            inquiry.experience(conn, eq, edition, runs, pulse) if book and runs else {}
+        )
+        inquiries[eq] = inquiry.prepare(eq, principal.role, line, w, book, history)
     leaders, reason = priority(lines, work, aligned)
-    return dict(lines=work, leaders=leaders, reason=reason)
+    return dict(
+        lines=work,
+        leaders=leaders,
+        reason=reason,
+        inquiries=inquiries,
+        queue=inquiry.queue(lines, work, aligned),
+    )

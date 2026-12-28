@@ -94,3 +94,5 @@ WA-024, WA-026 and WA-027 — [Operator practice](uat/shift-lab.md) adds visible
 WA-024, WA-026 and WA-027 — [Command centre acceptance](uat/agent-command.md) connects shift alerts, scoped investigation recovery, comparable action history and independent verification. [Decision 0036](adr/0036-agent-command.md) specifies alert lifetime and synthetic routing assumptions.
 
 WA-024, WA-026 and WA-027 — [Factory demonstration](uat/factory-demo.md) adds three guided outcomes and continuous observation over a repeating day. [Decision 0037](adr/0037-factory-demo.md) explains the isolated clock, generated evidence and simulated roles. Live integration and operational sign-off remain separate.
+
+WA-024, WA-026 and WA-027 — [Adaptive agent investigation](uat/adaptive-agents.md) adds latest-hour evidence challenges, multi-line review, contextual questions and provisional station checks. [Decision 0038](adr/0038-adaptive-agents.md) limits memory, historical credit and operator authority to synthetic review.

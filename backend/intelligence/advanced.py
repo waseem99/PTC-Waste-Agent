@@ -84,32 +84,37 @@ def action_outcomes(engine,equipment_id):
     guard(engine)
     with engine.connect() as conn:
         begin_read(conn)
-        t=reflected(conn,"equipment","cases","case_context","action_verifications","corrective_actions","case_reviews","target_evaluations","waste_reports","source_heads")
-        if not conn.execute(select(t["equipment"].c.id).where(t["equipment"].c.id==equipment_id)).first():
-            raise RuleError("unknown_equipment")
-        c,x,v,a,review,ev,w,h=(t[k] for k in ("cases","case_context","action_verifications","corrective_actions","case_reviews","target_evaluations","waste_reports","source_heads"))
-        current = {}
-        def is_current(source_id):
-            if source_id not in current:
-                present = conn.execute(select(h.c.source_id).where(h.c.source_id == source_id)).first()
-                current[source_id] = bool(present) and not source_is_rejected(conn, source_id)
-            return current[source_id]
+        return action_outcomes_in_tx(conn, equipment_id)
 
-        results=[]
-        for row in conn.execute(select(v,a.c.effective_at,review.c.decision,review.c.reviewer,x.c.metric,x.c.defect_id,x.c.starts_at.label("case_start"),x.c.ends_at.label("case_end"),w.c.starts_at.label("post_start"),w.c.ends_at.label("post_end"),c.c.status.label("case_status"))
-            .join(c,c.c.id==v.c.case_id).join(x,x.c.case_id==c.c.id).join(a,a.c.id==v.c.action_id).join(review,review.c.id==v.c.review_id).join(w,w.c.id==v.c.report_id)
-            .where(c.c.equipment_id==equipment_id).order_by(v.c.created_at,v.c.id)).mappings():
-            baseline=conn.execute(select(ev).where(ev.c.case_id==row["case_id"],ev.c.target_id==row["target_id"],ev.c.status=="breach",
-                ev.c.starts_at==row["case_start"],ev.c.ends_at==row["case_end"]).order_by(ev.c.evaluated_at,ev.c.id).limit(1)).mappings().first()
-            comparable=bool(baseline and baseline["value"] is not None and baseline["denominator"] and row["effective_at"] is not None
-                and row["post_start"]>=row["effective_at"] and row["post_start"]>=row["case_end"]
-                and row["post_end"]-row["post_start"]==row["case_end"]-row["case_start"])
-            baseline_ids = json.loads(baseline["source_ids"] or "[]") if baseline else []
-            baseline_current = bool(baseline_ids) and all(is_current(sid) for sid in baseline_ids)
-            active = is_current(row["source_id"])
-            results.append(dict(row,comparable=comparable,baseline_source_current=baseline_current,baseline_value=baseline["value"] if comparable else None,
-                baseline_evaluation_id=baseline["id"] if baseline else None,baseline_source_ids=baseline["source_ids"] if baseline else None,
-                change_pp=rounded(row["value"]-baseline["value"]) if comparable else None,post_source_current=active))
-        recurrence=[dict(z) for z in conn.execute(select(c.c.id.label("case_id"),x.c.recurrence_of,x.c.metric,x.c.defect_id,x.c.starts_at,c.c.status)
-            .join(x,x.c.case_id==c.c.id).where(c.c.equipment_id==equipment_id,x.c.recurrence_of.is_not(None)).order_by(x.c.starts_at)).mappings()]
-        return {"mode":"synthetic","label":"Observed before/after association, not causal effectiveness","outcomes":results,"recurrences":recurrence}
+
+def action_outcomes_in_tx(conn, equipment_id):
+    """Reuse a scoped synthetic read transaction for team recommendations."""
+    t=reflected(conn,"equipment","cases","case_context","action_verifications","corrective_actions","case_reviews","target_evaluations","waste_reports","source_heads")
+    if not conn.execute(select(t["equipment"].c.id).where(t["equipment"].c.id==equipment_id)).first():
+        raise RuleError("unknown_equipment")
+    c,x,v,a,review,ev,w,h=(t[k] for k in ("cases","case_context","action_verifications","corrective_actions","case_reviews","target_evaluations","waste_reports","source_heads"))
+    current = {}
+    def is_current(source_id):
+        if source_id not in current:
+            present = conn.execute(select(h.c.source_id).where(h.c.source_id == source_id)).first()
+            current[source_id] = bool(present) and not source_is_rejected(conn, source_id)
+        return current[source_id]
+
+    results=[]
+    for row in conn.execute(select(v,a.c.effective_at,review.c.decision,review.c.reviewer,x.c.metric,x.c.defect_id,x.c.starts_at.label("case_start"),x.c.ends_at.label("case_end"),w.c.starts_at.label("post_start"),w.c.ends_at.label("post_end"),c.c.status.label("case_status"))
+        .join(c,c.c.id==v.c.case_id).join(x,x.c.case_id==c.c.id).join(a,a.c.id==v.c.action_id).join(review,review.c.id==v.c.review_id).join(w,w.c.id==v.c.report_id)
+        .where(c.c.equipment_id==equipment_id).order_by(v.c.created_at,v.c.id)).mappings():
+        baseline=conn.execute(select(ev).where(ev.c.case_id==row["case_id"],ev.c.target_id==row["target_id"],ev.c.status=="breach",
+            ev.c.starts_at==row["case_start"],ev.c.ends_at==row["case_end"]).order_by(ev.c.evaluated_at,ev.c.id).limit(1)).mappings().first()
+        comparable=bool(baseline and baseline["value"] is not None and baseline["denominator"] and row["effective_at"] is not None
+            and row["post_start"]>=row["effective_at"] and row["post_start"]>=row["case_end"]
+            and row["post_end"]-row["post_start"]==row["case_end"]-row["case_start"])
+        baseline_ids = json.loads(baseline["source_ids"] or "[]") if baseline else []
+        baseline_current = bool(baseline_ids) and all(is_current(sid) for sid in baseline_ids)
+        active = is_current(row["source_id"])
+        results.append(dict(row,comparable=comparable,baseline_source_current=baseline_current,baseline_value=baseline["value"] if comparable else None,
+            baseline_evaluation_id=baseline["id"] if baseline else None,baseline_source_ids=baseline["source_ids"] if baseline else None,
+            change_pp=rounded(row["value"]-baseline["value"]) if comparable else None,post_source_current=active))
+    recurrence=[dict(z) for z in conn.execute(select(c.c.id.label("case_id"),x.c.recurrence_of,x.c.metric,x.c.defect_id,x.c.starts_at,c.c.status)
+        .join(x,x.c.case_id==c.c.id).where(c.c.equipment_id==equipment_id,x.c.recurrence_of.is_not(None)).order_by(x.c.starts_at)).mappings()]
+    return {"mode":"synthetic","label":"Observed before/after association, not causal effectiveness","outcomes":results,"recurrences":recurrence}
