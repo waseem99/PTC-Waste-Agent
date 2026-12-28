@@ -484,6 +484,13 @@ def router(engine):
         except RuleError as exc:
             fail(exc)
 
+    @api.get("/studio/pulse")
+    def read_pulse(equipment_id:str,role:Literal["manager","operator","reviewer"]):
+        try:
+            return studio.view(engine,principal(role,equipment_id),equipment_id,pulse_only=True)
+        except RuleError as exc:
+            fail(exc)
+
     @api.get("/studio/shift")
     def shift_read(body:supervisor.Review=Query()):
         if body.model:
@@ -502,8 +509,8 @@ def router(engine):
             fail(exc)
 
     @api.get("/studio/sample.xlsx")
-    def workbook_example(revision:bool=False):
-        return Response(studio.sample(revision),media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    def workbook_example(revision:bool=False,guided:bool=False):
+        return Response(studio.sample(revision,guided),media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition":"attachment; filename=training-library.xlsx"})
 
     @api.get("/studio")

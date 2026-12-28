@@ -11,6 +11,7 @@ from openpyxl import Workbook
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
+from backend.agents import investigation
 from backend.ingestion.action_book import SHEETS, ReviewError, changes, parse_book
 from backend.ingestion.fleet import PROFILES
 from backend.intelligence.admin import known
@@ -64,7 +65,7 @@ RULES = {
 
 
 @lru_cache
-def sample(revision=False):
+def sample(revision=False, guided=False):
     book = Workbook()
     book.remove(book.active)
     for name, (_, header) in SHEETS.items():
@@ -87,7 +88,7 @@ def sample(revision=False):
                 "Training draft",
             ]
         )
-        params.append([zone, "Sample reference"])
+        params.append([zone, "Sample index 20-80" if guided else "Sample reference"])
     for machine in PROFILES:
         for ch in (1, 2):
             tag = "D-A" if ch == 1 else "D-B"
@@ -109,7 +110,12 @@ def sample(revision=False):
     events.append(["Restart", "Transfer", "Compare event records"])
     events.append(["Batch change", "Intake", "Compare batch records"])
     events.append(["Duplicate signal", "Output", "Compare references"])
-    for item in RULES.items():
+    ruleset = dict(RULES)
+    if guided:
+        ruleset.update(
+            Sustained=investigation.EXTRA_REVIEW, Multiple=investigation.COMPARE
+        )
+    for item in ruleset.items():
         rules.append(item)
     notes.append(["Scope", "Synthetic rehearsal only"])
     for sh in book:
@@ -136,8 +142,7 @@ def scope_book(book, eq):
     """No free-form strings, customer identifiers or technical instructions on this route."""
     ref = template()["sections"]
     s = book["sections"]
-    for name in ("rules", "parameters", "notes"):
-        check(s[name] == ref[name])
+    investigation.policy(s, ref)
     for name in ("pairs", "events"):
         for key, record in s[name].items():
             check(
@@ -170,6 +175,12 @@ def scope_book(book, eq):
     maps = {k: r for k, r in s["mappings"].items() if r["machine"] == eq}
     check(maps, "no_machine_mapping")
     ids = {a for r in maps.values() for a in r["actions"]}
+    for m in maps.values():
+        zones = [s["actions"][a]["component"] for a in m["actions"]]
+        check(len(zones) == len(set(zones)), "duplicate_station_path")
+    for pair in s["pairs"]:
+        a, b = pair.split(" + ")
+        check(a != b and f"{b} + {a}" not in s["pairs"], "conflicting_pair")
     return {**s, "mappings": maps, "actions": {k: s["actions"][k] for k in sorted(ids)}}
 
 
@@ -382,6 +393,7 @@ def rehearse(book, base):
                     sorted(x["id"] for x in order) == sorted(m["actions"]),
                     "invalid_training_path",
                 )
+                investigation.exercise(book, order)
                 runs += 1
     check(runs, "no_reviewed_path")
     removed = []
@@ -521,7 +533,7 @@ def impact(conn, eq, runs, books):
     return result
 
 
-def view(engine, principal, eq):
+def view(engine, principal, eq, *, pulse_only=False):
     from backend.intelligence.common import begin_read
 
     authorize(principal, eq, {"manager", "reviewer", "operator"})
@@ -531,20 +543,25 @@ def view(engine, principal, eq):
         tab = reflected(conn, "configuration_versions")["configuration_versions"]
         versions_list = versions(conn, tab, eq, BOOK)
         number, book = active(versions_list, eq)
-        runs = latest_runs(conn, tab, eq)
+        runs = investigation.visible(conn, eq, principal, latest_runs(conn, tab, eq))
         for run in runs.values():
             _, pinned = active(versions_list, eq, run["scope"]["edition"])
             run["pinned"] = pinned
+            run["decision"] = investigation.decide(run, pinned) if pinned else None
+        pulse = investigation.monitor(conn, eq, runs)
+        if pulse_only:
+            return dict(equipment_id=eq, pulse=pulse)
         return dict(
             edition=number,
             book=book,
             runs=runs,
+            pulse=pulse,
             effects=impact(conn, eq, runs, versions_list),
             revisions=versions_list if principal.role != "operator" else [],
         )
 
 
-def participation(conn, case, session, report_id):
+def participation(conn, case, session, report_id, points=None):
     """Two consecutive, comparable post-action reports, with no observed migration."""
     from backend.intelligence.kpis import summarize
     from backend.intelligence.verification import resolve
@@ -564,7 +581,7 @@ def participation(conn, case, session, report_id):
     )
     context = conn.execute(select(x).where(x.c.case_id == case["id"])).mappings().one()
     measurement = resolve(conn, case, action, report_id)
-    check(measurement["passed"], "continue_investigation")
+
     start, end = context["starts_at"], context["ends_at"]
     post = measurement["starts_at"]
     duration = end - start
@@ -581,7 +598,19 @@ def participation(conn, case, session, report_id):
             and len(data["raw_reports"]) == 1,
             "comparable_reports_required",
         )
-        return data["raw_reports"][0]
+        row = data["raw_reports"][0]
+        if points is not None:
+            points.append(
+                dict(
+                    report=row["id"],
+                    source=row["source_id"],
+                    production=row["production"],
+                    waste=row["waste"],
+                    quantity=row["tags"].get(tag),
+                    starts_at=a.isoformat() + "Z",
+                )
+            )
+        return row
 
     baseline = read(start, end)
     check([baseline["id"]] == session["baseline"], "updated_evidence")
@@ -589,6 +618,7 @@ def participation(conn, case, session, report_id):
     ids = []
     for at in (post, post + duration):
         r = read(at, at + duration)
+        check(measurement["passed"], "continue_investigation")
         check(set(r["tags"]) == set(baseline["tags"]), "tag_coverage_changed")
         check(
             r["tags"][tag] * baseline["production"]
@@ -734,9 +764,12 @@ def advance_studio(engine, principal, eq, body):
                 edition=edition, tag=body.tag, channel=body.channel, sku=body.sku
             )
             queue, baseline = ordered(scope, book, body.event)
+            if body.origin_report:
+                check(baseline == [body.origin_report], "handoff_changed")
             state = dict(
                 scope=scope,
                 queue=queue,
+                readings={},
                 index=0,
                 phase="physical",
                 trail=[],
@@ -761,6 +794,8 @@ def advance_studio(engine, principal, eq, body):
                     and actor != case["owner"],
                     "independent_quality_review_required",
                 )
+                if investigation.decide(state, book)["extra_review"]:
+                    check(body.evidence.strip(), "review_reference_required")
                 state.update(
                     phase="attested",
                     report=body.report_id,
@@ -778,7 +813,12 @@ def advance_studio(engine, principal, eq, body):
                     state["phase"] = state.pop("resume")
                 elif op == "physical" and phase == "physical":
                     state["phase"] = "review"
+                elif op in {"measure", "correct"} and phase == "review":
+                    _, ids = ordered(state["scope"], book, state["event"])
+                    check(ids == state["baseline"], "updated_evidence")
+                    investigation.record(state, book, body)
                 elif op == "observe" and phase == "review":
+                    investigation.confirm(state, book, body)
                     check(
                         body.evidence.strip() and body.event != state["event"],
                         "new_observation_required",
@@ -792,11 +832,13 @@ def advance_studio(engine, principal, eq, body):
                     ]
                     state["event"] = body.event
                 elif op == "exclude" and phase == "review":
+                    investigation.confirm(state, book, body)
                     if state["index"] + 1 < len(state["queue"]):
                         state["index"] += 1
                     else:
                         state.update(phase="refer", reason="Unknown")
                 elif op == "support" and phase == "review" and body.evidence.strip():
+                    investigation.confirm(state, book, body)
                     measured = summarize(conn, eq, case["starts_at"], case["ends_at"])
                     check(
                         measured["complete"]
@@ -824,8 +866,20 @@ def advance_studio(engine, principal, eq, body):
                 operation=op,
                 actor=actor,
                 evidence=body.evidence
-                if op in {"observe", "support", "exclude", "refer"}
+                if op
+                in {
+                    "observe",
+                    "support",
+                    "exclude",
+                    "refer",
+                    "measure",
+                    "correct",
+                    "attest",
+                }
                 else "",
+                reading=body.reading if op in {"measure", "correct"} else None,
+                component=body.component if op in {"measure", "correct"} else None,
+                comparison=body.comparison if op in {"support", "exclude"} else "",
                 event=state["event"],
                 time=timestamp(),
                 action=state["queue"][0]["id"] if op == "begin" else prior_action,
@@ -866,6 +920,8 @@ class Step(BaseModel):
     operation: Literal[
         "begin",
         "physical",
+        "measure",
+        "correct",
         "observe",
         "exclude",
         "support",
@@ -884,6 +940,10 @@ class Step(BaseModel):
     event: str = Field(default="", max_length=32)
     reason: str = Field(default="", max_length=32)
     evidence: str = Field(default="", max_length=160)
+    reading: int | None = Field(default=None, strict=True, ge=0, le=100)
+    component: str = Field(default="", max_length=24)
+    comparison: str = Field(default="", max_length=160)
     quality_pass: bool = Field(default=False, strict=True)
     same_scope: bool = Field(default=False, strict=True)
     report_id: str = ""
+    origin_report: str = Field(default="", max_length=128)

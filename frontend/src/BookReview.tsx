@@ -131,8 +131,13 @@ export function BookReview({ id, role, enabled }: { id: string; role: string; en
         <a href="/api/v1/studio/sample.xlsx?revision=true" download>
           practice revision
         </a>
-        . Never upload private files. Reorder linked test IDs, add a test ID using an existing evidence row,
-        or change a priority. Keep the training vocabulary. No machine instructions.
+        or the{" "}
+        <a href="/api/v1/studio/sample.xlsx?guided=true" download>
+          guided revision
+        </a>{" "}
+        with editable synthetic sample index bands (0–100), comparison checks and independent review
+        references. Never upload private files. Reorder linked test IDs, add a test ID using an existing
+        evidence row, or change a priority. Keep the training vocabulary. No machine instructions.
       </p>
       {result.book && (
         <details>

@@ -1,4 +1,3 @@
-import { Studio } from "./Studio";
 import { BookReview } from "./BookReview";
 import Factory from "./Factory";
 import { Drilldown, Review } from "./Review";
@@ -15,6 +14,7 @@ import Assistant from "./Assistant";
 import IntervalReview, { withinDay, type Quarter } from "./IntervalReview";
 import AgentPanel from "./AgentPanel";
 import AdminPanel from "./AdminPanel";
+const Studio = lazy(() => import("./Studio").then((m) => ({ default: m.Studio })));
 const AnalyticsPanel = lazy(() => import("./AnalyticsPanel"));
 import LibraryPanel from "./LibraryPanel";
 import NativeEvidencePanel from "./NativeEvidencePanel";
@@ -759,19 +759,21 @@ function App() {
             </Suspense>
           )}
           {tab === "studio" && chat && current && range && !verified() && (
-            <Studio
-              key={[range.start, range.end, role, refresh, selected].join("/")}
-              items={equipment}
-              current={current}
-              range={range}
-              role={role}
-              enabled={canWrite}
-              active={c?.origin === "automatic" ? c : undefined}
-              open={(eq, id) => {
-                if (eq !== selected) choose(eq, true);
-                open(id);
-              }}
-            />
+            <Suspense fallback={<p>Opening operator console…</p>}>
+              <Studio
+                key={[range.start, range.end, role, refresh, selected].join("/")}
+                items={equipment}
+                current={current}
+                range={range}
+                role={role}
+                enabled={canWrite}
+                active={c?.origin === "automatic" ? c : undefined}
+                open={(eq, id) => {
+                  if (eq !== selected) choose(eq, true);
+                  open(id);
+                }}
+              />
+            </Suspense>
           )}
           {tab === "factory" && chat && range && (
             <Factory

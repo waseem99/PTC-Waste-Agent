@@ -14,9 +14,20 @@ import { useBook, opening, routeCommand, horizon } from "./operatorModel";
 import { Diagnosis } from "./Diagnose";
 import { Log, Outlook } from "./Outlook";
 import { inquiry, type Focus, type Language } from "./shift";
-import { Supervisor, ShiftPrompt } from "./Supervisor";
+import { Supervisor, ShiftPrompt, type InvestigationChat } from "./Supervisor";
+import { consult, type Draft, type Packet } from "./continuity";
+import { FollowUp } from "./FollowUp";
 import "./studio.css";
-const tabs = ["Briefing", "Planner", "Status", "Diagnose", "Categories", "Forecast", "Log"] as const;
+const tabs = [
+  "Briefing",
+  "Planner",
+  "Follow-up",
+  "Status",
+  "Diagnose",
+  "Categories",
+  "Forecast",
+  "Log",
+] as const;
 type View = (typeof tabs)[number];
 type Props = {
   items: Equipment[];
@@ -109,6 +120,9 @@ function Console({
   const [last, remember] = useState<Reply>(),
     [busy, wait] = useState(false),
     [full, expand] = useState(false);
+  const planner = useRef<InvestigationChat>(null);
+  const [packet, carry] = useState<Packet>();
+  const [draft, propose] = useState<Draft>();
   const [revision, revise] = useState(0);
   const [planQuery, orderPlan] = useState({
     question: "",
@@ -176,6 +190,8 @@ function Console({
             : undefined,
     );
     preview(false);
+    propose(undefined);
+    carry(undefined);
     revise((n) => n + 1);
     orderPlan({ question: "", focus: "auto", language: "en" });
     scene(next);
@@ -188,6 +204,7 @@ function Console({
     say(
       {
         Briefing: intro.text,
+        "Follow-up": "Checking linked investigations across all lines. Results require independent review.",
         Planner: "Reviewing two eight-hour windows…",
         Status: description(r),
         Diagnose: r.machine.name + " · " + nextCheck(r === row ? session : undefined),
@@ -202,6 +219,14 @@ function Console({
           r.machine.name + " · Check the original report and independent review before comparing outcomes.",
       }[next],
     );
+  }
+  function resume(id: string, cid: string) {
+    const target = rows.find((r) => r.machine.id === id);
+    if (!target) return;
+    savePick({ ...picks, [id]: cid });
+    change("Diagnose", target);
+    lib.reload();
+    say(target.machine.name + " · Rechecking linked evidence…");
   }
   function respond(question: string, a: Advice) {
     voice.stop();
@@ -235,6 +260,55 @@ function Console({
     if (practice) {
       say("Practice only. Exit replay to ask about saved reports.");
       return;
+    }
+    if (
+      /^(?:show |open )?(?:fleet follow[- ]?up|action monitor|follow[- ]?up board|check all actions|تمام کیسز)$/i.test(
+        question,
+      )
+    ) {
+      change("Follow-up");
+      return;
+    }
+    if (view === "Planner") {
+      const answer = question.toLowerCase().replace(/[.?!؟۔]+$/, "");
+      const choice = /^(yes|yes i checked|haan|han|جی ہاں|ہاں)$/.test(answer)
+        ? "Yes"
+        : /^(no|nope|nahi|nahin|نہیں)$/.test(answer)
+          ? "No"
+          : /^(unknown|unsure|not sure|pata nahi|معلوم نہیں)$/.test(answer)
+            ? "Unknown"
+            : /^(bring in technical agent|hand over|technical review|open technical review|diagnose)$/.test(
+                  answer,
+                )
+              ? "handoff"
+              : "";
+      if (choice) {
+        if (planner.current) planner.current.answer(choice);
+        else say("Wait for the shift evidence before answering.");
+        return;
+      }
+    }
+    if (technical) {
+      const reply = consult(question, session, lib.result?.pulse[picks[row.machine.id]]);
+      if (reply) {
+        const text = reply.draft && !enabled ? "Read-only session. No changes made." : reply.text;
+        propose(enabled ? reply.draft : undefined);
+        respond(question, {
+          text,
+          row,
+          view: "Diagnose",
+          topic: "technical",
+          source: session
+            ? "Case · " +
+              session.scope.tag +
+              " · edition " +
+              session.scope.edition +
+              " · step " +
+              session.version
+            : "Technical review",
+        });
+        return;
+      }
     }
     const intent = inquiry(question, items, row.machine, view === "Planner");
     if (intent) {
@@ -517,10 +591,18 @@ function Console({
             end={range.end}
             role={role}
             enabled={enabled}
+            chat={planner}
             query={planQuery}
             onPractice={preview}
             onOpen={handoff}
-            onDiagnose={() => change("Diagnose")}
+            onDiagnose={(packet) => {
+              if (packet.eq !== row.machine.id) return;
+              change("Diagnose");
+              carry(packet);
+              savePick({ ...picks, [packet.eq]: packet.pick ?? "" });
+              lib.reload();
+              say(name + " · Shift context attached. Confirm the exact case and physical evidence.");
+            }}
             onSummary={(text, source, q) => {
               if (q) respond(q, { row, view: "Planner", text, source });
               else {
@@ -530,6 +612,9 @@ function Console({
             }}
           />
         ))}
+      {(view === "Briefing" || view === "Follow-up") && !refresh && (
+        <FollowUp items={items} role={role} open={open} compact={view === "Briefing"} investigate={resume} />
+      )}
       {view === "Status" && (
         <div className="studio-split">
           <div>
@@ -591,8 +676,11 @@ function Console({
       {view === "Diagnose" && (
         <Diagnosis
           key={row.machine.id}
+          packet={packet?.eq === row.machine.id ? packet : undefined}
+          draft={draft}
           initial={picks[row.machine.id]}
           onPick={(id) => {
+            propose(undefined);
             savePick({ ...picks, [row.machine.id]: id });
             discuss("technical");
             say(name + " · " + nextCheck(lib.result?.runs[id]));
