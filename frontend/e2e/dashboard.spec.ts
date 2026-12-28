@@ -328,3 +328,26 @@ test("analyst | decision handoff keeps per-machine assumptions, ranking and sour
   await page.screenshot({path:"test-results/screenshots/analyst-signals-mobile.png",fullPage:true});
   expect(writes).toEqual([]);
 });
+
+test("advisor | daily plan, contextual challenge and mobile alternatives",async({page})=>{
+  const writes:string[]=[];
+  page.on("request",r=>{if(r.method()==="POST")writes.push(r.url())});
+  await page.setViewportSize({width:1440,height:980});
+  await page.goto("/#/assistant");
+  const input=page.getByLabel("Message Waste Agent");
+  await input.fill("Daily management briefing for DEMO-03 and DEMO-04");
+  await input.press("Enter");
+  const last=page.getByRole("log").locator("article").last();
+  await expect(last).toContainText("170 / 4,400");
+  await page.getByRole("button",{name:"Challenge your recommendation"}).click();
+  await expect(last).toContainText("Challenge the ranking");
+  await last.getByRole("button",{name:"View factory"}).click();
+  const plan=page.locator(".review-plan");
+  await expect(plan).toContainText("11 fewer unit equivalents");
+  await page.screenshot({path:"test-results/screenshots/daily-plan.png",fullPage:true});
+  await page.setViewportSize({width:390,height:844});
+  await plan.locator("summary").first().click();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  await page.screenshot({path:"test-results/screenshots/daily-mobile.png",fullPage:true});
+  expect(writes).toEqual([]);
+});

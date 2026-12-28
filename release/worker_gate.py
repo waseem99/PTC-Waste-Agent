@@ -5,6 +5,7 @@ import sys
 
 from release import final_gate, validate_candidate
 from release.managed_release_gate import read, verify_custom_inventory, verify_image
+from release.worker_pair import selection
 from release.worker_review import require, review
 
 REQUIRED = {"worker-review", "frontend", "browser", "container", "performance", "release-candidate", "private-image"}
@@ -41,8 +42,10 @@ def gate(root, jobs, commit, run_id):
             restart=True, authorized_health_disabled=True, anonymous_denied=True,
             production_authorized=False, live_azure_validated=False))
     prerequisites(jobs, old["policy_passed"])
+    worker_scan = read(worker, "gate.json")
+    archives = selection(commit, read(private, "manifest.json"), receipt, {**api, "private-worker": worker_scan})
     return dict(status="worker_engineering_review_passed", commit=commit, run_id=run_id,
-                worker=receipt, worker_scan=read(worker, "gate.json"), api_scans=api,
+                worker=receipt, worker_scan=worker_scan, review_archives=archives, api_scans=api,
                 api_performance=performance, legacy_matches=old["severity_matches"],
                 functions_selected=False, human_review_complete=False, private_integration_validated=False,
                 deployment_authorized=False, production_authorized=False)

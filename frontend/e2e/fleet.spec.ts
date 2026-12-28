@@ -498,3 +498,37 @@ test("analyst | cross-machine decisions on the short fleet",async({page})=>{
  await ask("What is the root cause for DEMO-03?",/With minus without · \+0.11 pp/);
  expect(writes).toEqual([]);
 });
+
+test("advisor | decision challenge, subperiod, simulator and read isolation",async({page})=>{
+ const writes:string[]=[];
+ page.on("request",r=>{if(r.method()!=="GET")writes.push(r.url())});
+ await page.goto("/#/assistant");
+ const input=page.getByLabel("Message Waste Agent");
+ const log=page.getByRole("log").locator("article");
+ async function ask(q:string,re:RegExp){
+   const count=await log.count();
+   await input.fill(q);await input.press("Enter");await expect(log).toHaveCount(count+1);
+   await expect(log.last()).toContainText(re);
+ }
+ await ask("Which machine had the highest waste rate in the last 2 hours?",/14:00 UTC[\s\S]*Highest waste rate · Machine 3 · 4.8%/);
+ await ask("And downtime?",/14:00 UTC[\s\S]*Group · 0 min unplanned downtime/);
+ await ask("Give me a daily management briefing",/294 \/ 7,700.*3.82%/);
+ await ask("Action plan for DEMO-01 and DEMO-03",/180 \/ 3,500/);
+ await ask("What is the waste rate of DEMO-02?",/3%/);
+ await ask("Challenge your recommendation",/Association only/);
+ await ask("What if we try 20% instead?",/22 fewer unit equivalents.*4.51%/);
+ await expect(log.last()).not.toContainText("Machine 2");
+ await log.last().getByRole("button",{name:/View factory/i}).click();
+ const panel=page.locator(".review-plan");
+ await expect(panel).toContainText("22 fewer unit equivalents");
+ await panel.getByRole("slider").press("Home");
+ await expect(panel).toContainText("0 fewer unit equivalents");
+ await panel.getByRole("slider").press("End");
+ await expect(panel).toContainText("110 fewer unit equivalents");
+ await page.screenshot({path:"test-results/screenshots/advisor.png",fullPage:true});
+ await page.setViewportSize({width:390,height:844});
+ await panel.locator("summary").first().click();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+ await page.screenshot({path:"test-results/screenshots/advisor-mobile.png",fullPage:true});
+ expect(writes).toEqual([]);
+});

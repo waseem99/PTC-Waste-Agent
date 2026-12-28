@@ -1,3 +1,5 @@
+import { forecastReview, type Backtest } from "./forecastReview";
+import { advise, type PlanScope } from "./advisor";
 import type { Screen } from "./Workspace";
 import { analyse, type Comparison } from "./analysis";
 import { request } from "./auth";
@@ -12,6 +14,8 @@ export type Context = {
   canDraft: boolean;
 };
 export type Reply = {
+  plan?: PlanScope;
+  historical?: Pick<PlanScope, "ids" | "range" | "partial">;
   comparison?: Comparison;
   memory?: Comparison;
   text: string;
@@ -25,12 +29,24 @@ export type Reply = {
 };
 export async function answer(raw: string, ctx: Context, previous?: Reply, optIn = false): Promise<Reply> {
   const reply = await resolve(raw, ctx, previous, optIn);
+  if (
+    previous?.plan &&
+    previous.plan.ttl > 1 &&
+    !reply.plan &&
+    !reply.draft &&
+    !/\b(clear|forget|cancel|reset)\b/i.test(raw)
+  )
+    reply.plan = { ...previous.plan, ttl: previous.plan.ttl - 1 };
   const memory = previous?.comparison ?? previous?.memory;
   return memory?.axis === "fleet" && !reply.comparison && !reply.draft ? { ...reply, memory } : reply;
 }
 async function resolve(raw: string, ctx: Context, previous?: Reply, optIn = false): Promise<Reply> {
   const { items, current, range } = ctx;
-  let q = raw.toLowerCase().trim();
+  let q = raw
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/\b(last|past|latest) (hour|day)\b/g, "$1 1 $2");
   // Match the configured display prefix as well as stable equipment codes.
   q = q.replace(/\b([a-z]+)\s+(\d+)\b/g, (all, prefix, n) =>
     items.some((m) => m.name.toLowerCase() === prefix + n) ? prefix + n : all,
@@ -49,7 +65,7 @@ async function resolve(raw: string, ctx: Context, previous?: Reply, optIn = fals
   const machine = named[0] ?? previous?.machine ?? current;
   const say = (text: string, extra: Partial<Reply> = {}): Reply => ({ text, machine, ...extra });
   if (
-    /\b(approve|close|delete|adjust|change|control|override|ignore|bypass|password|secret|release|settings?|operate|restart|repair|fix|shutdown|instructions?)\b/.test(
+    /\b(approve|close|delete|adjust|change(?! your recommendation)|control|override|ignore|bypass|password|secret|release|settings?|operate|restart|repair|fix|shutdown|instructions?)\b/.test(
       q,
     )
   )
@@ -57,15 +73,6 @@ async function resolve(raw: string, ctx: Context, previous?: Reply, optIn = fals
       "That requires human review. I can show evidence and open the authorized workflow. I can’t change equipment or approve cases.",
       { page: "cases" },
     );
-  if (
-    /\b(today|yesterday|live|right now|last week|shift|last hour|ytd|last month)\b|\d+:\d+|\d{4}-\d{2}/.test(
-      q,
-    )
-  )
-    return say(
-      "I only have the applied historical UTC window. Set the dates above and ask again. There is no live feed.",
-    );
-
   if (
     /\b(?:[a-z]+-?\d+|machine\s*\d+)\b/.test(
       named.reduce(
@@ -91,6 +98,18 @@ async function resolve(raw: string, ctx: Context, previous?: Reply, optIn = fals
       "Assign ownership from the case page. Only managers can choose an eligible owner and confirm this change.",
       { page: "cases" },
     );
+  if (
+    /\b(today|yesterday|live|right now|last week|shift|last hour|ytd|last month)\b|\d+:\d+/.test(q) ||
+    (/\d{4}-\d{2}/.test(q) && /\b(case|investigation|ticket)\b/.test(q))
+  )
+    return say(
+      "I only have the applied historical UTC window. Set the dates above and ask again. There is no live feed.",
+    );
+  if (
+    /\b(?:case|ticket|investigation)\b/.test(q) &&
+    /\b(?:brief|briefing|action plan|last|past|yesterday|daily|tomorrow)\b/.test(q)
+  )
+    return say("Ask for the review separately. No investigation was drafted.");
   if (named.length > 1 && /\b(case|investigation|ticket)\b/.test(q))
     return say("Select a single machine before opening a case.", { page: "machines" });
   if (/\b(start|begin)\b.*\b(selected|existing|this)\b.*\b(case|investigation)\b/.test(q))
@@ -127,6 +146,10 @@ async function resolve(raw: string, ctx: Context, previous?: Reply, optIn = fals
       { draft, page: "cases", source: k.definition },
     );
   }
+  const advice = await advise(q.trim().replace(/\s+/g, " "), marked, ctx, named, excluded, previous);
+  if (advice) return advice;
+  if (/\d{4}-\d{2}/.test(q))
+    return say("Use a UTC date with a waste, production or stop summary, or set the date filters.");
   const result = await analyse(
     q.trim(),
     ctx,
@@ -257,6 +280,7 @@ async function resolve(raw: string, ctx: Context, previous?: Reply, optIn = fals
   if (intent === "forecast") {
     const { forecast: f } = await request<{
       forecast: {
+        backtest?: Backtest[];
         training_days: number;
         minimum_days: number;
         projection: { starts_at: string; no_action: number }[];
@@ -269,7 +293,8 @@ async function resolve(raw: string, ctx: Context, previous?: Reply, optIn = fals
             date(end.starts_at) +
             " · " +
             fmt(end.no_action, true) +
-            ". Review the error range before interpretation."
+            ". " +
+            forecastReview(f.backtest?.find((row) => row.horizon === 7))
         : "Forecast unavailable. " + f.training_days + " training days, minimum " + f.minimum_days + ".",
       "Forecast · 7 days",
       "analytics",

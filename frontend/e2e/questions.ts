@@ -1,3 +1,4 @@
+import { advisorChecks } from "./advisor";
 import { analystChecks } from "./analyst";
 import { decisionChecks } from "./decisions";
 import { test, expect } from "@playwright/test";
@@ -18,6 +19,7 @@ const original = globalThis.fetch;
 test.describe("evidence answers", () => {
   decisionChecks(ctx);
   analystChecks(ctx);
+  advisorChecks(ctx);
   test.beforeAll(async () => {
     globalThis.fetch = async (input, init) => {
       if (init?.method === "POST") throw Error("unexpected write");

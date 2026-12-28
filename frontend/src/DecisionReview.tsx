@@ -1,3 +1,5 @@
+import { PlanView } from "./PlanView";
+import { spikes, reviewWeights } from "./briefing";
 import { useEffect, useState } from "react";
 import {
   readHistory,
@@ -29,6 +31,7 @@ import { type Row, total } from "./factory";
 import "./decision.css";
 const panels = {
   Summary: ClipboardList,
+  "Review plan": ScanSearch,
   "What-if simulator": Calculator,
   Trends: TrendingUp,
   "Data health": Activity,
@@ -129,6 +132,10 @@ export function DecisionReview({ rows, range, initial, objective, change, weight
       active = false;
     };
   }, [rows]);
+  function selectPanel(next: Decision["panel"]) {
+    if (next === "Review plan" && rows.length > 1) weigh(reviewWeights);
+    open(next);
+  }
   const lines = summary(rows, range, objective);
   const periods = span === "" ? undefined : /^[1-9]\d*$/.test(span) ? Number(span) : NaN;
   const subset = !split && affected && affected.length > 1;
@@ -138,13 +145,14 @@ export function DecisionReview({ rows, range, initial, objective, change, weight
         {(Object.keys(panels) as Decision["panel"][]).map((k) => {
           const Icon = panels[k];
           return (
-            <button key={k} aria-pressed={panel === k} onClick={() => open(k)}>
+            <button key={k} aria-pressed={panel === k} onClick={() => selectPanel(k)}>
               <Icon size={16} />
               {k}
             </button>
           );
         })}
       </div>
+      {panel === "Review plan" && <PlanView rows={rows} range={range} initial={initial?.reduction} />}
       {panel === "Summary" && (
         <>
           <div className="heading">
@@ -215,6 +223,18 @@ export function DecisionReview({ rows, range, initial, objective, change, weight
           </div>
           <div className="watch-items">
             <strong>Review prompts</strong>
+            {rows.map((row) => {
+              const count = spikes(row, range).items.length;
+              return (
+                count > 0 && (
+                  <p key={row.machine.id}>
+                    <button className="link" onClick={() => selectPanel("Review plan")}>
+                      {row.machine.name} · Review {count} hourly waste {count === 1 ? "spike" : "spikes"}
+                    </button>
+                  </p>
+                )
+              );
+            })}
             {[...watches(rows, range), ...repeated].map((line, i) => (
               <p key={i}>{line}</p>
             ))}

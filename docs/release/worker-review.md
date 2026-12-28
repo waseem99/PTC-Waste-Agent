@@ -130,3 +130,13 @@ Rebuild and rescan when base, ODBC or dependencies change.
    drained leases and a controlled manual reconciliation first. On failure
    stop new starts, drain running replicas and preserve evidence. Hold pending
    review if there is no approved prior digest. Never restore a quarantined host.
+
+## Separate review of the two Jobs candidate archives
+
+After the worker engineering gate, obtain its trusted JSON receipt independently from the same reviewed CI run. Use an empty local directory with only the private API archive `api-image.tar.gz` and the Jobs archive `worker.tar.gz` from that run. Keep the receipt outside that directory.
+
+```sh
+python -m release.worker_pair "$PAIR_DIRECTORY" "$TRUSTED_WORKER_RECEIPT" "$FULL_COMMIT" "$RUN_ID"
+```
+
+The gate binds each role to its reviewed image ID and archive checksum. It rejects duplicate IDs, swapped role evidence, failed scans and reuse of the excluded Functions archive. The offline check rejects changed files, symlinks, extra files, a mismatched run or any authorization claim. It assumes a trusted original receipt. Keep the legacy scan and its findings under separate review. This check never loads an image and grants no permission to deploy.
