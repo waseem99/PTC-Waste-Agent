@@ -111,7 +111,10 @@ function classify(question: string) {
   return confidence >= 0.38 ? intent : undefined;
 }
 type Session = { prompt: (q: string, options: object) => Promise<string>; destroy: () => void };
-type LocalModel = { availability: () => Promise<string>; create: (options: object) => Promise<Session> };
+export type LocalModel = {
+  availability: () => Promise<string>;
+  create: (options: object) => Promise<Session>;
+};
 const model = () => (window as Window & { LanguageModel?: LocalModel }).LanguageModel;
 export async function available() {
   try {
@@ -135,6 +138,71 @@ export function validatedRead(raw: unknown, question: string): Intent | undefine
     return;
   return intent;
 }
+// Providers only classify text. They receive no facts, identifiers from the case store or command tools.
+export async function suggestRead(
+  q: string,
+  provider: LocalModel,
+  timeoutMs = 8000,
+): Promise<Intent | undefined> {
+  if (!q || q.length > 350 || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return;
+  const controller = new AbortController(),
+    signal = controller.signal;
+  const request = async () => {
+    let session: Session | undefined;
+    try {
+      if ((await provider.availability()) !== "available" || signal.aborted) return;
+      session = await provider.create({
+        signal,
+        initialPrompts: [
+          {
+            role: "system",
+            content:
+              "Choose one read intent for a waste dashboard question. Return only a JSON object with intent. Use unknown for unrelated requests. Examples: " +
+              JSON.stringify(examples),
+          },
+        ],
+      });
+      if (signal.aborted) return;
+      return validatedRead(
+        await session.prompt(q, {
+          signal,
+          responseConstraint: {
+            type: "object",
+            properties: { intent: { type: "string", enum: [...labels, "unknown"] } },
+            required: ["intent"],
+            additionalProperties: false,
+          },
+        }),
+        q,
+      );
+    } finally {
+      try {
+        session?.destroy();
+      } catch {
+        /* best-effort cleanup */
+      }
+    }
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      request(),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(
+          () => {
+            controller.abort();
+            resolve(undefined);
+          },
+          Math.min(timeoutMs, 8000),
+        );
+      }),
+    ]);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 export async function plan(
   q: string,
   previous: Intent | undefined,
@@ -154,43 +222,10 @@ export async function plan(
     !features(q.replace(/what about|how about|same for/g, "")).length
   )
     return local(previous === "rank" ? "report" : previous);
-  if (optIn && (await available())) {
-    let session: Session | undefined;
-    try {
-      const signal = AbortSignal.timeout(8000);
-      session = await model()!.create({
-        signal,
-        initialPrompts: [
-          {
-            role: "system",
-            content:
-              "Choose one read intent for a waste dashboard question. Return only a JSON object with intent. Use unknown for unrelated requests. Examples: " +
-              JSON.stringify(examples),
-          },
-        ],
-      });
-      const result = validatedRead(
-        await session.prompt(q, {
-          signal,
-          responseConstraint: {
-            type: "object",
-            properties: { intent: { type: "string", enum: [...labels, "unknown"] } },
-            required: ["intent"],
-            additionalProperties: false,
-          },
-        }),
-        q,
-      );
-      if (result) return { intent: result, engine: "On-device model" };
-    } catch {
-      /* Local classifier remains available. */
-    } finally {
-      try {
-        session?.destroy();
-      } catch {
-        /* Cleanup cannot change an answer. */
-      }
-    }
+  if (optIn) {
+    const provider = model();
+    const result = provider && (await suggestRead(q, provider));
+    if (result) return { intent: result, engine: "On-device model" };
   }
   return local(classify(q));
 }

@@ -89,7 +89,7 @@ export function watches(rows: Row[], range: WindowRange, includeStops = true) {
 }
 type History = {
   outcomes: {
-    action_id: string;
+    action_id: string;report_id:string;
     case_id: string;
     metric: string;
     defect_id?: string;

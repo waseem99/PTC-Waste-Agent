@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { date, fmt, type WindowRange } from "./presentation";
 import type { Row } from "./factory";
-import { horizon } from "./operatorModel";
+import { impactLabel, risk, recovery } from "./reasoning";
+import { horizon, type Effect } from "./operatorModel";
 import { readHistory } from "./analyst";
 export function Outlook({ rows, focus, range }: { rows: Row[]; focus: Row; range: WindowRange }) {
   const [cut, change] = useState(10),
     [all, fleet] = useState(false);
   const data = horizon(all ? rows : [focus], range, cut);
+  const estimate = recovery(all ? rows : [focus], range, cut);
   const actual = data?.observed || [],
     future = data?.forecasts || [];
   const top = Math.max(1, ...actual, ...future.map((r) => r.rate)) * 1.15;
@@ -70,6 +72,14 @@ export function Outlook({ rows, focus, range }: { rows: Row[]; focus: Row; range
               <strong className="st-big">
                 {fmt(future[7].rate, true)} → {fmt(future[7].scenario, true)}
               </strong>
+              {estimate && (
+                <p>
+                  Next eight hours at {fmt(estimate.output)} units produced per hour (window average) ·{" "}
+                  {fmt(estimate.projected)} projected waste units vs {fmt(estimate.scenario)} in the scenario.
+                  Illustrative difference {fmt(estimate.difference)} units.
+                </p>
+              )}
+              <p>{risk(all ? rows : [focus], range)}</p>
               <label>
                 Illustrative relative reduction · {cut}%
                 <input type="range" min="0" max="100" value={cut} onChange={(e) => change(+e.target.value)} />
@@ -95,7 +105,17 @@ export function Outlook({ rows, focus, range }: { rows: Row[]; focus: Row; range
     </div>
   );
 }
-export function Log({ focus, open }: { focus: Row; open: (id: string) => void }) {
+export function Log({
+  focus,
+  open,
+  effects,
+  select,
+}: {
+  focus: Row;
+  open: (id: string) => void;
+  effects: Record<string, Effect>;
+  select: (id: string) => void;
+}) {
   const [result, set] = useState<Awaited<ReturnType<typeof readHistory>> | null>(null),
     [query, filter] = useState("");
   useEffect(() => {
@@ -127,6 +147,8 @@ export function Log({ focus, open }: { focus: Row; open: (id: string) => void })
         "Threshold passed",
         "Current sources",
         "Post end",
+        "Two-window estimate (units)",
+        "Linked recurrence",
       ],
       ...rows.map((r) => [
         r.case_id,
@@ -139,6 +161,8 @@ export function Log({ focus, open }: { focus: Row; open: (id: string) => void })
         r.passed,
         r.baseline_source_current && r.post_source_current,
         r.post_end,
+        effects[r.case_id]?.report === r.report_id ? effects[r.case_id].units : "",
+        effects[r.case_id]?.report === r.report_id ? effects[r.case_id].recurring : "",
       ]),
     ]
       .map((rr) =>
@@ -196,6 +220,12 @@ export function Log({ focus, open }: { focus: Row; open: (id: string) => void })
               : "Superseded or incomparable evidence"}{" "}
             · {r.passed ? "Met target" : "Above target"}
           </p>
+          {effects[r.case_id]?.report === r.report_id && (
+            <>
+              <p>{impactLabel(effects[r.case_id])}</p>
+              <button onClick={() => select(r.case_id)}>Discuss this result</button>
+            </>
+          )}
           <button onClick={() => open(r.case_id)}>Review case {r.case_id.slice(0, 8)}</button>
         </article>
       ))}

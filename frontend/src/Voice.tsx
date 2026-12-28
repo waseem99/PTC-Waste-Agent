@@ -28,7 +28,7 @@ export function useVoice() {
     }
   }
   useEffect(() => stop, []);
-  function speak(text: string, technical: boolean) {
+  function speak(text: string, technical: boolean, next?: () => void) {
     stop();
     warn("");
     const synth = window.speechSynthesis;
@@ -41,15 +41,22 @@ export function useVoice() {
     speech.voice = voices[technical && voices.length > 1 ? 1 : 0];
     speech.pitch = technical ? 0.86 : 1.04;
     speech.rate = technical ? 0.93 : 1;
-    speech.onend = speech.onerror = () => {
+    speech.onend = speech.onerror = (ev: Event) => {
       if (speaking.current === speech) {
         play(false);
         speaking.current = null;
+        if (ev.type === "end") next?.();
+        else warn("Local speech interrupted. Use Talk to resume.");
       }
     };
     speaking.current = speech;
     play(true);
-    synth.speak(speech);
+    try {
+      synth.speak(speech);
+    } catch {
+      stop();
+      warn("Local playback unavailable. Read the displayed answer.");
+    }
   }
   function dictate(set: (v: string) => void) {
     stop();
@@ -95,7 +102,11 @@ export function Voice({
   busy,
   text,
   technical,
+  turn,
+  line,
 }: {
+  turn: number;
+  line: string;
   voice: ReturnType<typeof useVoice>;
   ask: (s: string) => void;
   busy: boolean;
@@ -103,6 +114,42 @@ export function Voice({
   technical: boolean;
 }) {
   const [value, set] = useState("");
+  const [loop, enable] = useState(false);
+  const previous = useRef(turn);
+  const scope = useRef(line);
+  function cancel() {
+    enable(false);
+    voice.stop();
+  }
+  useEffect(() => {
+    const hide = () => {
+      if (document.hidden) cancel();
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") cancel();
+    };
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("keydown", escape);
+    };
+  }, []);
+  useEffect(() => {
+    if (scope.current !== line) {
+      scope.current = line;
+      cancel();
+      set("");
+      previous.current = turn;
+      return;
+    }
+    if (turn === previous.current) return;
+    previous.current = turn;
+    if (loop && turn && !document.hidden)
+      voice.speak(text, technical, () => {
+        if (!document.hidden) voice.dictate(set);
+      });
+  }, [turn, line]);
   return (
     <>
       <form
@@ -120,7 +167,7 @@ export function Voice({
           type="button"
           disabled={busy}
           aria-label={voice.listening ? "Stop listening" : "Dictate locally"}
-          onClick={() => (voice.listening ? voice.stop() : voice.dictate(set))}
+          onClick={() => (voice.listening ? cancel() : voice.dictate(set))}
         >
           <Mic size={18} />
           {voice.listening ? "Stop" : "Talk"}
@@ -129,7 +176,10 @@ export function Voice({
           aria-label="Operator question"
           maxLength={350}
           value={value}
-          onChange={(e) => set(e.target.value)}
+          onChange={(e) => {
+            if (voice.listening || voice.playing) voice.stop();
+            set(e.target.value);
+          }}
           placeholder="Ask about a line, a loss or an investigation…"
         />
         <button aria-label="Send question" disabled={busy || !value.trim()}>
@@ -138,16 +188,35 @@ export function Voice({
         <button
           type="button"
           aria-label={voice.playing ? "Stop voice" : "Read briefing aloud"}
-          onClick={() => (voice.playing ? voice.stop() : voice.speak(text, technical))}
+          onClick={() => (voice.playing ? cancel() : voice.speak(text, technical))}
         >
           {voice.playing ? <VolumeX size={18} /> : <Volume2 size={18} />}
         </button>
       </form>
-      <small role="status">
-        {voice.listening
-          ? "Listening locally…"
-          : voice.notice || "Speech is optional and local only. Check the text before sending."}
-      </small>
+      <div className="st-voice-status">
+        <label>
+          <input
+            type="checkbox"
+            checked={loop}
+            disabled={busy}
+            onChange={(e) => {
+              if (e.target.checked) {
+                enable(true);
+                if (!value) voice.dictate(set);
+              } else cancel();
+            }}
+          />{" "}
+          Voice follow-ups
+        </label>
+        <small role="status">
+          {voice.listening
+            ? "Listening locally…"
+            : voice.notice ||
+              (loop
+                ? "Local speech after Send. Check each transcript."
+                : "Speech is optional and local only. Check the text before sending.")}
+        </small>
+      </div>
     </>
   );
 }

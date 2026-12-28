@@ -51,3 +51,9 @@ versions drive a guided evidence-only rehearsal. Pin the version for saved inves
 Never advance, close or change a case by voice. Reuse existing case ownership, escalation,
 post-action measurement, review and audit. Verify with fixture changes, rejection cases,
 a fresh fleet, short and extended history and simulated browser speech.
+
+## WA-024 • Operator reasoning and rehearsal
+
+Plan against the fixed synthetic fleet, then change its evidence. Compare the last two complete three-hour blocks per line, retain ties and ask before selecting an ambiguous line. Hand the selected line, report interval, case, edition and observed evidence to the technical view. Never infer an observation from a question. The optional on-device classifier can suggest only a validated read tool. Keep numeric work and all commands outside the model. Repeat dictation only by explicit opt-in and keep Send manual.
+
+Exercise observation changes and exclusions on a pinned queue. Test every training path against the proposed version before approval and publication. Check for obsolete bases and removed routes. Verify both follow-up sources before using an outcome for history or estimating a difference at the baseline rate. Keep illustrative projections and measured comparisons separate. Rehearse malformed model replies, missing and contradictory data, role changes and cross-line ambiguity without any live connection.

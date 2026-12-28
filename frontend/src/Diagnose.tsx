@@ -7,9 +7,12 @@ import type { useBook } from "./operatorModel";
 import { Index } from "./BookReview";
 
 const zones = ["Intake", "Transfer", "Inspection", "Output"];
-function Diagram({ focus }: { focus: string }) {
+function Diagram({ focus, select }: { focus: string; select: (name: string) => void }) {
   return (
-    <svg viewBox="0 0 640 250" role="img" aria-label={"Training schematic · " + focus}>
+    <svg viewBox="0 0 640 250" role="group" aria-label="Explore training stations">
+      <g role="img" aria-label={"Training schematic · " + focus}>
+        <title>{focus}</title>
+      </g>
       <defs>
         <pattern id="sg" width="16" height="16" patternUnits="userSpaceOnUse">
           <path d="M0 16V0H16" stroke="#213e4a" strokeWidth="1" fill="none" />
@@ -31,6 +34,18 @@ function Diagram({ focus }: { focus: string }) {
         return (
           <g
             key={zone}
+            className="st-zone"
+            tabIndex={0}
+            role="button"
+            aria-label={"Explore " + zone}
+            aria-pressed={on}
+            onClick={() => select(zone)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                select(zone);
+              }
+            }}
             transform={"translate(" + (94 + i * 150) + ",0)"}
             stroke={col}
             strokeWidth="2"
@@ -98,6 +113,8 @@ export function Diagnosis(p: Props) {
   const [cases, list] = useState<Case[]>([]),
     [cid, pick] = useState(p.initial || ""),
     [detail, load] = useState<Detail>();
+  const [inspect, show] = useState(""),
+    [observed, reportEvent] = useState<string>();
   const [tag, choose] = useState(""),
     [sku, product] = useState("Sample A"),
     [event, mark] = useState(""),
@@ -123,6 +140,8 @@ export function Diagnosis(p: Props) {
   useEffect(() => {
     let live = true;
     load(undefined);
+    show("");
+    reportEvent(undefined);
     note("");
     product("Sample A");
     quality(false);
@@ -175,7 +194,7 @@ export function Diagnosis(p: Props) {
         channel: selected?.channel,
         tag: selected?.tag,
         sku,
-        event,
+        event: operation === "observe" ? observed : event,
         evidence: evidence.trim(),
         reason,
         same_scope: same,
@@ -183,6 +202,8 @@ export function Diagnosis(p: Props) {
         report_id: report?.report_id,
       });
       note("");
+      reportEvent(undefined);
+      show("");
       reload();
     } catch (e) {
       tell((e as Error).message);
@@ -214,7 +235,36 @@ export function Diagnosis(p: Props) {
     <div className="studio-split">
       <div>
         <h3>{p.row.machine.name} · Station map</h3>
-        <Diagram focus={path ? path.component : "No selection"} />
+        <Diagram focus={inspect || (path ? path.component : "No selection")} select={show} />
+        {inspect && (
+          <div className="st-callout">
+            <b>{inspect} · exploration only</b>
+            <p>
+              {Object.entries(book?.actions || {})
+                .filter(
+                  ([id, a]) =>
+                    a.component === inspect &&
+                    (session ? session.queue.map((t) => t.id) : selected?.actions || []).includes(id),
+                )
+                .map(([id, a]) => id + " · " + a.hypothesis)
+                .join(", ") || "No applicable path selected."}
+            </p>
+            <button onClick={() => show("")}>Back to current check</button>
+          </div>
+        )}
+        {session && (
+          <>
+            <progress
+              aria-label="Checks reviewed"
+              value={session.index + (["supported", "attested"].includes(session.phase) ? 1 : 0)}
+              max={session.queue.length}
+            />
+            <small>
+              {" "}
+              {session.index} ruled out · {session.phase} · {session.queue.length} candidates
+            </small>
+          </>
+        )}
         <p>Illustrative layout · no sensor connection</p>
         {session && (
           <>
@@ -229,7 +279,7 @@ export function Diagnosis(p: Props) {
               <summary>Evidence trail ({session.trail.length})</summary>
               {session.trail.map((s, i) => (
                 <p key={i}>
-                  {s.actor} · {s.operation} · {s.action} {s.evidence}
+                  {s.actor} · {s.operation} · {s.action} {s.event} {s.evidence}
                 </p>
               ))}
             </details>
@@ -355,8 +405,30 @@ export function Diagnosis(p: Props) {
                         placeholder="Training reference"
                       />
                     </label>
-                    {button("support", "Record supporting evidence", !evidence.trim())}
-                    {button("exclude", "Rule out and continue")}
+                    <label>
+                      Update reported event
+                      <select value={observed ?? session.event} onChange={(e) => reportEvent(e.target.value)}>
+                        <option value="">None reported</option>
+                        {Object.keys(book.events).map((e) => (
+                          <option key={e}>{e}</option>
+                        ))}
+                      </select>
+                    </label>
+                    {button(
+                      "observe",
+                      "Reassess evidence",
+                      observed === undefined || observed === session.event || !evidence.trim(),
+                    )}
+                    {button(
+                      "support",
+                      "Record supporting evidence",
+                      !evidence.trim() || (observed !== undefined && observed !== session.event),
+                    )}
+                    {button(
+                      "exclude",
+                      "Rule out and continue",
+                      observed !== undefined && observed !== session.event,
+                    )}
                   </>
                 )}
                 {phase === "paused" && button("continue", "Resume review")}

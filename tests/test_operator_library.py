@@ -115,6 +115,7 @@ def stage(c):
                 role=role,
                 version=1,
                 equipment_id=EQ,
+                accept_removals=True,
                 fingerprint=row["payload"]["fingerprint"],
             ),
             err,
@@ -200,7 +201,13 @@ def test_diagnosis_and_independent_evidence(client):
     assert get(c)["runs"][case]["trail"][-1]["action"] == "TEST-03"
     step(4, "pause", "version_conflict")
     command(3, "record_action", err="confirm_evidence_first", note="Review")
-    step(5, "support", evidence="Sample checked")
+    step(5, "observe", "new_observation_required", event="Restart")
+    step(5, "observe", "unrecognized_event", event="Other", evidence="Test")
+    step(5, "observe", event="Restart", evidence="Sample reference")
+    run = get(c)["runs"][case]
+    assert [q["id"] for q in run["queue"]][:2] == ["TEST-03", "TEST-02"]
+    assert run["trail"][-1]["event"] == "Restart"
+    step(6, "support", evidence="Sample checked")
     assert get(c)["runs"][case]["scope"]["edition"] == 0
     command(3, "record_action", note="Review")
     command(4, "submit_review")
@@ -215,10 +222,10 @@ def test_diagnosis_and_independent_evidence(client):
 
     approve("independent_quality_review_required")
     step(
-        6, "attest", "independent_quality_review_required", "reviewer", 5, report_id=rid
+        7, "attest", "independent_quality_review_required", "reviewer", 5, report_id=rid
     )
     step(
-        6,
+        7,
         "attest",
         role="reviewer",
         cv=5,
@@ -227,6 +234,13 @@ def test_diagnosis_and_independent_evidence(client):
         same_scope=True,
     )
     assert approve()["status"] == "closed"
+    effect = get(c)["effects"][case]
+    assert effect["action"] == "TEST-02"
+    assert effect["units"] == round(
+        effect["before_waste"] * effect["production"] / effect["before_production"]
+        - effect["waste"],
+        3,
+    )
     state = get(c)["runs"][case]
     assert len(state["reports"]) == 2
     engine = create_engine(os.environ["DATABASE_URL"])
@@ -321,3 +335,54 @@ def test_referral_and_withdrawal_stop_guidance(client, reason):
     move("withdraw")
     assert get(client)["runs"][case]["pinned"] is None
     step(2, "physical", "withdrawn_guidance")
+
+
+def test_revision_matrix_and_removal():
+    from backend.agents.studio import rehearse
+
+    lib = scope_book(template(), EQ)
+    assert rehearse(lib, lib)["scenarios"] == 16
+    subset = {**lib, "mappings": dict(list(lib["mappings"].items())[:1])}
+    assert len(rehearse(subset, lib)["removed"]) == 4
+    with pytest.raises(RuleError):
+        rehearse(dict(lib, actions={}), lib)
+
+
+def test_stale_approval_and_removal_review(client):
+    def upload(raw):
+        return post(
+            client,
+            "studio/revisions",
+            dict(
+                operation="stage",
+                role="manager",
+                equipment_id=EQ,
+                version=0,
+                workbook=base64.b64encode(raw).decode(),
+            ),
+        )
+
+    def review(version, operation="approve", err=None, ack=False):
+        row = next(r for r in get(client)["revisions"] if r["version"] == version)
+        return post(
+            client,
+            "studio/revisions",
+            dict(
+                operation=operation,
+                role="manager" if operation == "publish" else "reviewer",
+                equipment_id=EQ,
+                version=version,
+                fingerprint=row["payload"]["fingerprint"],
+                accept_removals=ack,
+            ),
+            err,
+        )
+
+    upload(edited("Defect Mapping", "H6", "TEST-02"))
+    upload(sample(True))
+    review(1, err="review_removals")
+    review(2)
+    review(2, "publish")
+    review(1, err="version_conflict", ack=True)
+    review(1, "reject")
+    assert get(client)["edition"] == 2
