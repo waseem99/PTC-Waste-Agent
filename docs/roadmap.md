@@ -92,3 +92,5 @@ WA-024, WA-026 and WA-027 — [Shift decision rehearsal](uat/shift-decisions.md)
 WA-024, WA-026 and WA-027 — [Operator practice](uat/shift-lab.md) adds visible agent states, conversation history, six interactive shift scenarios, reviewed action comparisons and a resumable local import scheduler. [Decision 0035](adr/0035-shift-lab.md) records the rehearsal and approval boundaries. Live adapters remain pending.
 
 WA-024, WA-026 and WA-027 — [Command centre acceptance](uat/agent-command.md) connects shift alerts, scoped investigation recovery, comparable action history and independent verification. [Decision 0036](adr/0036-agent-command.md) specifies alert lifetime and synthetic routing assumptions.
+
+WA-024, WA-026 and WA-027 — [Factory demonstration](uat/factory-demo.md) adds three guided outcomes and continuous observation over a repeating day. [Decision 0037](adr/0037-factory-demo.md) explains the isolated clock, generated evidence and simulated roles. Live integration and operational sign-off remain separate.

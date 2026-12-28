@@ -485,6 +485,17 @@ def router(engine):
         except RuleError as exc:
             fail(exc)
 
+    from backend.agents.factory import Factory, Story
+
+    factory = Factory(engine)
+
+    @api.get("/studio/factory")
+    def factory_frame(story: Story, frame: int = Query(ge=1, le=24)):
+        try:
+            return factory.read(story, frame)
+        except RuleError as exc:
+            fail(exc)
+
     @api.get("/studio/practice")
     def practice(equipment_id:str, role:Literal["manager","operator","reviewer"], story:str, response:str="scripted"):
         from backend.agents import lab

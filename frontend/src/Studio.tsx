@@ -22,6 +22,7 @@ import { FollowUp, useFleet } from "./FollowUp";
 import { Activity } from "./Activity";
 import { observation } from "./observations";
 import "./studio.css";
+import { FactoryDemo } from "./FactoryDemo";
 import { CommandDesk } from "./CommandDesk";
 import { requestTopic, describe } from "./command";
 import { ShiftLab, AgentBar, type Section } from "./ShiftLab";
@@ -220,6 +221,11 @@ function Console({
     }
   }, [session, technical, row]);
   const board = useRef<HTMLDivElement>(null);
+  const [factory, present] = useState(false);
+  function launchFactory() {
+    voice.stop();
+    present(true);
+  }
   const [desk, showDesk] = useState(false);
   function handoverDesk() {
     voice.stop();
@@ -361,6 +367,10 @@ function Console({
     if (!question || busy) return;
     if (refresh) {
       say("Refresh the changed window before asking another question.");
+      return;
+    }
+    if (/^(?:open |start )?factory demo$/i.test(question)) {
+      launchFactory();
       return;
     }
     const normalized = phrasing(question, items);
@@ -784,6 +794,10 @@ function Console({
         </button>
       </div>
       <AgentBar role={role} state={stage} onOpen={openTools}>
+        <button className="fd-start" onClick={launchFactory}>
+          <ActivityIcon size={15} />
+          Factory demo
+        </button>
         <CommandDesk
           rows={rows}
           team={team.data}
@@ -795,6 +809,7 @@ function Console({
           resume={resume}
         />
       </AgentBar>
+      {factory && <FactoryDemo rows={rows} close={() => present(false)} />}
       {tools && (
         <ShiftLab
           start={tools}
