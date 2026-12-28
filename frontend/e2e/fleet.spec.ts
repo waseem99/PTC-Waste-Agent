@@ -604,3 +604,4 @@ test("adaptive fleet | active reports, revised source, missing line and recovery
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
   await panel.getByLabel("Fleet follow-up").screenshot({path:"test-results/screenshots/adaptive-four-mobile.png"});
 });
+import "./team";

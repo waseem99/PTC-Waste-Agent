@@ -1,0 +1,404 @@
+.studio:has(.team) {
+  background: radial-gradient(ellipse at 17% 0%, #102c42 0%, transparent 42%), #071520;
+  --edge: #263e50;
+  --st: #112837;
+}
+.team {
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+  margin: 5px 0 12px;
+}
+.team .tm-heading,
+.team .tm-heading > div:last-child,
+.team .tm-meta,
+.team .tm-detail,
+.team .tm-detail > div:last-child,
+.tm-flag,
+.tm-guide header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.team .tm-heading small,
+.team .tm-agent small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  letter-spacing: 0.13em;
+  color: #77dddc;
+}
+.team .tm-heading h2 {
+  margin: 5px 0 0;
+  font-size: clamp(18px, 2.45cqw, 27px);
+  letter-spacing: -0.03em;
+}
+.tm-heading > div:last-child,
+.tm-meta {
+  font-size: 12px;
+  color: #a4bace;
+}
+.team .tm-fleet,
+.team .tm-exchange {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 14px;
+}
+.team .tm-line {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 6px;
+  background: #102434;
+  --signal: #6cdebd;
+  box-shadow: none;
+  padding: 14px;
+  border-radius: 13px;
+}
+.team .tm-line.critical {
+  --signal: #ff8b90;
+}
+.team .tm-line.warning {
+  --signal: #ffc775;
+}
+.team .tm-line.unknown {
+  --signal: #b5c2d0;
+}
+.team .tm-line:hover,
+.team .tm-line[aria-pressed="true"] {
+  border-color: var(--signal);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--signal) 11%, #102434), #0c1c2a);
+}
+.team .tm-line > span {
+  color: #b1c8d8;
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.team .tm-line > span b {
+  font-size: 14px;
+  color: #f4fafd;
+}
+.team .tm-line em {
+  color: var(--signal);
+  font-size: 10px;
+  font-style: normal;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: color-mix(in srgb, var(--signal) 10%, transparent);
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.team .tm-line strong {
+  color: var(--signal);
+  letter-spacing: -0.05em;
+  font-size: clamp(28px, 4.15cqw, 52px);
+  line-height: 1.08;
+}
+.tm-trace {
+  width: 100%;
+  height: 40px;
+  color: var(--signal);
+}
+.team .tm-meta {
+  margin: 8px 0;
+  gap: 3px;
+}
+.team .tm-exchange {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.team .tm-agent {
+  --hue: #65d6ff;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-content: start;
+  text-align: left;
+  background: linear-gradient(135deg, #102737, #0a1b28);
+  padding: 16px;
+  border-radius: 13px;
+}
+.team .tm-agent.agent1 {
+  --hue: #bcabff;
+}
+.team .tm-agent.agent2 {
+  --hue: #ffc572;
+}
+.team .tm-agent:hover,
+.team .tm-agent[aria-pressed="true"] {
+  border-color: var(--hue);
+  background: radial-gradient(ellipse at top left, color-mix(in srgb, var(--hue) 14%, #0b1c2a), #0a1b28 80%);
+}
+.team .tm-agent small {
+  color: var(--hue);
+  font-size: 11px;
+  margin-top: 3px;
+  letter-spacing: 0.04em;
+}
+.team .tm-agent b {
+  color: #f5faff;
+  font-size: 15px;
+}
+.team .tm-agent p {
+  grid-column: 1/-1;
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+}
+.team .tm-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid;
+  border-radius: 50%;
+  color: var(--hue);
+  box-shadow:
+    inset 0 0 15px color-mix(in srgb, var(--hue) 34%, transparent),
+    0 0 18px color-mix(in srgb, var(--hue) 14%, transparent);
+}
+.team .tm-ring:after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 1px dashed;
+  border-radius: 50%;
+  opacity: 0.64;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team .tm-agent[aria-pressed="true"] .tm-ring:after {
+    animation: tm-sweep 25s linear infinite;
+  }
+}
+@keyframes tm-sweep {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.team .tm-detail {
+  margin: 12px 0;
+  background: #0d2230;
+  border-radius: 10px;
+  padding: 12px 15px;
+}
+.tm-detail > div:first-child {
+  flex: 1 1 290px;
+}
+.team .tm-detail p,
+.team details p {
+  margin: 4px 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.team .tm-start,
+.studio .tm-guide .tm-start,
+.studio .tm-launch {
+  background: #70e1cf;
+  color: #07232a;
+  border-color: transparent;
+}
+.team summary {
+  font-size: 12px;
+}
+.tm-flag {
+  justify-content: flex-start;
+  color: #ffca8e;
+  font-size: 13px;
+  margin: 12px 0;
+}
+.studio .tm-outcome {
+  display: inline-flex;
+  padding: 5px 9px;
+  background: #183c54;
+  color: #8bd6ff;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.studio .tm-outcome.danger {
+  background: #462930;
+  color: #ffacb0;
+}
+.studio .tm-outcome.ok {
+  background: #114237;
+  color: #86eac6;
+}
+.studio:has(.team) .st-hero.st-lead {
+  padding: 10px 4px;
+  gap: 16px;
+}
+.studio:has(.team) .st-hero.st-lead p {
+  font-size: 15px;
+  margin: 4px 0;
+  max-width: 100%;
+}
+.studio:has(.team) .st-lead .st-orb {
+  width: 38px;
+  flex: 0 0 38px;
+  min-height: 0;
+  height: 38px;
+  box-shadow: none;
+}
+.studio:has(.team) .st-lead .st-orb:before,
+.studio:has(.team) .st-lead .st-orb:after {
+  display: none;
+}
+.studio:has(.team) .st-lead .st-orb svg {
+  width: 20px;
+}
+@container (max-width:780px) {
+  .team .tm-fleet {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .team .tm-exchange {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+  .team .tm-agent {
+    padding: 12px;
+    column-gap: 14px;
+    row-gap: 4px;
+  }
+  .team .tm-agent > span:nth-child(2) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .team .tm-agent p {
+    grid-column: 2;
+    font-size: 12px;
+  }
+  .team .tm-ring {
+    width: 33px;
+    height: 33px;
+    grid-row: 1/3;
+  }
+  .team .tm-line {
+    padding: 10px;
+  }
+  .team .tm-line span b {
+    font-size: 12px;
+  }
+  .team .tm-line em {
+    font-size: 9px;
+    padding: 2px 4px;
+  }
+  .tm-trace {
+    height: 26px;
+  }
+}
+.studio .tm-guide {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  max-height: 90dvh;
+  width: min(520px, 94vw);
+  padding: clamp(16px, 3vw, 29px);
+  background: #102533;
+  border: 1px solid #486275;
+  color: #eef9ff;
+  border-radius: 18px;
+  box-shadow: 0 30px 90px #020b11aa;
+}
+.tm-guide::backdrop {
+  background: #020b11c4;
+  backdrop-filter: blur(4px);
+}
+.studio .tm-guide h2 {
+  margin: 15px 0 8px;
+  letter-spacing: -0.03em;
+  font-size: 22px;
+}
+.studio .tm-guide p {
+  margin: 7px 0 14px;
+  line-height: 1.5;
+  font-size: 14px;
+}
+.studio .tm-guide label {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+}
+.studio .tm-guide input {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #49647b;
+  background: #071622;
+  color: white;
+  border-radius: 8px;
+}
+.tm-guide .tm-choices {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.tm-guide header small {
+  color: var(--tone);
+  letter-spacing: 0.08em;
+}
+.tm-guide .tm-range {
+  background: #081d2a;
+  border-radius: 10px;
+  padding: 14px;
+  margin: 12px 0;
+}
+.tm-guide .tm-range b {
+  display: block;
+  margin-top: 3px;
+  font-size: 18px;
+}
+.studio .tm-diagram-label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0;
+}
+.studio .tm-guide header {
+  position: static;
+  background: transparent;
+  border: none;
+  padding: 0;
+  height: auto;
+  box-shadow: none;
+}
+.studio .tm-guide button svg {
+  width: 16px;
+  height: 16px;
+}
+.studio .tm-guide button + button:not(.tm-choices button) {
+  margin-left: 6px;
+}
+.studio .tm-guide button {
+  min-height: 36px;
+}
+.studio .tm-guide button[aria-pressed="true"] {
+  background: #23504e;
+}
+.studio .tm-guide .tm-range p {
+  margin-bottom: 0;
+}
+.studio .tm-scope {
+  display: block;
+  color: #90b4c4;
+  font-size: 12px;
+  margin: 10px 0 0;
+}
+.studio .tm-guide header button {
+  padding: 9px;
+}
+.studio .tm-guide button:focus-visible {
+  outline: 2px solid #fff;
+}

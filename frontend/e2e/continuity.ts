@@ -176,7 +176,15 @@ export function continuityTests() {
     await field("Observed tag and channel").selectOption("1-D-A");
     await field("Reported event").selectOption("Restart");
     await click("Confirm and begin review");
-    await click("Physical defect confirmed");
+    await click("Guided inspection");
+    const guide = panel.getByRole("dialog", { name: "Guided station check" });
+    await expect(guide).toContainText("Is the physical defect confirmed?");
+    await guide.getByText("Confirmed", { exact: true }).click();
+    expect(writes).toHaveLength(1);
+    await guide.getByText("Confirm answer", { exact: true }).click();
+    await expect(guide.getByLabel("Guided index")).toBeVisible();
+    await guide.screenshot({ path: dir + "/guided-check.png" });
+    await guide.getByLabel("Dismiss check").click();
     await expect(field("Observed sample index")).toBeVisible();
     await ask("I checked again, the reading was 95");
     await expect(field("Observed sample index")).toHaveValue("95");
@@ -213,7 +221,9 @@ export function continuityTests() {
     await panel.locator(".studio-split").screenshot({ path: dir + "/continuous-review.png" });
     await field("Comparison reference").fill("Comparison A");
     await field("Evidence reference").fill("Result B");
-    await click("Record supporting evidence");
+    await click("Guided inspection");
+    await guide.getByText("Non-standard", { exact: true }).click();
+    await guide.getByText("Confirm answer", { exact: true }).click();
     await expect(panel).toContainText("Record the action and submit");
     await act("record_action", 3, { note: "Training check" });
     await act("submit_review", 4);

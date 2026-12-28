@@ -7,6 +7,7 @@ import type { useBook } from "./operatorModel";
 import { Progress } from "./FollowUp";
 import { nextDecision, type Packet, type Draft } from "./continuity";
 import { explain, history } from "./advice";
+import { GuidedCheck, Rehearsal } from "./GuidedCheck";
 import { BranchTree } from "./Activity";
 import { Index } from "./BookReview";
 
@@ -68,6 +69,18 @@ function Diagram({
               {zone}
             </text>
             <path d="M0 47v22" strokeDasharray="4 3" />
+            {on && (
+              <>
+                <path
+                  d="M-65 86V65h19M46 65h19v21M65 139v19H46M-46 158h-19v-19"
+                  fill="none"
+                  strokeWidth="3"
+                />
+                <text y="209" fontSize="12" fontWeight="700" textAnchor="middle" stroke="none" fill={col}>
+                  SELECTED
+                </text>
+              </>
+            )}
             {
               [
                 <g>
@@ -124,6 +137,8 @@ type Detail = {
 export function Diagnosis(p: Props) {
   const { result, failure, reload } = p.library,
     id = p.row.machine.id;
+  const [demo, preview] = useState(false);
+  const [guided, guide] = useState(false);
   const [reading, enter] = useState(""),
     [comparison, contrast] = useState("");
   const [cases, list] = useState<Case[]>([]),
@@ -155,6 +170,8 @@ export function Diagnosis(p: Props) {
   }, [id]);
   useEffect(() => {
     let live = true;
+    preview(false);
+    guide(false);
     load(undefined);
     show("");
     reportEvent(undefined);
@@ -259,6 +276,7 @@ export function Diagnosis(p: Props) {
         quality_pass: ok,
         report_id: report?.report_id,
       });
+      if (!["physical", "measure", "exclude"].includes(operation)) guide(false);
       note("");
       enter("");
       contrast("");
@@ -298,7 +316,11 @@ export function Diagnosis(p: Props) {
         <h3>{p.row.machine.name} · Station map</h3>
         {p.packet && (
           <section className="fp" aria-label="Shift handoff">
-            <b>Waste agent → Technical agent</b>
+            <b>
+              {p.packet.summary.startsWith("Three-agent")
+                ? "Waste → Quality → Technical"
+                : "Waste agent → Technical agent"}
+            </b>
             <p>
               {p.packet.window} · {p.packet.summary}
             </p>
@@ -326,6 +348,18 @@ export function Diagnosis(p: Props) {
           focus={inspect || (path ? path.component : "No selection")}
           select={show}
         />
+        {path && (
+          <div className="tm-diagram-label">
+            <strong>
+              {path.component} · {session ? "Current check" : "Preview"}
+            </strong>
+            <span>
+              {d?.band
+                ? "Standard " + d.band.join("–") + " · Observed " + (d.value ?? "Pending")
+                : "Compare physical reference"}
+            </span>
+          </div>
+        )}
         {inspect && (
           <div className="st-callout">
             <b>{inspect} · exploration only</b>
@@ -523,6 +557,20 @@ export function Diagnosis(p: Props) {
                     library. Confirm the tag, channel and SKU from sample evidence.
                   </p>
                 )}
+                {selected && selected.actions.length > 0 && (
+                  <>
+                    <button className="tm-launch" onClick={() => preview(true)}>
+                      Preview guided checks
+                    </button>
+                    {demo && (
+                      <Rehearsal
+                        paths={selected.actions.map((key) => book.actions[key])}
+                        speak={p.onSpeak}
+                        close={() => preview(false)}
+                      />
+                    )}
+                  </>
+                )}
                 {writable ? (
                   button("begin", "Confirm and begin review", !tag)
                 ) : (
@@ -540,6 +588,38 @@ export function Diagnosis(p: Props) {
                   {line}
                 </p>
                 <button onClick={() => p.onSpeak(line || "Review evidence")}>Read prompt</button>
+              </>
+            )}
+            {writable && session && path && (phase === "physical" || phase === "review") && (
+              <>
+                <button className="tm-launch" disabled={busy} onClick={() => guide(true)}>
+                  Guided inspection
+                </button>
+                {guided && (
+                  <GuidedCheck
+                    key={session.version}
+                    name={p.row.machine.name}
+                    component={path}
+                    position={session.index + 1}
+                    total={session.queue.length}
+                    phase={phase}
+                    decision={d}
+                    busy={busy}
+                    error={msg}
+                    blocked={
+                      (observed !== undefined && observed !== session.event) ||
+                      (!!reading.trim() && d?.status !== "missing")
+                    }
+                    reading={reading}
+                    evidence={evidence}
+                    comparison={comparison}
+                    enter={enter}
+                    note={note}
+                    contrast={contrast}
+                    close={() => guide(false)}
+                    step={step}
+                  />
+                )}
               </>
             )}
             {writable && session && (

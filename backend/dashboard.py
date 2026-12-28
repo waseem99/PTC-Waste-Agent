@@ -248,6 +248,7 @@ def router(engine):
     def workspace():
         enabled = os.getenv("DEMO_WRITE_ENABLED") == "1"
         return {
+            "operator_home": bool(re.fullmatch(r"[A-Z][A-Z0-9-]{0,11}", os.getenv("DEMO_MACHINE_PREFIX", ""))),
             "mode": "synthetic", "actors": ACTORS, "clock_policy": "historical demo only",
             "write_enabled": enabled, "demo_write_origins": DEMO_WRITE_ORIGINS if enabled else (),
         }
@@ -481,6 +482,14 @@ def router(engine):
         try:
             result=action_outcomes(engine,equipment_id)
             return dict(result,outcomes=[serialize(x) for x in result["outcomes"]],recurrences=[serialize(x) for x in result["recurrences"]])
+        except RuleError as exc:
+            fail(exc)
+
+    @api.get("/studio/team")
+    def team_brief(role:Literal["manager","operator","reviewer"]):
+        from backend.agents.team import read
+        try:
+            return read(engine,role)
         except RuleError as exc:
             fail(exc)
 

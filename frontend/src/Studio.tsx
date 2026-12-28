@@ -22,6 +22,7 @@ import { FollowUp, useFleet } from "./FollowUp";
 import { Activity } from "./Activity";
 import { observation } from "./observations";
 import "./studio.css";
+import { TeamBoard, useTeam, agentAnswer, handover } from "./Team";
 const tabs = [
   "Briefing",
   "Planner",
@@ -40,6 +41,7 @@ type Props = {
   current: Equipment;
   role: string;
   enabled: boolean;
+  startFocused?: boolean;
   active?: Case;
   open: (eq: string, id: string) => void;
 };
@@ -105,6 +107,7 @@ function Console({
   range,
   role,
   enabled,
+  startFocused,
   active,
   open,
   rows,
@@ -124,7 +127,7 @@ function Console({
   );
   const [last, remember] = useState<Reply>(),
     [busy, wait] = useState(false),
-    [full, expand] = useState(false);
+    [full, expand] = useState(!!startFocused && !active);
   const anchor = useRef<{ id: string; cid: string } | undefined>(undefined);
   const planner = useRef<InvestigationChat>(null);
   const [packet, carry] = useState<Packet>();
@@ -156,6 +159,19 @@ function Console({
     technical = view === "Diagnose",
     lib = useBook(row.machine.id, role);
   const fleet = useFleet(items, role);
+  const team = useTeam(role);
+  function inspectShift(packet: Packet) {
+    const target = rows.find((r) => r.machine.id === packet.eq);
+    if (!target || refresh || busy) return;
+    change("Diagnose", target);
+    carry(packet);
+    savePick({ ...picks, [packet.eq]: "" });
+    lib.reload();
+    say(
+      target.machine.name +
+        " · Review the handoff. Confirm a measured case, tag and channel before recording observations.",
+    );
+  }
   const [context, retain] = useState<Context>();
   const [card, display] = useState<Bundle>();
   const session = lib.result?.runs[picks[row.machine.id]];
@@ -212,7 +228,7 @@ function Console({
       : "Incomplete window. Check data health.");
   const tagList = (r: Row) => (usable(r) ? r.k?.pareto || [] : []);
   const handoff = (id: string) => open(row.machine.id, id);
-  function change(next: View, r = row) {
+  function change(next: View, r = next === "Briefing" ? intro.row : row) {
     voice.stop();
     retain(undefined);
     display(undefined);
@@ -233,7 +249,6 @@ function Console({
     revise((n) => n + 1);
     orderPlan({ question: "", focus: "auto", language: "en" });
     scene(next);
-    if (next === "Briefing") r = intro.row;
     if (next === "Follow-up") fleet.check();
     if (r !== row) {
       remember(undefined);
@@ -242,7 +257,11 @@ function Console({
     const projection = next === "Forecast" ? horizon([r], range, 0) : null;
     say(
       {
-        Briefing: intro.text,
+        Briefing:
+          r === intro.row
+            ? intro.text
+            : r.machine.name +
+              " · I have switched the shift review to this line. Ask the Quality Agent about inspection counts or select a handoff.",
         Activity: "Review new evidence, unresolved questions and saved shift handovers.",
         "Follow-up": "Checking linked investigations across all lines. Results require independent review.",
         Planner: "Reviewing two eight-hour windows…",
@@ -341,6 +360,42 @@ function Console({
     ) {
       if (anchor.current) resume(anchor.current.id, anchor.current.cid);
       else say("No saved investigation in this conversation. Choose a case first.");
+      return;
+    }
+    const agentQ = question.toLowerCase().replace(/[.?!؟۔]+$/, "");
+    const match = agentQ.match(
+      /^(?:(?:ask|bring in|show|consult) )?(quality agent|technical handoff|shift end forecast|shift-end forecast|where will we land|how will the shift end|what did quality find|quality ka kya kehna hai|کوالٹی ایجنٹ)(?: (?:for |on )?(?:line ?|machine ?|cyg)([1-4]))?$/,
+    );
+    if (match) {
+      const target = match[2] ? rows.find((r) => r.machine.id === "DEMO-0" + match[2]) : row;
+      const l = target && team.data?.lines[target.machine.id];
+      if (!target || !l || l.state === "unknown") {
+        say("Shift evidence unavailable. Check the latest complete reports.");
+        return;
+      }
+      const who = /quality|کوالٹی/.test(match[1])
+        ? "Quality"
+        : match[1] === "technical handoff"
+          ? "Technical"
+          : "Waste";
+      change("Briefing", target);
+      respond(question, {
+        row: target,
+        view: "Briefing",
+        text: who + " Agent · " + target.machine.name + " · " + agentAnswer(l, who),
+        source: date(l.start) + " – " + date(l.end),
+      });
+      return;
+    }
+    if (
+      /^(?:inspect this line|inspect (?:cyg|machine ?|line ?)[1-4]|start guided inspection)$/.test(agentQ)
+    ) {
+      const n = agentQ.match(/[1-4]$/)?.[0];
+      const target = n ? rows.find((r) => r.machine.id === "DEMO-0" + n) : row;
+      const l = target && team.data?.lines[target.machine.id];
+      if (target && l && l.state !== "unknown" && l.paths.length)
+        inspectShift(handover(target.machine.id, l));
+      else say("No matched inspection path. Review the evidence with a supervisor.");
       return;
     }
     if (view === "Planner") {
@@ -513,7 +568,7 @@ function Console({
   useEffect(() => {
     if (!full) return;
     const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") expand(false);
+      if (e.key === "Escape" && !document.querySelector("dialog[open]")) expand(false);
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
@@ -530,10 +585,17 @@ function Console({
           <ActivityIcon size={17} /> Operator mode
         </strong>
         <small>
-          Synthetic · {date(range.start)} – {date(range.end)}
+          Synthetic · {enabled ? "Training" : "Read-only"} · Report filter {date(range.start)} –{" "}
+          {date(range.end)}
         </small>
         <button aria-label={full ? "Exit focus mode" : "Focus mode"} onClick={() => expand(!full)}>
-          {full ? <Minimize size={16} /> : <Expand size={16} />}
+          {full ? (
+            <>
+              <Minimize size={16} /> Workspace
+            </>
+          ) : (
+            <Expand size={16} />
+          )}
         </button>
       </div>
       {refresh && (
@@ -552,6 +614,18 @@ function Console({
           </button>
         ))}
       </div>
+      {view === "Briefing" && (
+        <TeamBoard
+          team={team}
+          rows={rows}
+          row={row}
+          groups={fleet.data}
+          busy={busy || !!refresh}
+          choose={(r) => change("Briefing", r)}
+          inspect={inspectShift}
+          speak={(text) => voice.speak(text, false)}
+        />
+      )}
       <div className={"st-hero " + (view === "Briefing" ? "st-lead" : "")}>
         <div
           className={"st-orb " + (voice.listening || voice.playing || busy ? "pulse" : "")}
@@ -561,10 +635,19 @@ function Console({
         </div>
         <div>
           <span>
-            {technical ? "TECHNICAL AGENT" : "WASTE AGENT"} ·{" "}
-            {busy ? "REVIEWING" : voice.listening ? "LISTENING" : name}
+            {technical
+              ? "TECHNICAL AGENT"
+              : speech.startsWith("Quality Agent ·")
+                ? "QUALITY AGENT"
+                : speech.startsWith("Technical Agent ·")
+                  ? "TECHNICAL AGENT"
+                  : "WASTE AGENT"}{" "}
+            · {busy ? "REVIEWING" : voice.listening ? "LISTENING" : name}
           </span>
-          <p aria-live="polite">{speech}</p>
+          <p aria-live="polite">
+            {view === "Briefing" && speech === intro.text ? "Report filter · " : ""}
+            {speech}
+          </p>
           {turns.at(-1)?.response === speech && <small>{turns.at(-1)?.source}</small>}
         </div>
       </div>
@@ -682,37 +765,48 @@ function Console({
           </details>
         )}
       </div>
-      <div className="st-lines">
-        {rows.map((r) => (
-          <button
-            key={r.machine.id}
-            disabled={busy}
-            aria-pressed={row === r}
-            onClick={() => change(view === "Briefing" ? "Status" : view, r)}
-          >
-            <b>{r.machine.name}</b>
-            <strong>{usable(r) ? fmt(value(r, "rate"), true) : "N/A"}</strong>
-            <small>
-              {usable(r)
-                ? fmt(value(r, "units")) +
-                  " waste · " +
-                  (value(r, "stops") === null
-                    ? "Stop data unavailable"
-                    : fmt(value(r, "stops")) + (value(r, "stops") === 1 ? " stop" : " stops"))
-                : "Check coverage"}
-            </small>
-            {spikes(r, range).items.length > 0 && (
-              <small className="st-caution">{spikes(r, range).items.length} hourly spikes for review</small>
-            )}
-          </button>
-        ))}
-      </div>
+      {view !== "Briefing" && (
+        <>
+          <small className="tm-scope">
+            Selected reporting period · {date(range.start)} – {date(range.end)}
+          </small>
+          <div className="st-lines">
+            {rows.map((r) => (
+              <button
+                key={r.machine.id}
+                disabled={busy}
+                aria-pressed={row === r}
+                onClick={() => change(view, r)}
+              >
+                <b>{r.machine.name}</b>
+                <strong>{usable(r) ? fmt(value(r, "rate"), true) : "N/A"}</strong>
+                <small>
+                  {usable(r)
+                    ? fmt(value(r, "units")) +
+                      " waste · " +
+                      (value(r, "stops") === null
+                        ? "Stop data unavailable"
+                        : fmt(value(r, "stops")) + (value(r, "stops") === 1 ? " stop" : " stops"))
+                    : "Check coverage"}
+                </small>
+                {spikes(r, range).items.length > 0 && (
+                  <small className="st-caution">
+                    {spikes(r, range).items.length} hourly spikes for review
+                  </small>
+                )}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       {view === "Briefing" && (
         <div className="st-actions">
           {[
             "What needs attention?",
             "Shift briefing",
             "What are my top losses?",
+            "Ask Quality Agent",
+            "Shift end forecast",
             "Bring in technical agent",
             "8-hour forecast",
             "Waste categories",

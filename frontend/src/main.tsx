@@ -149,6 +149,7 @@ type Detail = {
 };
 type Role = "manager" | "operator" | "reviewer";
 type Workspace = {
+  operator_home?:boolean;
   mode: string;
   write_enabled: boolean;
   demo_write_origins?: string[];
@@ -276,6 +277,10 @@ function App() {
         )
           throw new Error("Unexpected mode");
         setWorkspace(w);
+        if(!location.hash && !verified() && w.mode==="synthetic" && w.operator_home && e.length===4){
+          history.replaceState(null,"","#/studio");
+          changeTab("studio");
+        }
         if (w.role) setRole(w.role);
         if (verified()) setOwner("");
         setEquipment(e);
@@ -761,6 +766,7 @@ function App() {
           {tab === "studio" && chat && current && range && !verified() && (
             <Suspense fallback={<p>Opening operator console…</p>}>
               <Studio
+                startFocused={workspace?.operator_home}
                 key={[range.start, range.end, role, refresh, selected].join("/")}
                 items={equipment}
                 current={current}
