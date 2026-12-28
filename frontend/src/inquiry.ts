@@ -10,6 +10,8 @@ export type Step = {
   inspection: string;
   band: number[] | null;
   review: string;
+  earlier?: { count: number; latest: string } | null;
+  repeated?: number;
   prior: number;
   referred: boolean;
   reports: string[];
@@ -18,6 +20,7 @@ export type Step = {
 type Route = { tag: string; channel: string; sku: string; steps: Step[]; compare: boolean };
 export type Plan = {
   review?: import("./Prediction").Review;
+  followups?: import("./conversation").Followup[];
   key: string;
   mode: string;
   confidence: string;
@@ -94,7 +97,7 @@ export function state(p: Plan, m: Memory) {
 }
 
 export function interpret(p: Plan, m: Memory, raw: string) {
-  const q = raw
+  let q = raw
     .toLowerCase()
     .trim()
     .replace(/[.?!؟۔]+$/, "")
@@ -102,6 +105,16 @@ export function interpret(p: Plan, m: Memory, raw: string) {
     .replace(
       /^(?:nahi(?=[, ]+(?:d-[a-z]|channel|sample|index|reading))|actually|correction|mera matlab|i meant)[, ]+/,
       "",
+    );
+  q = q
+    .replace(
+      /^(?:i see|i can see|mujhe|sample mein|sample mein defect) (d-[a-z])(?: nazar aa raha hai| dikh raha hai| hai)?$/,
+      "$1",
+    )
+    .replace(/^(?:it is|it's|yeh|ye) (channel [0-9]+|sample [ab])(?: hai)?$/, "$1")
+    .replace(
+      /^(?:my mistake|i was wrong|sorry|ghalti se|maaf karna)[, ]+(d-[a-z]|channel [0-9]+|sample [ab])$/,
+      "$1",
     );
   const v = state(p, m);
   const advance = (memory: Memory, label: string) => ({ memory, label, reply: state(p, memory).text });
@@ -116,10 +129,14 @@ export function interpret(p: Plan, m: Memory, raw: string) {
         : undefined;
   if (flag && p.referrals?.[flag]) return advance({ ...empty(), referral: p.referrals[flag] }, flag);
   if (m.referral) return stay(m.referral, "Referred");
-  if (/^(?:what next|next check|ab kya karun|agla qadam|aage kya|phir kya|what should i check next)$/.test(q))
+  if (
+    /^(?:what next|where am i|what should i look for|where were we in this check|ab kya dekhna hai|agla check kya hai|ab kya check karun|next check|ab kya karun|agla qadam|aage kya|phir kya|what should i check next)$/.test(
+      q,
+    )
+  )
     return stay(v.text, "Next check");
   if (
-    /^(?:why|why this check|why here|kyun|yeh kyun|is ki wajah|kitna yaqeen hai|how confident are you)$/.test(
+    /^(?:why|why this check|why that station|why this one|iski wajah kya hai|yeh check kyun|why here|kyun|yeh kyun|is ki wajah|kitna yaqeen hai|how confident are you)$/.test(
       q,
     )
   ) {
@@ -142,10 +159,16 @@ export function interpret(p: Plan, m: Memory, raw: string) {
   }
   if (
     (m.paused || v.route?.compare || (v.step?.band && m.value !== undefined && !v.buttons.length)) &&
-    /^(?:what else|alternatives|aur kya|doosri wajah|aur kya ho sakta hai)$/.test(q)
+    /^(?:what else|alternatives|aur kya|anything else|aur koi wajah|doosri wajah|aur kya ho sakta hai)$/.test(
+      q,
+    )
   )
     return stay(v.text, "Hold alternatives");
-  if (/^(?:what else|alternatives|aur kya|doosri wajah|aur kya ho sakta hai)$/.test(q)) {
+  if (
+    /^(?:what else|alternatives|aur kya|anything else|aur koi wajah|doosri wajah|aur kya ho sakta hai)$/.test(
+      q,
+    )
+  ) {
     return stay(
       v.available.length > 1
         ? "Other hypotheses · " +
@@ -161,16 +184,25 @@ export function interpret(p: Plan, m: Memory, raw: string) {
     );
   }
   if (!p.routes.length) return;
-  if (/^(?:undo last check|go back one check|pichla check|pichla jawab ghalat tha)$/.test(q) && !m.paused) {
+  if (
+    /^(?:undo last check|go back one check|pichla check|undo that|my last answer was wrong|ghalat jawab diya|pichla jawab badlo|pichla jawab ghalat tha)$/.test(
+      q,
+    ) &&
+    !m.paused
+  ) {
     if (m.finding) return advance({ ...m, finding: false }, "Undo last check");
     if (m.excluded.length)
       return advance({ ...m, excluded: m.excluded.slice(0, -1), value: undefined }, "Undo last check");
     return stay(v.text, "No prior check");
   }
-  if (/^(?:unsure|not sure|i don't know|pata nahi|maloom nahi|yaqeen nahi)$/.test(q))
+  if (
+    /^(?:unsure|not sure|mujhe nahi pata|abhi pata nahi|i don't know|pata nahi|maloom nahi|yaqeen nahi)$/.test(
+      q,
+    )
+  )
     return advance({ ...m, paused: true }, "Unsure");
   if (m.paused) {
-    if (/^(?:resume check|dobara check|jaari rakho)$/.test(q))
+    if (/^(?:resume check|continue inspection|aage chalo|dobara check|jaari rakho)$/.test(q))
       return advance({ ...m, paused: false }, "Resume check");
     return;
   }
@@ -196,11 +228,13 @@ export function interpret(p: Plan, m: Memory, raw: string) {
   if (reading !== undefined && v.step.band)
     return advance({ ...m, value: Number(reading) }, "Index " + reading);
   const yes =
-    /^(?:on standard|within standard|it is on standard|standard hai|standard ke mutabiq hai|theek hai|sab theek hai|haan standard hai)$/.test(
+    /^(?:on standard|sab sahi hai|within standard|it is on standard|standard hai|standard ke mutabiq hai|theek hai|sab theek hai|haan standard hai)$/.test(
       q,
     );
   const no =
-    /^(?:non[ -]?standard|off standard|outside standard|standard nahi hai|theek nahi hai|masla hai)$/.test(q);
+    /^(?:non[ -]?standard|off standard|outside standard|it is off standard|yeh standard par nahi hai|standard par nahi hai|standard nahi hai|theek nahi hai|masla hai)$/.test(
+      q,
+    );
   if (yes || no) {
     if (!v.buttons.includes("On standard")) return stay(v.text, "Check held");
     return yes
@@ -249,9 +283,12 @@ export function changeBrief(previous: Team, current: Team, id: string, name: (id
           "%.",
       );
     else parts.push(name(id) + " · updated evidence.");
-    parts.push(next.question);
+    const latest = next.followups?.[0];
+    if (latest && JSON.stringify(latest) !== JSON.stringify(a.inquiries?.[id]?.followups?.[0]))
+      parts.push(latest.label + " · " + latest.step);
+    if (!latest || next.mode === "hold") parts.push(next.question);
   }
   const other = changed.filter((k) => k !== id && b.inquiries?.[k]?.mode !== a.inquiries?.[k]?.mode);
-  for (const k of other) parts.push(name(k) + " · " + b.inquiries?.[k]?.question);
+  if (other.length) parts.push("Also updated · " + other.map(name).join(", ") + ".");
   return parts.join(" ");
 }

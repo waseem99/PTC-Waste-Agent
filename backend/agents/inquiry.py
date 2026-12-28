@@ -1,6 +1,6 @@
 """Provisional specialist advice. No write capability or external inference."""
 
-from backend.agents import decisions, investigation, lab, review
+from backend.agents import conversation, decisions, investigation, lab, review
 from backend.intelligence.common import digest
 
 
@@ -20,7 +20,7 @@ def observe(rows):
     )
 
 
-def experience(conn, eq, edition, runs, pulse):
+def experience(conn, eq, edition, runs, pulse, cutoff=None):
     from backend.agents.command import credits
     from backend.intelligence.advanced import action_outcomes_in_tx
 
@@ -41,6 +41,8 @@ def experience(conn, eq, edition, runs, pulse):
         result[key] = (
             weights,
             {a["action"] for a in group["actions"] if a["flag"]},
+            conversation.earlier(conn, same, pulse, scope, outcomes, weights, cutoff),
+            {a["action"]: a["repeated"] for a in group["actions"] if a["repeated"]},
         )
     return result
 
@@ -53,7 +55,9 @@ def routes(d, book, experience):
     result = []
     for (tag, channel), items in groups.items():
         for sku in ("Sample A", "Sample B"):
-            prior, flagged = experience.get((tag, channel, sku), ({}, set()))
+            record = experience.get((tag, channel, sku), ({}, set()))
+            prior, flagged = record[:2]
+            earlier, repeated = record[2:] if len(record) > 2 else ({}, {})
             queue = sorted(
                 items,
                 key=lambda c: (
@@ -73,6 +77,10 @@ def routes(d, book, experience):
                         if c["action"] not in flagged
                         else 0,
                         referred=c["action"] in flagged,
+                        earlier=earlier.get(c["action"])
+                        if c["action"] not in flagged
+                        else None,
+                        repeated=repeated.get(c["action"], 0),
                         review=book["actions"][c["action"]]["action"],
                     )
                 )
@@ -92,9 +100,13 @@ def routes(d, book, experience):
 def prepare(eq, role, line, work, book, history):
     key = digest([eq, role, line, work])
     stage = work["stage"]
+    followups = [
+        task["followup"] for task in work.get("tasks", []) if task.get("followup")
+    ]
     if line["state"] == "unknown":
         return dict(
             key=key,
+            followups=followups,
             mode="hold",
             confidence="insufficient",
             routes=[],
@@ -192,6 +204,7 @@ def prepare(eq, role, line, work, book, history):
         messages[-1]["text"] = assessment["conclusion"] + " " + technical
     return dict(
         review=assessment,
+        followups=followups,
         key=digest([key, options, assessment]),
         mode=mode,
         confidence=confidence,

@@ -100,3 +100,5 @@ WA-024, WA-026 and WA-027 — [Adaptive agent investigation](uat/adaptive-agents
 WA-024, WA-026 and WA-027 — [Open shift and agent benchmarks](uat/open-shift.md) adds seeded factory incidents, reversible decisions, simulated portal downloads and outcome scoring. [Decision 0039](adr/0039-open-shift.md) defines the evidence cutoff, comparison and limits of synthetic evaluation.
 
 WA-024, WA-026 and WA-027 — [Predictive review](uat/predictive-review.md) compares shift-end estimates, highlights uncertainty and automatically examines competing signals and simulated responses. [Decision 0040](adr/0040-predictive-review.md) defines the training partitions, advisory margin and evidence limits.
+
+WA-024, WA-026 and WA-027 — [Operator conversation](uat/operator-conversation.md) connects guided observations, bilingual follow-up questions, visible specialist activity, prior verified examples and response checks. [Decision 0041](adr/0041-operator-conversation.md) sets the scope for memory and outcome labels.

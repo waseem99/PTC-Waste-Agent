@@ -448,7 +448,7 @@ function Console({
       respond(question, {
         row,
         view: "Briefing",
-        text: "Technical Agent · " + name + " · " + provisional,
+        text: (agentDialog.current?.speaker() || "Technical") + " Agent · " + name + " · " + provisional,
         source: "Provisional investigation · confirm in a measured case",
       });
       return;

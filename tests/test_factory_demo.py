@@ -55,6 +55,10 @@ def test_factory_demo(api, monkeypatch):  # noqa: F811
     result = get(api, "recovery", 7)
     assert result["case"]["stage"] == "verified"
     assert result["case"]["quality"] == "lower"
+    assert (
+        result["team"]["command"]["inquiries"][FOCUS]["followups"][0]["status"]
+        == "verified"
+    )
     assert [h["lines"][FOCUS]["inspections"] for h in result["hourly"][2:]] == [
         16,
         2,
@@ -77,6 +81,10 @@ def test_exceptions(api):  # noqa: F811
     assert get(api, "recurrence", 7)["case"]["stage"] == "verified"
     repeat = get(api, "recurrence", 9)
     assert repeat["case"]["stage"] == "escalate"
+    assert (
+        repeat["team"]["command"]["inquiries"][FOCUS]["followups"][0]["status"]
+        == "review"
+    )
     assert repeat["team"]["command"]["lines"][FOCUS]["verified"] == 0
     assert repeat["case"]["id"] != failed["case"]["id"]
     for story, frame in [("failure", 11), ("other", 1), ("watch", 0), ("recovery", 25)]:

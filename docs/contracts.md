@@ -131,3 +131,9 @@ Plan a read-only investigation on each existing team read. First compare the fix
 Known lines add decision.estimate. Preserve forecast, crossing times and existing what-if scenarios as recent-pace references. The selected shift-end estimate reports method, evidence base, validation error and uncertainty when supported. Never apply observation-only calibration to a treated machine, a different data source or an incomplete window. Keep the original decision-rule benchmark independent of the selected projection. Score selected predictions separately against the actual shift end.
 
 Per-machine inquiries add a provisional review with trigger, specialist challenges, competing explanations, evidence gaps and response comparisons. Advisory only. A trigger initiates evidence review without creating a case or advancing a procedure. Missing or disputed evidence, pending case work and unconfirmed scope cannot authorize action. Require explicit physical observations, independent verification and the existing scoped write workflow.
+
+### WA-024 · Operator conversation and inspection
+
+Plan a read-only thread on the existing team and factory reads. Test evidence changes, ambiguous observations and isolated case memory first. Reuse the existing station state machine in both the conversation and a single-question inspection dialog. Show the three specialists' activity and subsequent report assessments alongside the operator's answers.
+
+A measured follow-up requires an already visible task. Only independent verification with current sustained support in both feeds permits verified status. Simulation comparisons are provisional and carry no case authority. Compare previous incidents only for a visible machine, edition, tag, channel, product and station. Withdraw references on recurrence or stale evidence. Refresh the thread on evidence change, discard active answers and never replay an old instruction. No additional write or provider access.
