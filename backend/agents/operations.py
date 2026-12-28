@@ -124,10 +124,10 @@ def inspect(conn, eq, actor, periods):
     tab = reflected(conn, "configuration_versions")["configuration_versions"]
     books = studio.versions(conn, tab, eq, studio.BOOK)
     edition, book = studio.active(books, eq)
-    runs = investigation.visible(conn, eq, actor, studio.latest_runs(conn, tab, eq))
-    for run in runs.values():
-        _, run["pinned"] = studio.active(books, eq, run["scope"]["edition"])
-    pulse = investigation.monitor(conn, eq, runs)
+    from backend.agents import command
+
+    runs, pulse = command.reviewed(conn, eq, actor, tab, books)
+    routed = Counter(command.route(p)[0] for p in pulse.values())
     pending = adaptive.pending(conn, eq, actor)
     count = Counter(p["status"] for p in pulse.values())
     watch = follow(conn, eq, runs, pulse, periods)
@@ -150,6 +150,7 @@ def inspect(conn, eq, actor, periods):
         watch=watch,
         periods=periods,
         pending=dict(count),
+        review_stages=dict(routed),
         matches=[],
         end=None,
         order=["coverage"],

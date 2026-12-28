@@ -754,16 +754,9 @@ def advance_studio(engine, principal, eq, body):
                 scope["tag"] in tags and case["defect_id"] in {None, scope["tag"]},
                 "tag_evidence_required",
             )
-            sessions = latest_runs(conn, tab, eq)
-            prior = past(
-                outcomes,
-                {
-                    k: s
-                    for k, s in sessions.items()
-                    if s["scope"] == scope and current_pair(conn, s)
-                },
-                scope,
-            )
+            from backend.agents import command
+
+            prior = command.prior(conn, eq, principal, tab, books, scope, outcomes)
             return rank(
                 book,
                 scope["tag"],

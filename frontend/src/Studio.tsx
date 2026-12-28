@@ -22,6 +22,8 @@ import { FollowUp, useFleet } from "./FollowUp";
 import { Activity } from "./Activity";
 import { observation } from "./observations";
 import "./studio.css";
+import { CommandDesk } from "./CommandDesk";
+import { requestTopic, describe } from "./command";
 import { ShiftLab, AgentBar, type Section } from "./ShiftLab";
 import { decisionQuery } from "./shiftQuery";
 import { type Discussion, explainDecision } from "./ShiftReview";
@@ -218,6 +220,12 @@ function Console({
     }
   }, [session, technical, row]);
   const board = useRef<HTMLDivElement>(null);
+  const [desk, showDesk] = useState(false);
+  function handoverDesk() {
+    voice.stop();
+    team.check();
+    showDesk(true);
+  }
   const [tools, showTools] = useState<Section>();
   const openTools = (s: Section) => {
     voice.stop();
@@ -314,10 +322,12 @@ function Console({
       }[next],
     );
   }
+  const [resumeVersion, reopen] = useState(0);
   function resume(id: string, cid: string) {
     sessionVersion.current = "";
     const target = rows.find((r) => r.machine.id === id);
     if (!target) return;
+    if (technical && target === row && picks[id] !== cid) reopen((n) => n + 1);
     savePick({ ...picks, [id]: cid });
     change("Diagnose", target);
     lib.reload();
@@ -418,10 +428,99 @@ function Console({
       )
     ) {
       if (anchor.current) resume(anchor.current.id, anchor.current.cid);
-      else say("No saved investigation in this conversation. Choose a case first.");
+      else handoverDesk();
       return;
     }
     const agentQ = question.toLowerCase().replace(/[.?!؟۔]+$/, "");
+    const input = discussion.current?.observe(agentQ);
+    if (input) {
+      respond(question, {
+        row,
+        view: "Briefing",
+        text: "Technical Agent · " + name + " · " + input,
+        source: "Provisional observation · confirm in a measured case",
+      });
+      return;
+    }
+    const intentCommand = requestTopic(question);
+    if (intentCommand?.topic === "handover") {
+      handoverDesk();
+      return;
+    }
+    if (intentCommand && !(technical && session && intentCommand.topic === "next" && !intentCommand.n)) {
+      const previous = turns.at(-1);
+      const followPriority =
+        !intentCommand.n &&
+        intentCommand.topic === "why" &&
+        previous?.response === speech &&
+        requestTopic(previous.question)?.topic === "priority";
+      const target = intentCommand.n ? rows.find((r) => r.machine.id === "DEMO-0" + intentCommand.n) : row;
+      if (!target) {
+        say("Choose one visible machine.");
+        return;
+      }
+      let data = team.data;
+      if (!data && !team.error) {
+        wait(true);
+        try {
+          data = await team.initial.current;
+        } finally {
+          wait(false);
+        }
+      }
+      if (!data || !data.command) {
+        say("Team evidence unavailable. Refresh the briefing.");
+        return;
+      }
+      const priority = intentCommand.topic === "priority";
+      const names = data.command.leaders
+        .map((id) => rows.find((r) => r.machine.id === id)?.machine.name)
+        .join(" / ");
+      if (followPriority) {
+        const reason =
+          data.command.leaders.length === 1
+            ? names + " · " + describe(data, data.command.leaders[0], "why")
+            : data.command.leaders.length
+              ? names + " share priority. Specify one line to inspect its evidence."
+              : data.command.reason;
+        say(reason);
+        save((old) =>
+          [
+            ...old,
+            { question, response: reason, source: "Current priority · Team handover", line: names || name },
+          ].slice(-30),
+        );
+        return;
+      }
+      const provisional =
+        intentCommand.topic === "next" &&
+        target === row &&
+        !["hold", "escalate"].includes(data.command.lines[target.machine.id]?.stage)
+          ? discussion.current?.prompt()
+          : undefined;
+      const reply = priority
+        ? (names ? names + " · " : "") + data.command.reason
+        : target.machine.name +
+          " · " +
+          (provisional || describe(data, target.machine.id, intentCommand.topic));
+      if (technical) {
+        say(reply);
+        save((old) =>
+          [...old, { question, response: reply, source: "Team handover", line: target.machine.name }].slice(
+            -30,
+          ),
+        );
+      } else {
+        if (target !== row || view !== "Briefing") change("Briefing", target);
+        respond(question, {
+          row: target,
+          view: "Briefing",
+          text: reply,
+          source: "Team handover · current scoped evidence",
+        });
+      }
+      return;
+    }
     const review = decisionQuery(agentQ);
     if (review && !(review.topic === "lead" && technical && session && !review.n)) {
       const target = review.n ? rows.find((r) => r.machine.id === "DEMO-0" + review.n) : row;
@@ -684,7 +783,18 @@ function Console({
           )}
         </button>
       </div>
-      <AgentBar role={role} state={stage} onOpen={openTools} />
+      <AgentBar role={role} state={stage} onOpen={openTools}>
+        <CommandDesk
+          rows={rows}
+          team={team.data}
+          disabled={!!refresh || busy || practice}
+          show={desk}
+          expand={(v) => (v ? handoverDesk() : showDesk(false))}
+          visit={(r) => change("Briefing", r)}
+          open={open}
+          resume={resume}
+        />
+      </AgentBar>
       {tools && (
         <ShiftLab
           start={tools}
@@ -733,6 +843,7 @@ function Console({
       </div>
       {view === "Briefing" && (
         <TeamBoard
+          desk={handoverDesk}
           team={team}
           discussion={discussion}
           ask={ask}
@@ -1073,7 +1184,11 @@ function Console({
       )}
       {view === "Diagnose" && (
         <Diagnosis
-          key={row.machine.id}
+          key={row.machine.id + "/" + resumeVersion}
+          onSaved={() => {
+            team.check();
+            fleet.check();
+          }}
           packet={packet?.eq === row.machine.id ? packet : undefined}
           obsolete={
             packet?.eq === row.machine.id &&

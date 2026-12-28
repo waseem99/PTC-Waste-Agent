@@ -130,7 +130,11 @@ export function explainDecision(l: Line, topic: string) {
     );
   return d.candidates.length ? lead(d.candidates[0]) + " " + d.step + " Cause unconfirmed." : d.step;
 }
-export type Discussion = { answer: (topic: string) => string };
+export type Discussion = {
+  prompt: () => string | undefined;
+  observe: (q: string) => string | undefined;
+  answer: (topic: string) => string;
+};
 export function DecisionPanel({
   discussion,
   line,
@@ -163,7 +167,46 @@ export function DecisionPanel({
     if (!first) return d.step;
     return lead(first) + " " + first.inspection + " Confirm the physical observation. Cause unconfirmed.";
   }
-  useImperativeHandle(discussion, () => ({ answer }));
+  function observe(q: string) {
+    const corrected = q.replace(/^(?:actually|correction|sorry|i meant|nahi|mera matlab)[, ]+/, "");
+    const observed = corrected
+      .match(/^(?:sample (?:shows |par )?|defect )?(d-[a-z])(?: hai)?$/i)?.[1]
+      ?.toUpperCase();
+    const ch = corrected.match(/^channel (\d+)(?: hai)?$/)?.[1];
+    const uncertain = open && /^(?:not sure|unsure|pata nahi|yaqeen nahi)$/.test(q);
+    if (!observed && !ch && !uncertain) return;
+    if (busy) return "Refresh the evidence before continuing.";
+    toggle(true);
+    if (d.hold) return d.step;
+    if (uncertain || (observed && !tags.includes(observed)) || (ch && !channels.includes(ch))) {
+      select("");
+      choose("");
+      hold(true);
+      return "Pause for a classified defect and matching channel. Confirm the sample with Quality.";
+    }
+    hold(false);
+    if (observed) {
+      select(observed);
+      choose("");
+      return observed + " · Which channel did you verify?";
+    }
+    if (ch) {
+      choose(ch);
+      const path = d.candidates.find((c) => c.tag === tag && c.channel === ch);
+      return path
+        ? path.component + " · " + path.inspection + " Confirm against the measured case. Cause unconfirmed."
+        : d.step;
+    }
+  }
+  function prompt() {
+    if (!open) return;
+    if (d.hold) return d.step;
+    if (pause) return "Pause and obtain a classified sample with Quality.";
+    if (!tag) return "Which defect did you observe on the sample?";
+    if (!channel) return "Which channel did you verify for " + tag + "?";
+    return first.component + " · " + first.inspection + " Confirm against the measured case.";
+  }
+  useImperativeHandle(discussion, () => ({ answer, observe, prompt }));
   const rise = d.triggers.includes("rise");
   const alert = d.triggers.length > 0;
   const trigger = rise
@@ -263,6 +306,19 @@ export function DecisionPanel({
               {!pause && !d.hold && <button onClick={() => hold(true)}>Unsure</button>}
               {(tag || pause) && <button onClick={reset}>Start again</button>}
             </div>
+            {!pause && first && tag && channel && (
+              <div className="cc-route" aria-label="Station sequence">
+                <b>Inspection path · channel {channel}</b>
+                <ol>
+                  {ranked.map((c, i) => (
+                    <li key={c.action} aria-current={i === 0 ? "step" : undefined}>
+                      {c.component}
+                    </li>
+                  ))}
+                </ol>
+                <small>Highlighted station is a hypothesis. Confirm against the measured case.</small>
+              </div>
+            )}
             {!pause && first && (
               <details>
                 <summary>Ranked hypotheses · {ranked.length}</summary>

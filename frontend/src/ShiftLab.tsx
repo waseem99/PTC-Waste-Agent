@@ -555,10 +555,12 @@ export function ShiftLab({
 }
 
 export function AgentBar({
+  children,
   state,
   role,
   onOpen,
 }: {
+  children: import("react").ReactNode;
   state: string;
   role: string;
   onOpen: (s: Section) => void;
@@ -573,6 +575,7 @@ export function AgentBar({
         </span>
         {state}
       </span>
+      {children}
       <button onClick={() => onOpen("Simulation")}>
         <Play size={14} />
         Shift lab

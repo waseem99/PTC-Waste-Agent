@@ -606,3 +606,4 @@ test("adaptive fleet | active reports, revised source, missing line and recovery
 });
 import "./team";
 import "./shift-lab";
+import "./command";

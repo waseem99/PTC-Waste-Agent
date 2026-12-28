@@ -118,6 +118,7 @@ function Diagram({
   );
 }
 type Props = {
+  onSaved: () => void;
   row: Row;
   library: ReturnType<typeof useBook>;
   role: string;
@@ -295,6 +296,7 @@ export function Diagnosis(p: Props) {
       reportEvent(undefined);
       show("");
       reload();
+      p.onSaved();
     } catch (e) {
       tell((e as Error).message);
     } finally {
