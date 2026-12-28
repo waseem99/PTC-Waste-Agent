@@ -1,0 +1,323 @@
+import base64
+from io import BytesIO
+import os
+from sqlalchemy import create_engine
+
+import pytest
+from alembic import command as migration
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from openpyxl import load_workbook
+
+from backend.agents.studio import current_pair, past, rank, sample, scope_book, template
+from backend.ingestion.action_book import ReviewError, changes, parse_book
+from backend.intelligence.common import RuleError
+from backend.main import create_app
+from backend.seed import seed
+
+
+def edited(tab, cell, value):
+    book = load_workbook(BytesIO(sample()))
+    book[tab][cell] = value
+    stream = BytesIO()
+    book.save(stream)
+    return stream.getvalue()
+
+
+def test_distribution_and_diff():
+    a = parse_book(sample())
+    b = parse_book(edited("Technical Action Library", "F2", "Separate possible cause"))
+    assert a["summary"]["actions"] == 4
+    assert a["summary"]["reference_count"] == 100
+    assert a["summary"]["executable"] == 0
+    assert changes(a, b)["actions"]["changed"] == ["TEST-01"]
+    assert not any(any(d.values()) for d in changes(a, a).values())
+
+
+@pytest.mark.parametrize(
+    "sheet,cell,value",
+    [
+        ("Technical Action Library", "A3", "TEST-01"),
+        ("Defect Mapping", "H2", "MISSING"),
+        ("Defect Mapping", "H2", "TEST-01, TEST-01"),
+        ("Defect Mapping", "C2", 0),
+        ("Defect Mapping", "F2", 30),
+        ("Technical Action Library", "F2", "=1+1"),
+        ("AI Closure Rules", "B2", None),
+    ],
+)
+def test_bad_sheet(sheet, cell, value):
+    with pytest.raises(ReviewError):
+        parse_book(edited(sheet, cell, value))
+
+
+EQ = "DEMO-03"
+HEAD = {"Origin": "http://127.0.0.1:8000", "X-Demo-Command": "synthetic-only"}
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    url = f"sqlite:///{tmp_path / 'console.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.setenv("APP_MODE", "synthetic")
+    monkeypatch.setenv("DEMO_WRITE_ENABLED", "1")
+    migration.upgrade(Config("alembic.ini"), "head")
+    seed(url, profile="fleet")
+    with TestClient(create_app(url)) as c:
+        yield c
+
+
+def get(c, role="manager"):
+    return c.get("/api/v1/studio", params={"equipment_id": EQ, "role": role}).json()
+
+
+def post(c, path, data, err=None):
+    r = c.post("/api/v1/demo/" + path, headers=HEAD, json=data)
+    if err:
+        assert r.status_code >= 400 and r.json()["detail"]["code"] == err, r.text
+    else:
+        assert r.status_code == 200, r.text
+    return r.json()
+
+
+def stage(c):
+    def upload(raw, error=None):
+        return post(
+            c,
+            "studio/revisions",
+            dict(
+                role="manager",
+                equipment_id=EQ,
+                version=0,
+                operation="stage",
+                workbook=base64.b64encode(raw).decode(),
+            ),
+            error,
+        )
+
+    upload(
+        edited("Technical Action Library", "H2", "Unreviewed instruction"),
+        "synthetic_template_required",
+    )
+    data = edited("Defect Mapping", "H6", "TEST-01, TEST-02")
+    assert upload(data) == upload(data)
+    assert get(c, "operator")["revisions"] == []
+    row = get(c)["revisions"][0]
+    assert row["payload"]["delta"]["mappings"]["changed"]
+    assert get(c)["edition"] == 0
+
+    def transition(op, role="manager", err=None):
+        return post(
+            c,
+            "studio/revisions",
+            dict(
+                operation=op,
+                role=role,
+                version=1,
+                equipment_id=EQ,
+                fingerprint=row["payload"]["fingerprint"],
+            ),
+            err,
+        )
+
+    transition("approve", "manager", "forbidden")
+    transition("publish", err="invalid_transition")
+    transition("approve", "reviewer")
+    transition("publish")
+    assert get(c)["edition"] == 1
+    return transition
+
+
+def test_library_lifecycle(client, monkeypatch):
+    c = client
+    assert (
+        c.post(
+            "/api/v1/demo/studio/revisions",
+            json=dict(role="manager", equipment_id=EQ, operation="stage", version=0),
+        ).status_code
+        == 403
+    )
+    move = stage(c)
+    move("withdraw")
+    assert get(c)["book"] is None
+    monkeypatch.setenv("DEMO_WRITE_ENABLED", "0")
+    move("withdraw", err="demo_writes_disabled")
+
+
+def test_diagnosis_and_independent_evidence(client):
+    c = client
+    row = next(
+        r
+        for r in c.get("/api/v1/cases?equipment_id=" + EQ).json()["items"]
+        if "T13:" in r["starts_at"]
+    )
+    case = row["id"]
+    path = "cases/" + case + "/commands"
+
+    def command(n, op, role="manager", err=None, **kwargs):
+        return post(
+            c,
+            path,
+            dict(
+                role=role,
+                operation=op,
+                expected_version=n,
+                command_key=op + str(n),
+                **kwargs,
+            ),
+            err,
+        )
+
+    command(1, "assign", owner="demo-operator")
+    command(2, "start")
+
+    def step(n, op, err=None, role="operator", cv=3, **kwargs):
+        return post(
+            c,
+            "studio/steps",
+            dict(
+                case_id=case,
+                role=role,
+                operation=op,
+                case_version=cv,
+                version=n,
+                equipment_id=EQ,
+                **kwargs,
+            ),
+            err,
+        )
+
+    step(0, "begin", "tag_evidence_required", tag="D-Z")
+    step(0, "begin", "no_reviewed_path", tag="D-A", channel="2")
+    assert step(0, "begin", tag="D-A") == step(0, "begin", tag="D-A")
+    assert get(c)["runs"][case]["queue"][0]["id"] == "TEST-03"
+    stage(c)
+    step(1, "physical")
+    step(2, "pause")
+    step(3, "support", "invalid_transition", evidence="TEST")
+    step(3, "continue")
+    step(4, "exclude")
+    assert get(c)["runs"][case]["trail"][-1]["action"] == "TEST-03"
+    step(4, "pause", "version_conflict")
+    command(3, "record_action", err="confirm_evidence_first", note="Review")
+    step(5, "support", evidence="Sample checked")
+    assert get(c)["runs"][case]["scope"]["edition"] == 0
+    command(3, "record_action", note="Review")
+    command(4, "submit_review")
+    rid = c.get("/api/v1/cases/" + case).json()["verification_candidates"][0][
+        "report_id"
+    ]
+
+    def approve(err=None):
+        return command(
+            5, "approve", "reviewer", err, note="Evidence reviewed", evidence_ref=rid
+        )
+
+    approve("independent_quality_review_required")
+    step(
+        6, "attest", "independent_quality_review_required", "reviewer", 5, report_id=rid
+    )
+    step(
+        6,
+        "attest",
+        role="reviewer",
+        cv=5,
+        report_id=rid,
+        quality_pass=True,
+        same_scope=True,
+    )
+    assert approve()["status"] == "closed"
+    state = get(c)["runs"][case]
+    assert len(state["reports"]) == 2
+    engine = create_engine(os.environ["DATABASE_URL"])
+    try:
+        with engine.connect() as conn:
+            assert current_pair(conn, state)
+            assert not current_pair(conn, dict(state, reports=[rid, "superseded"]))
+    finally:
+        engine.dispose()
+
+
+def test_history_excludes_stale_or_different_context():
+    scope = dict(edition=1, sku="Sample A", channel="1", tag="D-A")
+    run = dict(
+        phase="attested", scope=scope, report="r", queue=[dict(id="TEST-02")], index=0
+    )
+    record = dict(
+        case_id="c",
+        case_status="closed",
+        decision="approve",
+        passed=True,
+        change_pp=-1,
+        comparable=True,
+        post_source_current=True,
+        baseline_source_current=True,
+        report_id="r",
+    )
+    assert past([record, record], {"c": run}, scope) == {"TEST-02": 1}
+    assert past([record], {"c": run}, dict(scope, channel="2")) == {}
+    assert past([dict(record, baseline_source_current=False)], {"c": run}, scope) == {}
+    lib = scope_book(template(), EQ)
+    assert rank(lib, "D-A", "1", set(), "Restart", {})[0]["id"] == "TEST-02"
+    with pytest.raises(RuleError):
+        rank(lib, "D-A", "1", set(), "unmapped", {})
+
+
+@pytest.mark.parametrize("reason", ["Contamination", "Damage", "Unconfirmed"])
+def test_referral_and_withdrawal_stop_guidance(client, reason):
+    move = stage(client)
+    row = next(
+        r
+        for r in client.get("/api/v1/cases?equipment_id=" + EQ).json()["items"]
+        if "T13:" in r["starts_at"]
+    )
+    case = row["id"]
+    path = "cases/" + case + "/commands"
+    for n, op in enumerate(["assign", "start"], 1):
+        post(
+            client,
+            path,
+            dict(
+                role="manager",
+                operation=op,
+                expected_version=n,
+                command_key="test-" + op,
+                **({"owner": "demo-operator"} if n == 1 else {}),
+            ),
+        )
+
+    def step(n, op, err=None, **kwargs):
+        return post(
+            client,
+            "studio/steps",
+            dict(
+                case_id=case,
+                role="operator",
+                operation=op,
+                case_version=3,
+                version=n,
+                equipment_id=EQ,
+                **kwargs,
+            ),
+            err,
+        )
+
+    step(0, "begin", "version_conflict", tag="D-A")
+    step(0, "begin", tag="D-A", edition=1)
+    step(1, "refer", reason=reason)
+    step(2, "support", "invalid_transition", evidence="TEST")
+    post(
+        client,
+        path,
+        dict(
+            role="manager",
+            operation="record_action",
+            expected_version=3,
+            command_key="forbidden-action",
+            note="test",
+        ),
+        "confirm_evidence_first",
+    )
+    move("withdraw")
+    assert get(client)["runs"][case]["pinned"] is None
+    step(2, "physical", "withdrawn_guidance")

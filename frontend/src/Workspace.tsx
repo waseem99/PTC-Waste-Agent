@@ -38,6 +38,7 @@ export const screens = {
   reliability: ["Reliability", "Machine reliability", Activity],
   cases: ["Investigations", "Investigations", ListChecks],
   analytics: ["Predictive analytics", "Predictive analytics", Gauge],
+  studio: ["Operator mode", "Operator console", Activity],
   assistant: ["AI assistant", "Waste Agent", Bot],
   library: ["Knowledge library", "Knowledge library", BookOpen],
   admin: ["Administration", "Administration", Settings2],
@@ -53,12 +54,14 @@ export function Sidebar({
   go,
   count,
   native,
+  studio,
   chat,
 }: {
   page: Screen;
   go: (s: Screen) => void;
   count?: number;
   native: boolean;
+  studio: boolean;
   chat: boolean;
 }) {
   const [expanded, toggle] = useState(false);
@@ -82,7 +85,11 @@ export function Sidebar({
       </div>
       <nav aria-label="Workspace">
         {(Object.keys(screens) as Screen[]).map((id) => {
-          if ((id === "native") !== native || ((id === "assistant" || id === "factory") && !chat))
+          if (
+            (id === "studio" && !studio) ||
+            (id === "native") !== native ||
+            ((id === "assistant" || id === "factory") && !chat)
+          )
             return null;
           const [title, , Icon] = screens[id];
           return (

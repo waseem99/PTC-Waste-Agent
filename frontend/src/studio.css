@@ -1,0 +1,356 @@
+.studio {
+  --tone: #6be4cf;
+  --edge: #30525f;
+  --st: #102e3d;
+  color: #f1f8fa;
+  background: radial-gradient(ellipse at 24% 22%, #103944 0, transparent 55%), #081e2c;
+  border: 1px solid #274650;
+  box-shadow: 0 16px 30px #163e5019;
+  border-radius: 17px;
+  padding: clamp(16px, 2.2vw, 34px);
+  overflow-wrap: anywhere;
+  color-scheme: dark;
+}
+.studio.st-wide {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  overflow: auto;
+  border-radius: 0;
+  padding: 32px max(22px, calc((100vw - 1240px) / 2));
+}
+.studio.tech {
+  --tone: #ffc773;
+  background: radial-gradient(ellipse at 15% 24%, #293738, transparent 45%), #0b202e;
+}
+.studio :is(h3, h2, b, strong, label, summary, p) {
+  color: inherit;
+}
+.studio small,
+.studio label,
+.studio p {
+  color: #c1d7dd;
+}
+.studio button {
+  color: #d8edf0;
+  background: var(--st);
+  border: 1px solid var(--edge);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: normal;
+  padding: 9px 13px;
+  font-weight: 600;
+  min-width: 0;
+}
+.studio button:hover {
+  border-color: var(--tone);
+}
+.studio .st-lines button[aria-pressed="true"] {
+  box-shadow: inset 0 -4px var(--tone);
+}
+.studio .st-lines button[aria-pressed="true"] b::before {
+  content: "✓ ";
+}
+
+.studio button[aria-pressed="true"] {
+  background: #20434d;
+  color: var(--tone);
+  border-color: var(--tone);
+}
+.studio button:disabled {
+  opacity: 0.62;
+}
+.studio button:focus-visible,
+.studio input:focus,
+.studio select:focus {
+  outline: 2px solid var(--tone);
+  outline-offset: 2px;
+}
+.st-top,
+.st-actions,
+.st-tabs,
+.st-voice,
+.bk-actions,
+.st-top strong {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.st-top strong {
+  font-size: 16px;
+  margin-right: auto;
+}
+.st-top svg,
+.st-hero span,
+.st-big,
+.studio summary {
+  color: var(--tone);
+}
+.st-top small {
+  font-variant-numeric: tabular-nums;
+}
+.st-tabs {
+  border-bottom: 1px solid var(--edge);
+  margin: 9px 0 15px;
+  padding-bottom: 12px;
+}
+.st-tabs button {
+  border-color: transparent;
+  background: none;
+  padding: 7px 12px;
+}
+.st-hero {
+  display: flex;
+  align-items: center;
+  gap: 27px;
+  padding: 10px 12px 18px;
+}
+.st-hero.st-lead {
+  padding: 36px 44px;
+  gap: 60px;
+}
+.st-hero span {
+  letter-spacing: 0.12em;
+  font-weight: 700;
+  font-size: 11px;
+}
+.st-hero p {
+  color: white;
+  font-size: 16px;
+  line-height: 1.48;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-line;
+  margin: 6px 0;
+}
+.st-lead p {
+  font-size: clamp(18px, 1.65vw, 26px);
+  max-width: 760px;
+}
+.st-orb {
+  width: 68px;
+  aspect-ratio: 1;
+  flex-shrink: 0;
+  border: 1px solid;
+  position: relative;
+  color: var(--tone);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  box-shadow:
+    0 0 20px #53ced333,
+    inset 0 0 16px currentColor;
+  background: radial-gradient(ellipse at 35% 30%, #356270, #0a1a26 67%);
+}
+.st-lead .st-orb {
+  width: 130px;
+}
+.st-orb svg {
+  width: 42%;
+  height: 42%;
+}
+.st-orb:before,
+.st-orb:after {
+  position: absolute;
+  content: "";
+  inset: -11%;
+  border: 1px dashed;
+  border-radius: 50%;
+  opacity: 0.65;
+  animation: st-sweep 34s linear infinite;
+}
+.st-orb:after {
+  inset: 9%;
+  border: 3px solid;
+  border-color: transparent currentColor;
+  animation-direction: reverse;
+  animation-duration: 11s;
+}
+.st-orb.pulse:after {
+  animation-duration: 1.3s;
+}
+@keyframes st-sweep {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-orb:before,
+  .st-orb:after {
+    animation: none;
+  }
+}
+.studio input:not([type="checkbox"]),
+.studio select {
+  background: #081d2a;
+  color: #f8fbff;
+  border: 1px solid #436575;
+  padding: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.studio input::placeholder {
+  color: #a8c0cb;
+}
+.studio label {
+  display: block;
+  margin: 10px 0;
+  font-size: 13px;
+}
+.studio .st-voice {
+  margin: 6px 0;
+  flex-wrap: nowrap;
+}
+.studio .st-voice input {
+  flex: 1;
+}
+.st-voice button:first-child {
+  color: #0a2430;
+  background: var(--tone);
+}
+.st-lines {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 22px 0;
+}
+.st-lines button {
+  display: grid;
+  justify-content: start;
+  text-align: left;
+  gap: 4px;
+  padding: 15px;
+  align-content: start;
+}
+.st-lines strong,
+.st-big {
+  font-size: 25px;
+}
+.st-lines small {
+  font-size: 12px;
+}
+.studio-split,
+.st-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 18px;
+}
+.studio-split > div,
+.studio article {
+  background: #0c2635;
+  border: 1px solid var(--edge);
+  padding: 18px;
+  border-radius: 12px;
+}
+.studio-split svg {
+  width: 100%;
+  height: auto;
+}
+.studio h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+.st-actions {
+  margin: 12px 0;
+}
+.studio details,
+.book-review details {
+  margin: 10px 0;
+}
+.studio summary,
+.book-review summary {
+  cursor: pointer;
+}
+.studio .st-callout,
+.studio .st-caution,
+.studio [role="alert"] {
+  color: #ffd79d;
+  border-left: 2px solid #eeb565;
+  padding-left: 12px;
+}
+.book-review {
+  background: white;
+  border: 1px solid #d6e3e7;
+  border-radius: 12px;
+  padding: 20px;
+  overflow-wrap: anywhere;
+  margin-bottom: 18px;
+}
+.bk-actions {
+  align-items: end;
+  margin: 15px 0;
+}
+.bk-actions input {
+  max-width: 100%;
+}
+.book-review article {
+  border-top: 1px solid #dae6e7;
+  padding: 12px 0;
+}
+.bk-index {
+  padding-left: 12px;
+  line-height: 1.55;
+}
+@media (max-width: 800px) {
+  .studio-split {
+    grid-template-columns: 1fr;
+  }
+  .st-lines {
+    grid-template-columns: 1fr 1fr;
+  }
+  .st-hero,
+  .st-hero.st-lead {
+    padding: 12px 1px;
+    gap: 12px;
+    flex-direction: column;
+    align-items: start;
+  }
+  .st-lead .st-orb,
+  .st-orb {
+    width: 60px;
+    align-self: center;
+  }
+  .studio .st-voice {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .studio .st-voice input {
+    grid-area: 1/1/2/-1;
+  }
+  .st-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+  .st-tabs button,
+  .st-lines button {
+    padding: 7px 5px;
+    font-size: 12px;
+  }
+  .st-lines {
+    gap: 7px;
+  }
+  .st-pair {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .st-top small {
+    order: 3;
+    width: 100%;
+  }
+  .studio-split > div {
+    padding: 12px;
+  }
+  .st-hero p {
+    font-size: 15px;
+  }
+  .st-top {
+    gap: 3px;
+  }
+  .studio.st-wide {
+    padding: 18px;
+  }
+}

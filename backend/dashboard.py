@@ -17,6 +17,8 @@ from backend.agents.service import read as read_agent, advance as advance_agent
 from backend.intelligence.quality import quality_metrics
 from backend.intelligence.advanced import analytics, action_outcomes
 from backend.intelligence import admin
+from backend.agents import studio
+from fastapi.responses import Response
 from backend.intelligence.verification import evidence_candidates
 
 class Report(BaseModel):
@@ -479,6 +481,34 @@ def router(engine):
         try:
             result=action_outcomes(engine,equipment_id)
             return dict(result,outcomes=[serialize(x) for x in result["outcomes"]],recurrences=[serialize(x) for x in result["recurrences"]])
+        except RuleError as exc:
+            fail(exc)
+
+    @api.get("/studio/sample.xlsx")
+    def workbook_example(revision:bool=False):
+        return Response(studio.sample(revision),media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition":"attachment; filename=training-library.xlsx"})
+
+    @api.get("/studio")
+    def read_studio(equipment_id:str,role:Literal["manager","operator","reviewer"]):
+        try:
+            return studio.view(engine,principal(role,equipment_id),equipment_id)
+        except RuleError as exc:
+            fail(exc)
+
+    @api.post("/demo/studio/revisions")
+    def revise_book(body:studio.Revision,request:Request):
+        write_gate(request)
+        try:
+            return {"id":studio.revise(engine,principal(body.role,body.equipment_id),body.equipment_id,body)}
+        except RuleError as exc:
+            fail(exc)
+
+    @api.post("/demo/studio/steps")
+    def studio_step(body:studio.Step,request:Request):
+        write_gate(request)
+        try:
+            return {"id":studio.advance_studio(engine,principal(body.role,body.equipment_id),body.equipment_id,body)}
         except RuleError as exc:
             fail(exc)
 

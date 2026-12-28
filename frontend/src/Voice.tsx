@@ -1,0 +1,153 @@
+import { useEffect, useRef, useState } from "react";
+import { Mic, Volume2, VolumeX, Send } from "lucide-react";
+type Listener = {
+  processLocally: boolean;
+  lang: string;
+  start: () => void;
+  abort: () => void;
+  onresult: (e: { results: { transcript: string }[][] }) => void;
+  onerror: () => void;
+  onend: () => void;
+};
+type Support = { SpeechRecognition?: new () => Listener; webkitSpeechRecognition?: new () => Listener };
+export function useVoice() {
+  const [notice, warn] = useState(""),
+    [listening, listen] = useState(false),
+    [playing, play] = useState(false);
+  const ref = useRef<Listener | null>(null),
+    speaking = useRef<SpeechSynthesisUtterance | null>(null);
+  function stop() {
+    const old = ref.current;
+    ref.current = null;
+    old?.abort();
+    listen(false);
+    if (speaking.current) {
+      speaking.current = null;
+      window.speechSynthesis?.cancel();
+      play(false);
+    }
+  }
+  useEffect(() => stop, []);
+  function speak(text: string, technical: boolean) {
+    stop();
+    warn("");
+    const synth = window.speechSynthesis;
+    const voices = synth?.getVoices().filter((v) => v.localService && /^en/i.test(v.lang)) || [];
+    if (!voices.length) {
+      warn("Local speech unavailable. Read the text below.");
+      return;
+    }
+    const speech = new SpeechSynthesisUtterance(text.slice(0, 540));
+    speech.voice = voices[technical && voices.length > 1 ? 1 : 0];
+    speech.pitch = technical ? 0.86 : 1.04;
+    speech.rate = technical ? 0.93 : 1;
+    speech.onend = speech.onerror = () => {
+      if (speaking.current === speech) {
+        play(false);
+        speaking.current = null;
+      }
+    };
+    speaking.current = speech;
+    play(true);
+    synth.speak(speech);
+  }
+  function dictate(set: (v: string) => void) {
+    stop();
+    warn("");
+    const win = window as Support,
+      C = win.SpeechRecognition || win.webkitSpeechRecognition;
+    try {
+      if (!C) throw Error();
+      const mic = new C();
+      if (!("processLocally" in mic)) throw Error();
+      mic.processLocally = true;
+      mic.lang = "en-US";
+      if (!mic.processLocally) throw Error();
+      ref.current = mic;
+      mic.onresult = (e) => {
+        if (ref.current === mic) {
+          set(e.results[0][0].transcript);
+          warn("Review the transcript, then press Send.");
+        }
+      };
+      mic.onerror = () => {
+        if (ref.current === mic) warn("Could not hear local speech. Check permission or type instead.");
+      };
+      mic.onend = () => {
+        if (ref.current === mic) {
+          ref.current = null;
+          listen(false);
+        }
+      };
+      listen(true);
+      mic.start();
+    } catch {
+      ref.current = null;
+      listen(false);
+      warn("On-device recognition unavailable. Type your question instead.");
+    }
+  }
+  return { speak, stop, dictate, notice, listening, playing };
+}
+export function Voice({
+  voice,
+  ask,
+  busy,
+  text,
+  technical,
+}: {
+  voice: ReturnType<typeof useVoice>;
+  ask: (s: string) => void;
+  busy: boolean;
+  text: string;
+  technical: boolean;
+}) {
+  const [value, set] = useState("");
+  return (
+    <>
+      <form
+        className="st-voice"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy && value.trim()) {
+            voice.stop();
+            ask(value);
+            set("");
+          }
+        }}
+      >
+        <button
+          type="button"
+          disabled={busy}
+          aria-label={voice.listening ? "Stop listening" : "Dictate locally"}
+          onClick={() => (voice.listening ? voice.stop() : voice.dictate(set))}
+        >
+          <Mic size={18} />
+          {voice.listening ? "Stop" : "Talk"}
+        </button>
+        <input
+          aria-label="Operator question"
+          maxLength={350}
+          value={value}
+          onChange={(e) => set(e.target.value)}
+          placeholder="Ask about a line, a loss or an investigation…"
+        />
+        <button aria-label="Send question" disabled={busy || !value.trim()}>
+          <Send size={17} />
+        </button>
+        <button
+          type="button"
+          aria-label={voice.playing ? "Stop voice" : "Read briefing aloud"}
+          onClick={() => (voice.playing ? voice.stop() : voice.speak(text, technical))}
+        >
+          {voice.playing ? <VolumeX size={18} /> : <Volume2 size={18} />}
+        </button>
+      </form>
+      <small role="status">
+        {voice.listening
+          ? "Listening locally…"
+          : voice.notice || "Speech is optional and local only. Check the text before sending."}
+      </small>
+    </>
+  );
+}
