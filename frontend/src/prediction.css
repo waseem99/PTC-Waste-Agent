@@ -1,0 +1,62 @@
+.studio .iq .pr-review {
+  margin-top: 10px;
+  border: 1px solid #315366;
+  background: #091e2d;
+  border-radius: 10px;
+  padding: 11px 14px;
+  color: #ddecf4;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.studio .pr-review .pr-summary,
+.studio .pr-review .pr-fact {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  justify-content: space-between;
+}
+.studio .pr-review .pr-summary b {
+  display: block;
+  font-size: 15px;
+}
+.studio .pr-review .pr-summary span {
+  font-size: 12px;
+  font-weight: 500;
+  color: #bdd2e5;
+}
+.studio .iq .pr-review summary {
+  cursor: pointer;
+  color: #8df1df;
+  padding: 7px 0 1px;
+  font-weight: 600;
+}
+.studio .pr-review .pr-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  padding-top: 12px;
+}
+.studio .pr-review .pr-columns > div {
+  border-top: 2px solid #70adc8;
+  padding-top: 8px;
+}
+.studio .pr-review .pr-columns > div:nth-child(2) {
+  border-color: #6cd6b3;
+}
+.studio .pr-review .pr-columns > div:last-child {
+  border-color: #e6ba75;
+}
+.studio .pr-review .pr-fact {
+  border-top: 1px solid #34505f;
+  padding: 5px 0;
+}
+.studio .iq .pr-review p {
+  color: #bed6e3;
+  margin: 7px 0;
+}
+@container (max-width:760px) {
+  .studio .pr-review .pr-columns {
+    grid-template-columns: 1fr;
+  }
+}

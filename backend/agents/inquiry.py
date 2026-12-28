@@ -1,6 +1,6 @@
 """Provisional specialist advice. No write capability or external inference."""
 
-from backend.agents import decisions, investigation, lab
+from backend.agents import decisions, investigation, lab, review
 from backend.intelligence.common import digest
 
 
@@ -184,8 +184,15 @@ def prepare(eq, role, line, work, book, history):
             )
         )
     messages.append(dict(agent="Technical", text=technical))
+    assessment = review.build(line, work, options, mode, question)
+    if assessment["status"] == "watch" and mode == "monitor":
+        question = assessment["question"]
+        messages[-1]["text"] = question
+    if assessment["options"]:
+        messages[-1]["text"] = assessment["conclusion"] + " " + technical
     return dict(
-        key=digest([key, options]),
+        review=assessment,
+        key=digest([key, options, assessment]),
         mode=mode,
         confidence=confidence,
         messages=messages,

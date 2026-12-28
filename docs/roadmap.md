@@ -98,3 +98,5 @@ WA-024, WA-026 and WA-027 — [Factory demonstration](uat/factory-demo.md) adds 
 WA-024, WA-026 and WA-027 — [Adaptive agent investigation](uat/adaptive-agents.md) adds latest-hour evidence challenges, multi-line review, contextual questions and provisional station checks. [Decision 0038](adr/0038-adaptive-agents.md) limits memory, historical credit and operator authority to synthetic review.
 
 WA-024, WA-026 and WA-027 — [Open shift and agent benchmarks](uat/open-shift.md) adds seeded factory incidents, reversible decisions, simulated portal downloads and outcome scoring. [Decision 0039](adr/0039-open-shift.md) defines the evidence cutoff, comparison and limits of synthetic evaluation.
+
+WA-024, WA-026 and WA-027 — [Predictive review](uat/predictive-review.md) compares shift-end estimates, highlights uncertainty and automatically examines competing signals and simulated responses. [Decision 0040](adr/0040-predictive-review.md) defines the training partitions, advisory margin and evidence limits.

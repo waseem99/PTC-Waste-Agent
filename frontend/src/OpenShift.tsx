@@ -4,6 +4,7 @@ import { request } from "./auth";
 import { type Team, Trace } from "./Team";
 import { Inquiry, type Dialog } from "./Inquiry";
 import type { Row } from "./factory";
+import { selected } from "./Prediction";
 import "./open-shift.css";
 
 type Total = { production: number; waste: number; rate: number };
@@ -37,6 +38,16 @@ type Scores = {
   metrics: Record<string, { total: number; errors: number }>;
   failures: { seed: number; hour: number; line: string | null; metric: string }[];
   diagnosis: { active: number; attempts: number; matches: number };
+  selected: {
+    n: number;
+    mae: number;
+    covered: number;
+    point_missed: number;
+    point_false: number;
+    review_missed: number;
+    review_false: number;
+    misses: Example[];
+  };
   forecast: {
     n: number;
     mae: number;
@@ -90,6 +101,7 @@ function Benchmark({ name, load }: { name: Name; load: (e: Example) => void }) {
     );
   if (!scores) return <p role="status">Checking simulated shifts against the reference rules…</p>;
   const f = scores.forecast,
+    a = scores.selected,
     d = scores.diagnosis;
   return (
     <section aria-label="Agent benchmark results" className="os-score">
@@ -141,30 +153,41 @@ function Benchmark({ name, load }: { name: Name; load: (e: Example) => void }) {
         </article>
         <article>
           <h3>Shift-end error</h3>
-          <strong>{f.mae.toFixed(2)} pp</strong>
+          <strong>{a.mae.toFixed(2)} pp</strong>
           <p>
-            Mean absolute error in percentage points across {f.n} forecasts. Holding the current rate flat
-            scored {f.flat.toFixed(2)} pp.{" "}
-            {f.flat < f.mae
-              ? "The flat estimate performed better."
-              : f.flat === f.mae
-                ? "Both estimates tied."
-                : "The recent pace performed better."}
+            Mean absolute error in percentage points across {a.n} forecasts. Flat rate {f.flat.toFixed(2)} pp
+            · recent pace {f.mae.toFixed(2)} pp.
           </p>
           <div className="os-metric">
-            <span>Critical outcomes detected</span>
+            <span>Inside 90% target range</span>
+            <b>{pct((100 * a.covered) / a.n)}</b>
+          </div>
+          <div className="os-metric">
+            <span>Missed / false alerts</span>
+            <b>Critical ≥ 5%</b>
+          </div>
+          <div className="os-metric">
+            <span>Recent pace</span>
             <b>
-              {f.true_positive} / {f.true_positive + f.false_negative}
+              {f.false_negative} / {f.false_positive}
             </b>
           </div>
           <div className="os-metric">
-            <span>Missed critical outcomes</span>
-            <b>{f.false_negative}</b>
+            <span>Selected estimate</span>
+            <b>
+              {a.point_missed} / {a.point_false}
+            </b>
           </div>
           <div className="os-metric">
-            <span>False alarms</span>
-            <b>{f.false_positive}</b>
+            <span>Review threshold</span>
+            <b>
+              {a.review_missed} / {a.review_false}
+            </b>
           </div>
+          <p>
+            Review allows half the error margin before flagging a projected breach. Lower-confidence crossings
+            stay on watch.
+          </p>
         </article>
       </div>
       <h3>Replay a forecast miss</h3>
@@ -172,7 +195,7 @@ function Benchmark({ name, load }: { name: Name; load: (e: Example) => void }) {
         Open the example at its original cutoff. This replaces the current run. Training critical band ≥ 5%.
       </p>
       <div className="os-examples">
-        {f.misses.map((e) => (
+        {a.misses.map((e) => (
           <button key={e.seed} onClick={() => load(e)}>
             <b>
               Seed {e.seed} · Hour {e.hour} <ArrowRight size={14} />
@@ -424,8 +447,14 @@ export function OpenShift({ rows }: { rows: Row[] }) {
                           ? l.remaining
                             ? "Forecast pending"
                             : "Shift complete"
-                          : "Shift end " + pct(l.forecast)}
+                          : "Shift end " + pct(selected(l)!)}
                       </small>
+                      {l.decision.estimate?.signal === "review" && l.state !== "critical" && (
+                        <small>Review shift-end risk</small>
+                      )}
+                      {l.decision.estimate?.signal === "watch" && l.state !== "critical" && (
+                        <small>Watch shift-end risk</small>
+                      )}
                       <small>
                         Last hour · {data.current[eq].w} / {data.current[eq].p}
                       </small>

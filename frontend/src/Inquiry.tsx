@@ -2,6 +2,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "reac
 import { ArrowRight, MessagesSquare, RotateCcw, Send } from "lucide-react";
 import { type Team } from "./Team";
 import { empty, interpret, state, explain, changeBrief, type Plan } from "./inquiry";
+import { Prediction, projectionText, responseText } from "./Prediction";
 import "./inquiry.css";
 
 type Turn = { label: string; reply: string };
@@ -165,15 +166,19 @@ function Thread({
       );
     const summaryQuery =
       /^(?:what changed|what did i miss|kya badla|kya tabdeeli aayi|kya change hua)[?.!]?$/i.test(q);
-    if (!open && !start && !inside && !summaryQuery) return;
+    const compare = /^(?:compare responses|act now or wait|wait or act|abhi ya baad mein)[?.!]?$/i.test(q);
+    const predict = /^(?:selected forecast|prediction range|forecast range|kitna waste hoga)[?.!]?$/i.test(q);
+    if (!open && !start && !inside && !summaryQuery && !compare && !predict) return;
     if (disabled) return "Wait for the refreshed reports.";
     expand(true);
     edit("");
     if (start) return v.text;
     const r = interpret(plan, memory, q);
-    if (!inside && !r && !summaryQuery) return;
+    if (!inside && !r && !summaryQuery && !compare && !predict) return;
     const reply =
       (summaryQuery ? change || "No new report changes seen since opening this line." : "") ||
+      (compare ? responseText(plan, memory, v.step, v.text) : "") ||
+      (predict && line.state !== "unknown" ? projectionText(line) : "") ||
       r?.reply ||
       explain(team, id, q) ||
       "I can only check this line’s current evidence. Ask a supervisor about anything outside this checklist.";
@@ -233,6 +238,9 @@ function Thread({
           </>
         )}
       </div>
+      {line.state !== "unknown" && (
+        <Prediction line={line} plan={plan} memory={memory} steps={v.steps} current={v.text} />
+      )}
       {restored && <p role="status">{restored}</p>}
       {team.aligned ? (
         <div className="iq-queue" aria-label="Incident priorities">
@@ -332,6 +340,8 @@ function Thread({
                 <button onClick={() => send("Why this check")}>Why this check?</button>
                 <button onClick={() => send("Alternatives")}>Other hypotheses</button>
                 <button onClick={() => send("Shift risk")}>Risk by shift end</button>
+                <button onClick={() => send("Compare responses")}>Compare responses</button>
+                <button onClick={() => send("Forecast range")}>Forecast range</button>
                 <button onClick={clear}>
                   <RotateCcw size={12} /> Reset check
                 </button>

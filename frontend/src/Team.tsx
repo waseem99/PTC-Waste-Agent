@@ -1,3 +1,4 @@
+import { selected as selectedRate, projectionText } from "./Prediction";
 import { Inquiry, type Dialog } from "./Inquiry";
 import { type Discussion, DecisionPanel, type DecisionReview } from "./ShiftReview";
 import { outcome } from "./outcome";
@@ -127,7 +128,7 @@ export function agentAnswer(l: Line, agent: string) {
       ". " +
       summary
     );
-  return summary;
+  return agent === "Waste" && l.decision.estimate ? projectionText(l) + " " + summary : summary;
 }
 export function handover(id: string, l: Line): Packet {
   return {
@@ -147,12 +148,17 @@ export function Outcome({ p }: { p: Pulse }) {
   return <span className={"tm-outcome " + tone}>{label}</span>;
 }
 export function Trace({ l }: { l: Line }) {
-  const points = [...l.observed, ...l.projected],
+  const estimate = l.decision.estimate;
+  // A calibrated endpoint has no hourly trajectory. Draw a dashed guide to it.
+  const points = [...l.observed, ...(estimate ? [estimate.value] : l.projected)],
     floor = Math.min(...points),
     ceiling = Math.max(...points);
   const span = Math.max(0.25, ceiling - floor),
     mid = (ceiling + floor) / 2;
-  const x = (i: number) => 3 + (194 * i) / Math.max(1, points.length - 1);
+  const x = (i: number) =>
+    3 +
+    194 *
+      (estimate && i === l.observed.length ? 1 : i / Math.max(1, l.observed.length + l.projected.length - 1));
   const y = (n: number) => 21 - (30 * (n - mid)) / span;
   const last = l.observed.length - 1;
   const segment = (a: number, b: number) =>
@@ -352,7 +358,7 @@ export function TeamBoard({
                     <Trace l={l} />
                     <span>
                       {l.remaining ? "By " + clock(l.finish) : "Shift complete"}
-                      <b>{l.forecast !== null ? pc(l.forecast) : l.remaining ? "Pending" : "Actual"}</b>
+                      <b>{l.forecast !== null ? pc(selectedRate(l)!) : l.remaining ? "Pending" : "Actual"}</b>
                     </span>
                   </>
                 ) : (
@@ -366,7 +372,7 @@ export function TeamBoard({
       {data && (
         <div className="tm-meta">
           <span>{line ? date(line.start) + " – " + date(line.end) : "Select a line with coverage"}</span>
-          <span>Shift to date · dashed segment projects shift end</span>
+          <span>Shift to date · dashed guide to shift-end estimate</span>
         </div>
       )}
       {data && (

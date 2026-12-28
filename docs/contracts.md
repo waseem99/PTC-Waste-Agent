@@ -123,3 +123,11 @@ Plan a stateless eight-hour synthetic shift, an offline export driver and repeat
 GET /api/v1/studio/open-shift accepts a training seed (1–999999) and up to seven preceding decisions. Each digit advances one hour. Zero observes, 1–4 simulate a D-A response on the corresponding line, 5–8 simulate D-B. Apply a choice only to later hours. Rebuild as of each decision with no future evidence. A pending quality file withholds guidance until a new download. Show only arrived data, receipts, current projections and the comparison against the same seed without responses. No case mutations or supplied file locations.
 
 GET /api/v1/studio/benchmark returns the fixed synthetic suite with separate denominators, errors, counterexamples and calibration results. Both reads are restricted to the synthetic SQLite dashboard. No inference service, live account, timer, machine control, new deployment or shared data writes.
+
+### WA-024 · Predictive review and proactive investigation
+
+Plan a read-only investigation on each existing team read. First compare the fixed forecast with an independent, horizon-specific selector. Then qualify hypotheses and intervention comparisons from the same evidence, show the decision alongside the conversation and exercise replay, challenge and hold behavior.
+
+Known lines add decision.estimate. Preserve forecast, crossing times and existing what-if scenarios as recent-pace references. The selected shift-end estimate reports method, evidence base, validation error and uncertainty when supported. Never apply observation-only calibration to a treated machine, a different data source or an incomplete window. Keep the original decision-rule benchmark independent of the selected projection. Score selected predictions separately against the actual shift end.
+
+Per-machine inquiries add a provisional review with trigger, specialist challenges, competing explanations, evidence gaps and response comparisons. Advisory only. A trigger initiates evidence review without creating a case or advancing a procedure. Missing or disputed evidence, pending case work and unconfirmed scope cannot authorize action. Require explicit physical observations, independent verification and the existing scoped write workflow.

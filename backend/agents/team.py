@@ -5,7 +5,7 @@ from datetime import timedelta
 import os
 from decimal import Decimal, InvalidOperation
 from sqlalchemy import func
-from backend.agents import decisions, inquiry, studio, supervisor
+from backend.agents import decisions, inquiry, projection, review, studio, supervisor
 from backend.ingestion.fleet import PROFILES
 from backend.ingestion.runtime import active_facts
 from backend.intelligence.common import RuleError, begin_read, reflected
@@ -158,6 +158,9 @@ def from_window(rows, sources, end, config, edition, book):
     decision = decisions.assess(rows, end, config, book)
     if not decision:
         return empty
+    estimate = projection.local(rows, decision["outlook"], current["forecast"])
+    decision["estimate"] = estimate
+    decision["comparison"] = review.compare(rows, remaining)
     recent = inquiry.observe(rows)
     if recent["challenge"] and not decision["hold"]:
         decision.update(
@@ -166,6 +169,8 @@ def from_window(rows, sources, end, config, edition, book):
             step="Latest leaders conflict. Reconcile sample IDs and the report hour with Quality.",
         )
         decision["outlook"]["alternatives"] = []
+    if decision["hold"]:
+        decision["comparison"] = {}
     paths, _ = technical_agent(quality, book, decision["candidates"])
     if "rise" in decision["triggers"]:
         waste += f" Hourly rate rose from {decision['previous_hour']:.2f}% to {decision['latest_hour']:.2f}%."

@@ -3,6 +3,7 @@ import { MessagesSquare, ArrowRight } from "lucide-react";
 import { date, fmt } from "./presentation";
 import type { Line } from "./Team";
 import "./shift-review.css";
+import { projectionText } from "./Prediction";
 import { decisionQuery } from "./shiftQuery";
 
 type Crossing = { hours: number | null; at: string | null; limit: number };
@@ -18,6 +19,7 @@ type Lead = {
   action: string;
 };
 export type DecisionReview = {
+  estimate?: import("./Prediction").Estimate | null;
   triggers: string[];
   outlook: {
     available: boolean;
@@ -58,9 +60,11 @@ function confidence(l: Line) {
       " for a flat rate."
     : "No earlier one-hour check available.";
   return (
+    projectionText(l) +
+    " " +
     errors +
     (o.samples && o.caution ? " The flat rate performed better." : "") +
-    " Limited shift history. The projection assumes unchanged production and waste pace."
+    " These checks compare recent pace with a flat rate."
   );
 }
 function lead(c: Lead) {
@@ -82,6 +86,8 @@ export function explainDecision(l: Line, topic: string) {
     o = d.outlook;
   if (topic === "risk")
     return (
+      projectionText(l) +
+      " At recent pace · " +
       crossing("Warning", o.warning, o.available) +
       ". " +
       crossing("Critical", o.critical, o.available) +
@@ -347,7 +353,7 @@ export function DecisionPanel({
             <b>Shift end · {date(line.finish)}</b>
             {o.available && (
               <>
-                <p>If future waste falls 20% at unchanged production</p>
+                <p>Recent pace scenario · if future waste falls 20% at unchanged production</p>
                 <table>
                   <thead>
                     <tr>
