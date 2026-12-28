@@ -167,6 +167,7 @@ function Console({
   const fleet = useFleet(items, role);
   const team = useTeam(role);
   const discussion = useRef<Discussion>(null);
+  const agentDialog = useRef<import("./Inquiry").Dialog>(null);
   function inspectShift(packet: Packet) {
     const target = rows.find((r) => r.machine.id === packet.eq);
     if (!target || refresh || busy) return;
@@ -391,6 +392,7 @@ function Console({
     }
     display(undefined);
     if (/^(forget|clear conversation|start over)$/.test(normalized)) {
+      agentDialog.current?.clear();
       save([]);
       remember(undefined);
       savePick({});
@@ -439,6 +441,16 @@ function Console({
     ) {
       if (anchor.current) resume(anchor.current.id, anchor.current.cid);
       else handoverDesk();
+      return;
+    }
+    const provisional = agentDialog.current?.ask(question);
+    if (provisional) {
+      respond(question, {
+        row,
+        view: "Briefing",
+        text: "Technical Agent · " + name + " · " + provisional,
+        source: "Provisional investigation · confirm in a measured case",
+      });
       return;
     }
     const agentQ = question.toLowerCase().replace(/[.?!؟۔]+$/, "");
@@ -861,6 +873,8 @@ function Console({
           desk={handoverDesk}
           team={team}
           discussion={discussion}
+          role={role}
+          agentDialog={agentDialog}
           ask={ask}
           rows={rows}
           row={row}

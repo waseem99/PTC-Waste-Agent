@@ -1,3 +1,4 @@
+import { Inquiry, type Dialog } from "./Inquiry";
 import { type Discussion, DecisionPanel, type DecisionReview } from "./ShiftReview";
 import { outcome } from "./outcome";
 import { useEffect, useState, useRef } from "react";
@@ -193,6 +194,8 @@ export function TeamBoard({
   rows,
   row,
   discussion,
+  role,
+  agentDialog,
   ask,
   choose,
   inspect,
@@ -204,6 +207,8 @@ export function TeamBoard({
   team: ReturnType<typeof useTeam>;
   rows: Row[];
   row: Row;
+  role: string;
+  agentDialog: import("react").Ref<Dialog>;
   discussion: import("react").Ref<Discussion>;
   ask: (question: string) => void;
   choose: (r: Row) => void;
@@ -363,6 +368,29 @@ export function TeamBoard({
           <span>{line ? date(line.start) + " – " + date(line.end) : "Select a line with coverage"}</span>
           <span>Shift to date · dashed segment projects shift end</span>
         </div>
+      )}
+      {data && (
+        <Inquiry
+          control={agentDialog}
+          team={data}
+          id={row.machine.id}
+          role={role}
+          name={(id) => rows.find((r) => r.machine.id === id)?.machine.name || id}
+          choose={(id) => {
+            const target = rows.find((r) => r.machine.id === id);
+            if (target) choose(target);
+          }}
+          disabled={busy}
+          resume={desk}
+          handoff={
+            line
+              ? (notes) => {
+                  const packet = handover(row.machine.id, line);
+                  inspect({ ...packet, answers: [...packet.answers, ...notes] });
+                }
+              : undefined
+          }
+        />
       )}
       {urgent && (
         <div className="tm-flag">

@@ -5,7 +5,7 @@ from datetime import timedelta
 import os
 from decimal import Decimal, InvalidOperation
 from sqlalchemy import func
-from backend.agents import decisions, studio, supervisor
+from backend.agents import decisions, inquiry, studio, supervisor
 from backend.ingestion.fleet import PROFILES
 from backend.ingestion.runtime import active_facts
 from backend.intelligence.common import RuleError, begin_read, reflected
@@ -152,11 +152,27 @@ def brief(conn, eq, end, config, tab):
     decision = decisions.assess(rows, end, config, book)
     if not decision:
         return empty
+    recent = inquiry.observe(rows)
+    if recent["challenge"] and not decision["hold"]:
+        decision.update(
+            hold="disagreement",
+            candidates=[],
+            step="Latest leaders conflict. Reconcile sample IDs and the report hour with Quality.",
+        )
+        decision["outlook"]["alternatives"] = []
     paths, _ = technical_agent(quality, book, decision["candidates"])
     if "rise" in decision["triggers"]:
         waste += f" Hourly rate rose from {decision['previous_hour']:.2f}% to {decision['latest_hour']:.2f}%."
     technical = decision["step"]
-    if decision["hold"] == "disagreement":
+    if recent["challenge"]:
+        quality["message"] = (
+            "Latest waste leaders · "
+            + ", ".join(recent["latest_waste"])
+            + ". Latest inspection leaders · "
+            + ", ".join(recent["latest_quality"])
+            + ". Reconcile the same hour with Quality."
+        )
+    elif decision["hold"] == "disagreement":
         quality["message"] = (
             "Waste leads on "
             + ", ".join(decision["waste_leaders"])
@@ -171,6 +187,7 @@ def brief(conn, eq, end, config, tab):
     ]
     return dict(
         **current,
+        recent=recent,
         decision=decision,
         state=state,
         start=iso(end - elapsed * H),

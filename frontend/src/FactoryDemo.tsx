@@ -1,3 +1,4 @@
+import { Inquiry, type Dialog } from "./Inquiry";
 import { useEffect, useRef, useState } from "react";
 import {
   Activity,
@@ -73,7 +74,17 @@ function answer(data: Frame, id: string, input: string, name: Name) {
   return "Ask about shift risk, quality, the next check or the outcome. This rehearsal cannot issue commands.";
 }
 
-function Exchange({ data, id, name }: { data: Frame; id: string; name: Name }) {
+function Exchange({
+  data,
+  id,
+  name,
+  control,
+}: {
+  control: import("react").RefObject<Dialog | null>;
+  data: Frame;
+  id: string;
+  name: Name;
+}) {
   const [query, edit] = useState(""),
     [reply, set] = useState("");
   const line = data.team.lines[id];
@@ -81,7 +92,7 @@ function Exchange({ data, id, name }: { data: Frame; id: string; name: Name }) {
   const work = data.team.command.lines[id];
   const action = id === focus && data.case?.saved;
   const ask = (s: string) => {
-    set(answer(data, id, s.trim(), name));
+    set(control.current?.ask(s) || answer(data, id, s.trim(), name));
     edit("");
   };
   return (
@@ -334,6 +345,7 @@ function Ledger({ data, name }: { data: Frame; name: Name }) {
 }
 
 function Player({ story, rows, reset }: { story: Story; rows: Row[]; reset: () => void }) {
+  const control = useRef<Dialog>(null);
   const watch = story === "watch",
     limit = watch ? 24 : 10;
   const [cursor, go] = useState(1),
@@ -501,7 +513,20 @@ function Player({ story, rows, reset }: { story: Story; rows: Row[]; reset: () =
               busy={busy}
               key={data.frame}
             />
-            <Exchange key={id + data.frame} data={data} name={name} id={id} />
+            <Exchange control={control} key={id + data.frame} data={data} name={name} id={id} />
+          </div>
+          <div onFocus={() => play(false)}>
+            <Inquiry
+              team={data.team}
+              id={id}
+              name={name}
+              choose={(eq) => {
+                play(false);
+                pick(eq);
+              }}
+              control={control}
+              disabled={busy || error}
+            />
           </div>
           <Ledger data={data} name={name} />
         </>

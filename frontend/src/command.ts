@@ -29,7 +29,13 @@ export type Work = {
   awaiting: number;
   verified: number;
 };
-export type Command = { leaders: string[]; reason: string; lines: Record<string, Work> };
+export type Command = {
+  inquiries?: Record<string, import("./inquiry").Plan>;
+  queue?: { ids: string[]; reason: string }[];
+  leaders: string[];
+  reason: string;
+  lines: Record<string, Work>;
+};
 
 export function notices(command?: Command) {
   if (!command) return [];

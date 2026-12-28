@@ -609,3 +609,4 @@ import "./shift-lab";
 import "./command";
 
 import "./factory-demo";
+import "./inquiry";
