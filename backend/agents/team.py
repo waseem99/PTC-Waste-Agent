@@ -119,12 +119,19 @@ def brief(conn, eq, end, config, tab):
     empty = dict(
         state="unknown", rate=None, forecast=None, end=iso(end) if end else None
     )
-    anchor, length, warn, critical = config
     if not end or end.minute or end.second or end.microsecond:
         return empty
+    rows, _, sources = supervisor.evidence(conn, eq, end)
+    edition, book = studio.active(studio.versions(conn, tab, eq, studio.BOOK), eq)
+    return from_window(rows, sources, end, config, edition, book)
+
+
+def from_window(rows, sources, end, config, edition, book):
+    """Shared decision path for scoped reports and isolated training exports."""
+    empty = dict(state="unknown", rate=None, forecast=None, end=iso(end))
+    anchor, length, warn, critical = config
     elapsed = (end.hour - anchor) % length or length
     remaining = length - elapsed
-    rows, _, sources = supervisor.evidence(conn, eq, end)
     rows = rows[-elapsed:]
     current = project(rows, remaining)
     if (
@@ -148,7 +155,6 @@ def brief(conn, eq, end, config, tab):
             else " Need three complete hours to project."
         )
     quality = quality_agent(rows)
-    edition, book = studio.active(studio.versions(conn, tab, eq, studio.BOOK), eq)
     decision = decisions.assess(rows, end, config, book)
     if not decision:
         return empty

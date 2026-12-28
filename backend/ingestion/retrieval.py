@@ -141,6 +141,7 @@ def validate(kind, item, hour, mapping):
         for r in rows
     ):
         raise RuleError("invalid_counts")
+    return rows
 
 
 def require_local(engine):

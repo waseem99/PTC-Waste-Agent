@@ -496,6 +496,23 @@ def router(engine):
         except RuleError as exc:
             fail(exc)
 
+    @api.get("/studio/open-shift")
+    def open_shift_frame(seed: int = Query(ge=1, le=999999), choices: str = Query("", max_length=7, pattern="^[0-8]*$")):
+        from backend.agents.open_shift import play
+        if engine.dialect.name != "sqlite":
+            fail(RuleError("forbidden"))
+        try:
+            return play(seed, choices)
+        except RuleError as exc:
+            fail(exc)
+
+    @api.get("/studio/benchmark")
+    def shift_benchmark():
+        from backend.agents.shift_benchmark import fixed
+        if engine.dialect.name != "sqlite":
+            fail(RuleError("forbidden"))
+        return fixed()
+
     @api.get("/studio/practice")
     def practice(equipment_id:str, role:Literal["manager","operator","reviewer"], story:str, response:str="scripted"):
         from backend.agents import lab

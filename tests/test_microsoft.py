@@ -87,6 +87,8 @@ def test_verified_sandbox_enforces_role_scope_and_owner(db,identity):
         assert c.get("/api/v1/verified/me").status_code==401
         assert c.get("/api/v1/workspace",headers=manager).status_code==404
         assert c.get("/api/v1/studio/factory?story=watch&frame=1",headers=manager).status_code==404
+        for path in ("open-shift?seed=42","benchmark"):
+            assert c.get("/api/v1/studio/"+path,headers=manager).status_code==404
         assert c.get("/api/v1/demo-summary",headers=manager).status_code==404
         assert c.get(base,headers=outsider).status_code==403
         assert c.get(base,headers=manager).status_code==200

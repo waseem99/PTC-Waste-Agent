@@ -96,3 +96,5 @@ WA-024, WA-026 and WA-027 — [Command centre acceptance](uat/agent-command.md) 
 WA-024, WA-026 and WA-027 — [Factory demonstration](uat/factory-demo.md) adds three guided outcomes and continuous observation over a repeating day. [Decision 0037](adr/0037-factory-demo.md) explains the isolated clock, generated evidence and simulated roles. Live integration and operational sign-off remain separate.
 
 WA-024, WA-026 and WA-027 — [Adaptive agent investigation](uat/adaptive-agents.md) adds latest-hour evidence challenges, multi-line review, contextual questions and provisional station checks. [Decision 0038](adr/0038-adaptive-agents.md) limits memory, historical credit and operator authority to synthetic review.
+
+WA-024, WA-026 and WA-027 — [Open shift and agent benchmarks](uat/open-shift.md) adds seeded factory incidents, reversible decisions, simulated portal downloads and outcome scoring. [Decision 0039](adr/0039-open-shift.md) defines the evidence cutoff, comparison and limits of synthetic evaluation.

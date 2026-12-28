@@ -115,3 +115,11 @@ Plan in the existing scoped team read. Reconcile shift and latest observations, 
 The command response gains a queue of tied priority groups and per-line inquiry snapshots. Each snapshot binds its role, machine, edition, source evidence, tasks and verified experience. Counts from different feeds stay separate. Same-hour agreement supports inspection only. Hold recommendations on missing or contradictory evidence. Never infer a channel, a measurement, an approved intervention or causality. Only explicit sample, channel and product selections enable scoped advice.
 
 A local conversation may replay a bounded sequence of recognized training observations against an identical snapshot. Do not cache free text or server case contents. Drop stale drafts on evidence change. Real case operations remain exclusively in existing scoped, versioned workflows. No autonomous writes or model access.
+
+### WA-024 · Seeded open shift and decision checks
+
+Plan a stateless eight-hour synthetic shift, an offline export driver and repeatable agent scoring. Check replay, mixed incidents, delayed observations and branching first. Then connect the same read-only agent conversation and compare executed scenarios with independent expectations.
+
+GET /api/v1/studio/open-shift accepts a training seed (1–999999) and up to seven preceding decisions. Each digit advances one hour. Zero observes, 1–4 simulate a D-A response on the corresponding line, 5–8 simulate D-B. Apply a choice only to later hours. Rebuild as of each decision with no future evidence. A pending quality file withholds guidance until a new download. Show only arrived data, receipts, current projections and the comparison against the same seed without responses. No case mutations or supplied file locations.
+
+GET /api/v1/studio/benchmark returns the fixed synthetic suite with separate denominators, errors, counterexamples and calibration results. Both reads are restricted to the synthetic SQLite dashboard. No inference service, live account, timer, machine control, new deployment or shared data writes.
