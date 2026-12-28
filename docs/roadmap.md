@@ -68,3 +68,5 @@ WA-021, WA-024 and WA-034 — [Factory comparisons](factory-review.md) and [deci
 WA-024 — [Decision review](decision-review.md) and [decision 0023](adr/0023-decision-review.md) cover synthetic scenarios, objective-based triage, time comparisons, management summaries and historical report health.
 
 WA-024, WA-015, WA-018 and WA-034 — [Production analyst review](analyst-review.md) and [decision 0024](adr/0024-production-analyst.md) cover synthetic prioritization, multi-machine scenarios, aligned evidence and action comparisons.
+
+WA-024, WA-028, WA-035 and WA-037 — [Historical advisor review](uat/advisor.md) covers scoped daily plans, premise checks, exceptions and forecast comparisons. See [decision 0025](adr/0025-review-plans.md) and the [two-archive worker check](release/worker-review.md). Tenant integration and human acceptance remain open.

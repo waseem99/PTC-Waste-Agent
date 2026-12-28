@@ -176,9 +176,20 @@ export default function Assistant(props: Props) {
           </button>
         )}
         {(turns.length
-          ? ["Top defects", "Highest waste hour", "Hours above target", "Unplanned stops", "Open cases"]
+          ? [
+              ...(last?.plan
+                ? ["Challenge your recommendation", "Compare alternatives", "What if we try 20% instead?"]
+                : ["Daily management briefing"]),
+              "Top defects",
+              "Highest waste hour",
+              "Hours above target",
+              "Unplanned stops",
+              "Open cases",
+            ]
           : [
               "What needs attention?",
+              "Daily management briefing",
+              "Which machines look unusual?",
               "Factory summary",
               "What if we reduce factory waste by 10%?",
               "Prioritize machines for downtime",

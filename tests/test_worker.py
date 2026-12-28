@@ -304,3 +304,41 @@ def test_worker_gate_requires_complete_job_inventory():
             prerequisites({k: v for k, v in jobs.items() if k != name}, False)
         with pytest.raises(ValueError):
             prerequisites({**jobs, name: {"result": "cancelled"}}, False)
+
+
+def test_jobs_pair_excludes_legacy_and_rejects_changed_archives(tmp_path):
+    from release.worker_pair import ARCHIVES, selection, verify
+    from release.worker_review import checksum
+    revision = "d" * 40
+    files, scans = {}, {}
+    for i, (role, name) in enumerate(ARCHIVES.items()):
+        (tmp_path / name).write_text(role)
+        files[name] = checksum(tmp_path / name)
+        scans[role] = dict(commit=revision, image_id="sha256:" + str(i)*64, role=role,
+                           severity_matches=dict(high=0, critical=0, unknown=0), policy_passed=True,
+                           production_authorized=False, unknown_severity_review_required=False)
+    private = dict(commit=revision, deployment_authorized=False, production_authorized=False,
+                   files={**files, "functions-image.tar.gz": "a"*64},
+                   images=dict(api=scans["private-api"]["image_id"], functions="sha256:" + "2"*64))
+    worker = dict(commit=revision, runtime="jobs-synthetic", files=files,
+                  image_id=scans["private-worker"]["image_id"], production_authorized=False)
+    pair = selection(revision, private, worker, scans)
+    receipt = dict(commit=revision, run_id="17", status="worker_engineering_review_passed",
+                   functions_selected=False, production_authorized=False, deployment_authorized=False,
+                   review_archives=pair)
+    verify(tmp_path, receipt, revision, "17")
+    for key, value in (("run_id", "18"), ("functions_selected", True), ("deployment_authorized", True)):
+        with pytest.raises(ValueError):
+            verify(tmp_path, {**receipt, key: value}, revision, "17")
+    extra = tmp_path / "functions-image.tar.gz"
+    extra.touch()
+    with pytest.raises(ValueError):
+        verify(tmp_path, receipt, revision, "17")
+    extra.unlink()
+    (tmp_path / "worker.tar.gz").write_text("changed")
+    with pytest.raises(ValueError):
+        verify(tmp_path, receipt, revision, "17")
+    for role in ARCHIVES:
+        bad = {**scans[role], "severity_matches": dict(high=0, critical=0, unknown=1)}
+        with pytest.raises(ValueError):
+            selection(revision, private, worker, {**scans, role: bad})

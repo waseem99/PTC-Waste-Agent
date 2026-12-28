@@ -200,3 +200,24 @@ def test_analytics_reflects_once_without_caching_data(db, monkeypatch):
     assert len(calls) == 2
     assert second["points"] == first["points"]
     assert second["forecast"]["projection"][0]["with_action"] == second["forecast"]["projection"][0]["no_action"]
+
+
+def test_extended_history_drift_and_rolling_comparison():
+    rows = points(180)
+    for i, row in enumerate(rows):
+        row["rate"] = 2 if i < 140 else 8
+    result = forecast(rows, 7, 10)
+    # Independent seven-day moving baseline at every historical prediction origin.
+    for h, test in enumerate(result["backtest"], 1):
+        errors = []
+        for i in range(28, 181 - h):
+            estimate = sum(x["rate"] for x in rows[i - 7:i]) / 7
+            errors.append(abs(estimate - rows[i + h - 1]["rate"]))
+        assert test["samples"] == len(errors)
+        assert test["rolling_mae_pp"] == pytest.approx(sum(errors)/len(errors), abs=1e-6)
+        assert test["rolling_mae_pp"] < test["linear_mae_pp"]
+    assert forecast(list(reversed(rows)), 7, 10) == result
+    assert not forecast(rows + [rows[-1]], 7, 10)["projection"]
+    for p in result["projection"]:
+        assert 0 <= p["lower"] <= p["no_action"] <= p["upper"] <= 100
+        assert p["with_action"] == pytest.approx(.9*p["no_action"], abs=1e-6)
