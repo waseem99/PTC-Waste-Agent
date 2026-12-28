@@ -25,6 +25,20 @@ class Review(BaseModel):
     tick: int | None = Field(default=None, ge=0, le=96)
     story: Literal["rise", "gap", "recover", "repeat"] = "rise"
     model: bool = False
+    hints: tuple[
+        Literal[
+            "paused",
+            "losses",
+            "repeat",
+            "inspection",
+            "trend",
+            "missing",
+            "quality",
+            "downtime",
+            "next",
+        ],
+        ...,
+    ] = Field(default=(), max_length=6)
     focus: Literal["auto", "history", "quality", "stops", "tags", "trend"] = "auto"
 
 
@@ -215,6 +229,7 @@ def analyze(
     simulated=False,
     focus="auto",
     model=False,
+    hints=(),
 ):
     prev, cur = block(rows[:8]), block(rows[8:])
     last = rows[8:]
@@ -295,7 +310,9 @@ def analyze(
         order.append("quality")
     permitted = order[:1] if gaps else order
     selected = (
-        shift_model.choose(permitted, signals) if model and focus == "auto" else None
+        shift_model.choose(permitted, {**signals, "hints": hints})
+        if model and focus == "auto"
+        else None
     )
     if selected not in permitted:
         selected = None
@@ -341,10 +358,16 @@ def analyze(
         gaps=gaps,
         signals=signals,
         order=order,
+        baseline=permitted[0],
         memory=memory,
         library=knowledge(book),
-        model_available=bool(shift_model.config()),
-        engine="local model" if selected else "rules fallback" if model else "rules",
+        model_available=bool(shift_model.provider()),
+        provider=shift_model.provider(),
+        engine=("Azure OpenAI" if shift_model.provider() == "azure" else "local model")
+        if selected
+        else "rules fallback"
+        if model
+        else "rules",
     )
 
 
@@ -394,7 +417,13 @@ def plan(engine, principal, body):
     eq = body.equipment_id
     authorize(principal, eq, {"manager", "operator", "reviewer"})
     if body.tick is not None:
-        return replay(eq, body.tick, body.story, body.focus, body.model)
+        return replay(
+            eq,
+            body.tick,
+            body.story,
+            body.focus,
+            body.model and shift_model.provider() != "azure",
+        )
     end = utc(body.end)
     if end.minute or end.second or end.microsecond:
         raise RuleError("whole_hour_required")
@@ -406,5 +435,15 @@ def plan(engine, principal, body):
         rows, stops, source_ids = evidence(conn, eq, end)
         book, memory = handover(conn, eq, principal)
     return analyze(
-        eq, end, rows, stops, source_ids, book, memory, False, body.focus, body.model
+        eq,
+        end,
+        rows,
+        stops,
+        source_ids,
+        book,
+        memory,
+        False,
+        body.focus,
+        body.model,
+        body.hints,
     )

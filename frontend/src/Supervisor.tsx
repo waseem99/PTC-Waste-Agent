@@ -15,6 +15,7 @@ import {
   explanation,
   alternatives,
 } from "./shift";
+import { focusHints } from "./observations";
 import "./shift.css";
 
 type Scope = { eq: string; role: string; end: string };
@@ -92,7 +93,15 @@ export function Supervisor({
     show(undefined);
     fail("");
     const usingModel = !!model && !replay;
-    readShift(eq, end, role, usingModel || replay ? "auto" : query.focus, replay, usingModel)
+    readShift(
+      eq,
+      end,
+      role,
+      usingModel || replay ? "auto" : query.focus,
+      replay,
+      usingModel,
+      usingModel ? focusHints(query.question) : [],
+    )
       .then((p) => {
         if (!live) return;
         show(p);
@@ -166,7 +175,9 @@ export function Supervisor({
           <>
             <small>Rolling 8h · ends {date(end)}</small>
             {enabled && data?.model_available && (
-              <button onClick={() => route((n) => n + 1)}>Ask local model to rank checks</button>
+              <button onClick={() => route((n) => n + 1)}>
+                Ask {data.provider === "azure" ? "Azure OpenAI" : "local model"} to rank checks
+              </button>
             )}
             <button onClick={() => simulate({ tick: 0, story: "rise" })}>Practice replay</button>
           </>
@@ -185,7 +196,21 @@ export function Supervisor({
           </button>
         </p>
       ) : data ? (
-        <Report chat={chat} p={data} open={onOpen} diagnose={onDiagnose} />
+        <>
+          {model > 0 && !replay && (
+            <section className="fp" aria-label="Ranking comparison">
+              <small>{data.engine} · Evidence checks only</small>
+              <p>
+                Rules first · {data.baseline && labels[data.baseline]} → Selected · {labels[data.order[0]]}
+              </p>
+              <small>
+                Focus · {focusHints(query.question).join(", ") || "Automatic"} · All figures come from the
+                reports.
+              </small>
+            </section>
+          )}
+          <Report chat={chat} p={data} open={onOpen} diagnose={onDiagnose} />
+        </>
       ) : (
         <p role="status">Checking hourly evidence…</p>
       )}

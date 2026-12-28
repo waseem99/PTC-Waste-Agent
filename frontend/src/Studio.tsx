@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { Activity, AudioLines, Expand, Minimize } from "lucide-react";
+import { Activity as ActivityIcon, AudioLines, Expand, Minimize } from "lucide-react";
 import { type Equipment, type Case } from "./main";
 import { date, fmt, type WindowRange } from "./presentation";
 import { readRows, type Row, value } from "./factory";
@@ -19,11 +19,14 @@ import { consult, type Draft, type Packet } from "./continuity";
 import { bundle, type Bundle, type Context } from "./dialogue";
 import { technicalQuestion } from "./advice";
 import { FollowUp, useFleet } from "./FollowUp";
+import { Activity } from "./Activity";
+import { observation } from "./observations";
 import "./studio.css";
 const tabs = [
   "Briefing",
   "Planner",
   "Follow-up",
+  "Activity",
   "Status",
   "Diagnose",
   "Categories",
@@ -78,7 +81,7 @@ export function Studio(p: Props) {
   }, [p.items, p.range, version]);
   return rows.length ? (
     <Console
-      key={version}
+      key={p.role + "/" + version}
       {...p}
       rows={rows}
       refresh={
@@ -122,6 +125,7 @@ function Console({
   const [last, remember] = useState<Reply>(),
     [busy, wait] = useState(false),
     [full, expand] = useState(false);
+  const anchor = useRef<{ id: string; cid: string } | undefined>(undefined);
   const planner = useRef<InvestigationChat>(null);
   const [packet, carry] = useState<Packet>();
   const [draft, propose] = useState<Draft>();
@@ -178,6 +182,7 @@ function Console({
 
   useEffect(() => {
     if (!session || !technical) return;
+    anchor.current = { id: row.machine.id, cid: session.case_id };
     const key = [session.case_id, session.version, session.pinned !== null, session.advice?.step].join("/");
     if (key !== sessionVersion.current) {
       sessionVersion.current = key;
@@ -238,6 +243,7 @@ function Console({
     say(
       {
         Briefing: intro.text,
+        Activity: "Review new evidence, unresolved questions and saved shift handovers.",
         "Follow-up": "Checking linked investigations across all lines. Results require independent review.",
         Planner: "Reviewing two eight-hour windows…",
         Status: description(r),
@@ -255,6 +261,7 @@ function Console({
     );
   }
   function resume(id: string, cid: string) {
+    sessionVersion.current = "";
     const target = rows.find((r) => r.machine.id === id);
     if (!target) return;
     savePick({ ...picks, [id]: cid });
@@ -289,6 +296,7 @@ function Console({
       save([]);
       remember(undefined);
       savePick({});
+      anchor.current = undefined;
       change("Briefing");
       return;
     }
@@ -318,6 +326,23 @@ function Console({
       change("Follow-up");
       return;
     }
+    if (
+      /^(?:agent activity|activity centre|what happened while i was away|show shared signals|what do the lines have in common|background checks|agent ki activity|مشترکہ نقائص)[?؟.]*$/i.test(
+        question,
+      )
+    ) {
+      change("Activity");
+      return;
+    }
+    if (
+      /^(?:resume (?:my |the )?(?:investigation|case)|where were we|back to (?:my|the) case|wapis case|کیس پر واپس)[?؟.]*$/i.test(
+        question,
+      )
+    ) {
+      if (anchor.current) resume(anchor.current.id, anchor.current.cid);
+      else say("No saved investigation in this conversation. Choose a case first.");
+      return;
+    }
     if (view === "Planner") {
       const answer = question.toLowerCase().replace(/[.?!؟۔]+$/, "");
       const choice = /^(yes|yes i checked|haan|han|جی ہاں|ہاں)$/.test(answer)
@@ -340,10 +365,23 @@ function Console({
     if (technical) {
       const pulse = lib.result?.pulse[picks[row.machine.id]];
       const detailed = technicalQuestion(question, session, pulse);
-      const reply = detailed ? { text: detailed, draft: undefined } : consult(question, session, pulse);
+      const reply = detailed
+        ? { text: detailed, draft: undefined }
+        : (consult(question, session, pulse) ?? observation(question, session, pulse));
       if (reply) {
         const text = reply.draft && !enabled ? "Read-only session. No changes made." : reply.text;
-        propose(enabled ? reply.draft : undefined);
+        propose(
+          enabled
+            ? (reply.draft ??
+                ("uncertain" in reply &&
+                reply.uncertain &&
+                session &&
+                draft?.id === session.case_id &&
+                draft.version === session.version
+                  ? { id: draft.id, version: draft.version }
+                  : undefined))
+            : undefined,
+        );
         respond(question, {
           text,
           row,
@@ -489,7 +527,7 @@ function Console({
     >
       <div className="st-top">
         <strong>
-          <Activity size={17} /> Operator mode
+          <ActivityIcon size={17} /> Operator mode
         </strong>
         <small>
           Synthetic · {date(range.start)} – {date(range.end)}
@@ -744,6 +782,20 @@ function Console({
         ))}
       {(view === "Briefing" || view === "Follow-up") && !refresh && (
         <FollowUp fleet={fleet} open={open} compact={view === "Briefing"} investigate={resume} />
+      )}
+      {view === "Activity" && (
+        <Activity
+          items={items}
+          role={role}
+          selected={row.machine.id}
+          follow={() => change("Follow-up")}
+          inspect={(id) =>
+            change(
+              "Planner",
+              rows.find((r) => r.machine.id === id),
+            )
+          }
+        />
       )}
       {view === "Status" && (
         <div className="studio-split">

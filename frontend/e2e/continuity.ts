@@ -178,7 +178,11 @@ export function continuityTests() {
     await click("Confirm and begin review");
     await click("Physical defect confirmed");
     await expect(field("Observed sample index")).toBeVisible();
-    await ask("reading 95");
+    await ask("I checked again, the reading was 95");
+    await expect(field("Observed sample index")).toHaveValue("95");
+    await ask("not sure");
+    await expect(field("Observed sample index")).toHaveValue("");
+    await ask("The actual reading was 95");
     await expect(field("Observed sample index")).toHaveValue("95");
     expect(writes).toHaveLength(2);
     await field("Evidence reference").fill("S1");
@@ -189,6 +193,13 @@ export function continuityTests() {
     await expect(field("Observed sample index")).toHaveValue("51");
     await field("Evidence reference").fill("S2");
     await click("Confirm correction");
+    await expect(panel).toContainText("last saved 51");
+    await expect(panel.getByLabel("Investigation branches")).toBeVisible();
+    await panel.getByLabel("Investigation branches").screenshot({ path: dir + "/activity-tree.png" });
+    await ask("line one waste rate and output");
+    await expect(panel.getByLabel("Answer evidence")).toContainText("Waste rate");
+    await ask("where were we");
+    await expect(field("Measured case")).toHaveValue(id);
     await expect(panel).toContainText("last saved 51");
     await ask("why this check and what worked before");
     await expect(panel.locator(".st-hero")).toContainText("Cause unconfirmed");

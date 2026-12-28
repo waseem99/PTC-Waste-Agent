@@ -69,3 +69,7 @@ First rehearse a measured synthetic breach, a planner handoff, a disputed sample
 ### Synthetic adaptive review
 
 The scoped pulse read includes latest (two complete eight-hour waste windows ending at the newest active report, or null). This is independent of the applied selection. The studio read adds advisory branches and comparable case summaries per visible run. No writes or model requests occur on either read. Missing evidence or revision conflicts suspend recommendations. Advisory comparisons never establish causation or authorize actions.
+
+### Synthetic agent operations
+
+GET /api/v1/studio/activity takes one demo role and returns a read-only four-line review, aligned co-observations, recommended checks, and recent scheduled briefings for supervisors. Scheduled work is separately opt-in and records advisory summaries only. The existing explicit shift POST accepts a bounded set of intent hints. The optional Azure adapter may select one eligible check, with no prose, calculations, case identifiers, report data or raw conversation leaving the application. No provider call occurs on GET, in the scheduler or during Azure replay.

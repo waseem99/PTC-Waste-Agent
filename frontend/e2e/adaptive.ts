@@ -80,8 +80,9 @@ test("adaptive | multilingual requests, scoped follow-ups and baseline", async (
   for (const lang of patterns)
     for (const form of lang.prompts)
       for (let i = 1; i <= 4; i++)
-        for (let a = 0; a < 5; a++)
-          for (let b = a + 1; b < 6; b++) {
+        for (let a = 0; a < 6; a++)
+          for (let b = 0; b < 6; b++) {
+            if (a === b) continue;
             const text = form
               .replace("#", String(i))
               .replace("@", lang.fields[a] + lang.join + lang.fields[b]);
@@ -98,7 +99,7 @@ test("adaptive | multilingual requests, scoped follow-ups and baseline", async (
             if ((await plan(text, undefined, false)).intent) baseline++;
             calls++;
           }
-  expect(unique.size).toBe(1080);
+  expect(unique.size).toBe(2160);
   for (const question of [
     "Combined waste rate and downtime for DEMO-01 and DEMO-03",
     "If DEMO-03 reduces waste by 20%, what would the combined waste rate be?",

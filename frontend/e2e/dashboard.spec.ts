@@ -398,3 +398,4 @@ import "./reasoning";
 import "./shift";
 import {continuityTests} from "./continuity";continuityTests();
 import "./adaptive";
+import "./operations";

@@ -248,6 +248,14 @@ def test_diagnosis_and_independent_evidence(client, monkeypatch):
         same_scope=True,
     )
     assert approve()["status"] == "closed"
+
+    def watch(periods):
+        monkeypatch.setenv("DEMO_WATCH_PERIODS", str(periods))
+        data = c.get("/api/v1/studio/activity", params={"role": "manager"}).json()
+        return data["lines"][EQ]["watch"]
+
+    assert watch(2)["sustained"] == 1
+    assert watch(3)["waiting"] == 1
     effect = get(c)["effects"][case]
     assert effect["action"] == "TEST-02"
     memory = handover()

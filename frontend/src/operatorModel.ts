@@ -58,6 +58,20 @@ type Revision = {
   status: string;
   payload: {
     base: number;
+    preview?: {
+      reports: number;
+      skipped: number;
+      comparisons: number;
+      changed: number;
+      added: number;
+      removed: number;
+      unknown: string[];
+      conflicts: string[];
+      duplicates: string[][];
+      parameter_changes: number;
+      affected_sessions: number;
+      examples: { at: string; tag: string; channel: string; before: string[]; after: string[] }[];
+    };
     rehearsal?: { scenarios: number; removed: string[] };
     reviewer?: string;
     source: string;

@@ -82,3 +82,5 @@ WA-024, WA-026 and WA-027 — [Shift planner rehearsal](uat/shift-supervisor.md)
 WA-024, WA-026 and WA-027 — [Continuous investigation rehearsal](uat/investigation-loop.md) connects the rolling review, scoped technical findings, competing signals, correction history and fleet follow-up. [Decision 0030](adr/0030-investigation-loop.md) describes synthetic limits, controlled handoff and human verification.
 
 WA-024 and WA-026 — [Adaptive review](uat/adaptive-review.md) covers compound questions, latest hourly evidence, scoped priorities and case comparisons. [Decision 0031](adr/0031-adaptive-review.md) records advisory rules and limits.
+
+WA-024, WA-026 and WA-027 — [Agent operations rehearsal](uat/agent-operations.md) covers interrupted investigations, aligned evidence, staged library changes, advisory handovers and paired provider evaluation. [Decision 0032](adr/0032-agent-operations.md) limits the optional Azure adapter to evidence selection. Live inference, real report validation and site acceptance remain open.
