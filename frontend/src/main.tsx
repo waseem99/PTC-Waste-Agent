@@ -1,3 +1,5 @@
+import { Studio } from "./Studio";
+import { BookReview } from "./BookReview";
 import Factory from "./Factory";
 import { Drilldown, Review } from "./Review";
 import type { Comparison } from "./analysis";
@@ -224,7 +226,11 @@ function App() {
     if (nativeSelected) changeTab("native");
     else if (workspace)
       changeTab((t) =>
-        t === "native" || (!chat && (t === "assistant" || t === "factory")) ? "overview" : t,
+        t === "native" ||
+        (t === "studio" && (!chat || verified())) ||
+        (!chat && (t === "assistant" || t === "factory"))
+          ? "overview"
+          : t,
       );
   }, [nativeSelected, workspace, chat, tab]);
   useEffect(() => {
@@ -575,10 +581,12 @@ function App() {
     tab === "native" ||
     tab === "machines" ||
     tab === "analytics" ||
+    tab === "studio" ||
     tab === "assistant";
   return (
     <div className="shell">
       <Sidebar
+        studio={!!chat && !verified()}
         page={tab}
         go={(s) => {
           compare(undefined);
@@ -638,7 +646,11 @@ function App() {
           <div className="pagehead">
             <div>
               <p className="eyebrow">
-                {tab === "factory" ? "Production · Factory" : current?.code + " · " + current?.name}
+                {tab === "studio"
+                  ? "Production · Operator"
+                  : tab === "factory"
+                    ? "Production · Factory"
+                    : current?.code + " · " + current?.name}
               </p>
               <h1>{screens[tab][1]}</h1>
             </div>
@@ -660,6 +672,7 @@ function App() {
             </p>
           )}
           {tab !== "assistant" &&
+            tab !== "studio" &&
             tab !== "factory" &&
             workspace?.mode === "synthetic" &&
             !verified() &&
@@ -680,7 +693,7 @@ function App() {
               </div>
             )}
           <div className="filter">
-            {tab !== "factory" && (
+            {tab !== "studio" && tab !== "factory" && (
               <label>
                 Equipment
                 <select
@@ -745,6 +758,21 @@ function App() {
               />
             </Suspense>
           )}
+          {tab === "studio" && chat && current && range && !verified() && (
+            <Studio
+              key={[range.start, range.end, role, refresh, selected].join("/")}
+              items={equipment}
+              current={current}
+              range={range}
+              role={role}
+              enabled={canWrite}
+              active={c?.origin === "automatic" ? c : undefined}
+              open={(eq, id) => {
+                if (eq !== selected) choose(eq, true);
+                open(id);
+              }}
+            />
+          )}
           {tab === "factory" && chat && range && (
             <Factory
               onSelection={selectionChanged}
@@ -775,6 +803,9 @@ function App() {
           )}
           {!nativeSelected && workspace && (tab === "admin" || tab === "library") && (
             <>
+              {tab === "library" && !verified() && (
+                <BookReview key={selected + role + refresh} id={selected} role={role} enabled={canWrite} />
+              )}
               <AdminPanel
                 key={selected + role + tab}
                 equipment={selected}
@@ -1249,6 +1280,9 @@ function App() {
                   <>
                     <div className="heading">
                       <h3>{c.summary}</h3>
+                      {!!chat && !verified() && c.origin === "automatic" && c.status !== "closed" && (
+                        <button onClick={() => setTab("studio")}>Review in operator mode</button>
+                      )}
                       <span className="state">{words(c.status)}</span>
                     </div>
                     {c.starts_at && (

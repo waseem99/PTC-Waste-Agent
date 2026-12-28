@@ -72,3 +72,5 @@ WA-024, WA-015, WA-018 and WA-034 — [Production analyst review](analyst-review
 WA-024, WA-028, WA-035 and WA-037 — [Historical advisor review](uat/advisor.md) covers scoped daily plans, premise checks, exceptions and forecast comparisons. See [decision 0025](adr/0025-review-plans.md) and the [two-archive worker check](release/worker-review.md). Tenant integration and human acceptance remain open.
 
 WA-024 and WA-034 — [Operator review](uat/scoped-decisions.md) covers constrained scenarios, tied follow-ups, review alerts, validated read classification and incomplete feed snapshots. [Decision 0026](adr/0026-scoped-decisions.md) records assumptions and limits. Synthetic only.
+
+WA-026 and WA-027 — [Operator console rehearsal](uat/operator-studio.md) and [decision 0027](adr/0027-operator-studio.md) cover offline revision comparison, a synthetic training library, scoped investigation and independent follow-up checks. Production procedures, source reconciliation and operator sign-off remain open.

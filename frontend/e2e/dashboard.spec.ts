@@ -392,3 +392,5 @@ test("operator | separate review constraints, alerts and full-period exclusion",
  await expect(monitor.getByLabel("Stops at least")).toHaveValue("2");
  expect(writes).toEqual([]);
 });
+import {studioTests} from "./studio";
+studioTests(true);

@@ -115,6 +115,8 @@ def command(engine, principal, case_id, expected_version, command_key, operation
             if not note or row["owner"] is None or (principal.role == "operator" and actor != row["owner"]):
                 raise RuleError("action_and_owner_required")
             ctx = conn.execute(select(t["case_context"]).where(t["case_context"].c.case_id==case_id)).mappings().one()
+            from backend.agents.studio import require_review
+            require_review(conn,row,operation)
             action_time = effective if effective is not None else ctx["ends_at"]
             if ctx["ends_at"] is not None and action_time < ctx["ends_at"]:
                 raise RuleError("action_before_breach_end")
@@ -133,6 +135,9 @@ def command(engine, principal, case_id, expected_version, command_key, operation
             from backend.intelligence.verification import resolve
             measured=resolve(conn,row,action,evidence_ref)
             decision="approve" if operation=="approve" and measured["passed"] else "reject"
+            if decision=="approve":
+                from backend.agents.studio import require_review
+                require_review(conn,row,operation,evidence_ref)
             review_id=uid()
             conn.execute(t["case_reviews"].insert().values(id=review_id,case_id=case_id,reviewer=actor,
                 decision=decision,idempotency_key=command_key,created_at=timestamp()))

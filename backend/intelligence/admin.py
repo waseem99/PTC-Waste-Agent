@@ -148,7 +148,7 @@ def listing(engine,principal,equipment_id):
         t=reflected(conn,"configuration_versions","defects","target_versions","procedure_versions","schedules")
         c=t["configuration_versions"]
         out={}
-        out["versions"]=[dict(x,payload=json.loads(x["payload"])) for x in conn.execute(select(c).where(c.c.equipment_id==equipment_id).order_by(c.c.created_at.desc())).mappings()]
+        out["versions"]=[dict(x,payload=json.loads(x["payload"])) for x in conn.execute(select(c).where(c.c.equipment_id==equipment_id,c.c.kind.in_(sorted(KINDS))).order_by(c.c.created_at.desc())).mappings()]
         out["defects"]=[dict(x) for x in conn.execute(select(t["defects"]).order_by(t["defects"].c.code)).mappings()]
         for key,table in (("targets","target_versions"),("procedures","procedure_versions"),("schedules","schedules")):
             x=t[table]

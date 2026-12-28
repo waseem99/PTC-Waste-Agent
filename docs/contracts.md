@@ -39,3 +39,15 @@ source_ids plus provisional daily and shift values. Official native MTBF stays n
 ### Synthetic action comparisons
 
 The scoped action outcomes response includes a boolean `baseline_source_current` alongside `post_source_current`. Only compare a reviewed action when the service marks both sources current and the two windows comparable. Historical rows retain their original measurements for audit. A missing flag is unknown. Recurrences count linked cases separately and do not prove an action failed.
+
+## WA-026 • Synthetic operator console
+
+The multi-sheet v3 workbook reader is a separate, offline staging contract. The normalized
+action ID, exact (machine, equipment, channel, tag) mapping and reference distribution
+are distinct. Keep source rows and hash, report changes by stable key, quarantine all
+free text and never publish a private workbook through the demo. The demo accepts only
+a bounded, invented vocabulary. Review and publish a version per equipment. Published
+versions drive a guided evidence-only rehearsal. Pin the version for saved investigations.
+Never advance, close or change a case by voice. Reuse existing case ownership, escalation,
+post-action measurement, review and audit. Verify with fixture changes, rejection cases,
+a fresh fleet, short and extended history and simulated browser speech.
