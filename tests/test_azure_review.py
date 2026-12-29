@@ -93,12 +93,14 @@ def test_investigation_boundary(api, monkeypatch):
     assert a["status"] == "accepted", a
     assert [x["tool"] for x in a["checks"]] == ["quality", "stops", "trend"]
     assert "5.40%" in a["checks"][2]["text"] and "54/1000" in a["checks"][2]["text"]
+    assert "No hour exceeded" in a["summary"] and "0 of 0" not in json.dumps(a)
+    assert "of the latest 8 hours" in a["checks"][0]["text"]
     assert len(sends) == 1
     ctx = json.loads(sends[0]["input"])
     assert ctx == dict(
         concepts=["compare", "quality", "stops"],
         prior=[],
-        required=["quality", "stops"],
+        required=["quality", "stops", "trend"],
         open_work=True,
         flags={
             k: review["signals"][k]

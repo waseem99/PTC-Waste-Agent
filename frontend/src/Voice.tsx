@@ -181,6 +181,7 @@ export function Voice({
         </button>
         <input
           aria-label="Operator question"
+          disabled={assisted && busy}
           maxLength={assisted ? 320 : 350}
           value={value}
           onChange={(e) => {

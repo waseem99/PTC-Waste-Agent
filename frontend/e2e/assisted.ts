@@ -8,6 +8,7 @@ async function setup(page: Page) {
   const open = studio.getByRole("button", { name: "Investigate this shift", exact: true });
   const ask = async (q: string) => {
     const input = studio.getByLabel("Operator question");
+    await expect(input).toBeEnabled();
     await input.fill(q);
     await input.press("Enter");
   };
@@ -39,6 +40,7 @@ test("assisted review | explicit conversation, follow-up, sources and clear", as
   mkdirSync("test-results/screenshots", { recursive: true });
   await panel.screenshot({ path: "test-results/screenshots/assisted-desktop.png" });
   await ask("What supports that?");
+  await expect(studio.getByLabel("Operator question")).toBeEnabled();
   await expect(panel.locator("li").first()).toContainText("Cross-check inspections");
   await ask("Waste kyun barha?");
   await expect(panel).toContainText("Pichlay 8 ghantay");

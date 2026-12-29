@@ -91,13 +91,21 @@ def plan(data, labels, required, prior):
         available = [k for k in available if k != "tags"]
     if "next" in labels or "challenge" in labels:
         available.sort(key=lambda k: k in prior)
-    baseline = list(dict.fromkeys([*required, *available]))[:3]
+    # Preserve the requested scope. Without elevated hours compare complete windows
+    # instead of ranking an overlap that has no denominator.
+    compare_rates = (
+        not data["checks"]["high"]
+        and bool({"stops", "quality"} & set(required))
+        and len(required) < 3
+    )
+    mandatory = list(dict.fromkeys([*required, "trend"])) if compare_rates else required
+    baseline = list(dict.fromkeys([*mandatory, *available]))[:3]
     recommended = [
         k
         for k in available
         if k == "trend"
         or (k == "history" and data["memory"]["open"])
-        or (k == "stops" and data["checks"]["stops"])
+        or (k == "stops" and data["signals"]["coincident"])
         or (k == "quality" and data["signals"]["quality_signal"])
         or (k == "tags" and data["checks"]["leaders"])
     ]
@@ -122,7 +130,7 @@ def plan(data, labels, required, prior):
     )
     context = dict(
         concepts=labels,
-        required=required,
+        required=mandatory,
         prior=prior,
         flags={
             k: data["signals"][k] is True
@@ -140,12 +148,19 @@ def plan(data, labels, required, prior):
         ]
         if (
             len(set(checks)) == len(checks)
-            and set(required) <= set(checks)
+            and set(mandatory) <= set(checks)
             and args["follow_up"] in [*checks, "trend"]
         ):
             return checks, args["follow_up"], status
         status = "invalid"
     return baseline, local_step, status
+
+
+def inspection_match(row, leaders):
+    return any(
+        row["tags"].get(tag, 0) > 0 and row["observations"].get(tag, 0) > 0
+        for tag in leaders
+    )
 
 
 def fact(d, k, roman):
@@ -174,16 +189,35 @@ def fact(d, k, roman):
             else f"Across all dates, {m['open']} open cases and {m['recurrence']} linked recurrences."
         )
     if k == "stops":
+        if not c["high"]:
+            return (
+                f"{c['stops']} unplanned stops. Koi ghanta pichli rate se upar nahi tha."
+                if roman
+                else f"{c['stops']} distinct unplanned stops across the latest 8 hours."
+            )
         return (
             f"{c['stops']} unplanned stops. Zyada waste ke {c['high']} mein se {c['overlap']} ghanton mein stop tha."
             if roman
             else f"{c['stops']} distinct unplanned stops. Stops overlapped {c['overlap']} of {c['high']} hours above the previous rate."
         )
     if k == "quality":
+        if not c["leaders"]:
+            return (
+                "Inspection milanay ke liye koi defect nahi mila."
+                if roman
+                else "No leading waste tag to compare with inspections."
+            )
+        if not c["high"]:
+            matches = sum(inspection_match(r, c["leaders"]) for r in d["hours"][-8:])
+            return (
+                f"8 mein se {matches} ghanton mein inspection aur waste ka defect mila."
+                if roman
+                else f"Inspections matched a leading waste tag in {matches} of the latest 8 hours."
+            )
         return (
-            f"Zyada waste ke {c['high']} mein se {(c['co_tags'] or 0)} ghanton mein inspection ka defect bhi mila."
+            f"Zyada waste ke {c['high']} mein se {c['co_tags']} ghanton mein inspection ka defect bhi mila."
             if roman
-            else f"Inspections matched a leading waste tag in {(c['co_tags'] or 0)} of {c['high']} hours above the previous rate."
+            else f"Inspections matched a leading waste tag in {c['co_tags']} of {c['high']} hours above the previous rate."
         )
     raise ValueError("unknown_check")
 
@@ -254,14 +288,17 @@ def answer(data, turn):
             else "No leading defect was established. Confirm a fresh sample.",
         )
     checks, step, status = plan(data, labels, topics, turn.prior)
-    if {"quality", "stops"} <= set(checks):
+    if not data["checks"]["high"] and {"quality", "stops"} & set(checks):
+        summary = (
+            "Koi ghanta pichli waste rate se upar nahi tha. Is liye overlap check nahi ho sakta."
+            if roman
+            else "No hour exceeded the previous waste rate, so there is no spike to compare with stops or inspections."
+        )
+    elif {"quality", "stops"} <= set(checks):
         joint = sum(
             r["above"]
             and r["stops"] > 0
-            and any(
-                r["tags"].get(tag, 0) > 0 and r["observations"].get(tag, 0) > 0
-                for tag in data["checks"]["leaders"]
-            )
+            and inspection_match(r, data["checks"]["leaders"])
             for r in data["hours"][-8:]
         )
         summary = (
