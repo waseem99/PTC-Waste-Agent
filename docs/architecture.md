@@ -1,5 +1,7 @@
 # Proposed architecture
 
+[Operator rehearsal](adr/0044-operator-acceptance.md) adds a separately enabled signed synthetic console and foreground report observer. Private development and partial review keep their existing restrictions.
+
 Generic implementation baseline; deployment details must be approved in the target environment. The new [standalone Jobs candidate](adr/0019-standalone-worker.md) is sealed for synthetic review. Managed Python Functions remains an independent review alternative. The custom Functions container remains excluded until its security hold is resolved. See [managed release handoff](release/managed-review-handoff.md).
 
 ```mermaid

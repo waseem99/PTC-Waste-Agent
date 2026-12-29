@@ -42,22 +42,31 @@ def main():
         from backend.ingestion.mixed_feed_review import build_review
         from test_mixed_feed_review import hourly_document
         scope=replace(scope,feed_review=build_review(hourly_document(),scope,confirmed_waste=True))
-    fixture=NativeReviewTest()
-    fixture.setUp()
-    try:
-        fixture.run_stage()
-        with write_tx(engine) as c:
-            table=reflected(c,"equipment")["equipment"]
-            equipment=sorted(scope.equipment_ids|{"DEMO-OUTSIDE"}) if scope else ("DEMO-01","DEMO-LEGACY","DEMO-OUTSIDE")
-            for eq in equipment:
-                c.execute(table.insert().values(id=eq,code=eq,name="Invented equipment"))
-        import_review(engine,fixture.db,hash_file(fixture.db),{"DEMO-01":"DEMO-01"})
-    finally:
-        fixture.tearDown()
+    operator=os.getenv("OPERATOR_BROWSER_FIXTURE")=="1"
+    if operator:
+        if partial:
+            raise RuntimeError("Separate profiles required")
+        from backend.seed import seed
         engine.dispose()
+        seed(url,profile="fleet")
+        os.environ.update(AUTH_MODE="verified",OPERATOR_REHEARSAL="1")
+    else:
+        fixture=NativeReviewTest()
+        fixture.setUp()
+        try:
+            fixture.run_stage()
+            with write_tx(engine) as c:
+                table=reflected(c,"equipment")["equipment"]
+                equipment=sorted(scope.equipment_ids|{"DEMO-OUTSIDE"}) if scope else ("DEMO-01","DEMO-LEGACY","DEMO-OUTSIDE")
+                for eq in equipment:
+                    c.execute(table.insert().values(id=eq,code=eq,name="Invented equipment"))
+            import_review(engine,fixture.db,hash_file(fixture.db),{"DEMO-01":"DEMO-01"})
+        finally:
+            fixture.tearDown()
+            engine.dispose()
     tenant,api,client,actor=(str(UUID(int=i)) for i in range(1,5))
     key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
-    verifier=EntraVerifier(tenant,api,[client],{actor:Grant("manager",scope.equipment_ids|{"DEMO-OUTSIDE"} if scope else frozenset({"DEMO-01","DEMO-LEGACY"}))},key_resolver=lambda _token:key.public_key())
+    verifier=EntraVerifier(tenant,api,[client],{actor:Grant("manager",frozenset({"DEMO-03"}) if operator else scope.equipment_ids|{"DEMO-OUTSIDE"} if scope else frozenset({"DEMO-01","DEMO-LEGACY"}))},key_resolver=lambda _token:key.public_key())
     now=datetime.now(timezone.utc)
     claims={"exp":now+timedelta(minutes=15),"iat":now,"nbf":now,"iss":verifier.issuer,"aud":api,
             "tid":tenant,"oid":actor,"sub":actor,"ver":"2.0","azp":client,"scp":"Waste.Access","roles":["Waste.Manager"]}

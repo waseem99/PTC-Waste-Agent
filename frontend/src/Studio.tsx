@@ -9,6 +9,8 @@ import { phrasing } from "./phrasing";
 import { Watch } from "./Watch";
 import { reason, type Advice, type Topic, nextCheck, comparison, impactLabel } from "./reasoning";
 import { available } from "./intent";
+import { selected as selectedRate } from "./Prediction";
+import { shiftIntent, needsWorkbench } from "./operatorRoutes";
 import { verified } from "./auth";
 import { useAssisted } from "./Assisted";
 import { Voice, useVoice } from "./Voice";
@@ -350,6 +352,26 @@ function Console({
     scene(a.view);
     discuss(a.topic);
     offer(a.choices);
+    if (
+      /^(?:applied (?:UTC|report) window|report filter)/i.test(a.source) ||
+      /Weighted waste rate/i.test(a.text)
+    ) {
+      const used = rows.filter(
+        (r) =>
+          r === a.row ||
+          a.text.toLowerCase().includes(r.machine.name.toLowerCase()) ||
+          a.text.includes(r.machine.code),
+      );
+      const totals = used
+        .filter((r) => r.k?.production && r.k.waste != null)
+        .map((r) => r.machine.name + " " + r.k!.waste + " / " + r.k!.production);
+      a = {
+        ...a,
+        source: [a.source, "Report filter " + date(range.start) + " – " + date(range.end), ...totals].join(
+          " · ",
+        ),
+      };
+    }
     say(a.text);
     advance((x) => x + 1);
     save((old) =>
@@ -363,13 +385,47 @@ function Console({
       end: range.end,
       name,
       enabled: enabled && !verified() && !practice && !refresh && !choices?.length && view === "Briefing",
-      scope: [row.machine.id, role, range.end, revision].join("/"),
+      scope: [row.machine.id, role, range.start, range.end, revision].join("/"),
     },
     (q, text, source) => respond(q, { row, view: "Briefing", text, source }),
+    () => {
+      voice.stop();
+      save([]);
+      say("Evidence expired. Reload the investigation before continuing.");
+    },
   );
+  const latestLine = JSON.stringify(team.data?.lines[row.machine.id]);
+  const priorLine = useRef({ id: row.machine.id, snapshot: latestLine });
+  useEffect(() => {
+    const previous = priorLine.current;
+    priorLine.current = { id: row.machine.id, snapshot: latestLine };
+    if (
+      view === "Briefing" &&
+      previous.id === row.machine.id &&
+      previous.snapshot &&
+      previous.snapshot !== latestLine
+    ) {
+      assisted.close();
+      voice.stop();
+      save([]);
+      say("The shift evidence changed. Ask again using the latest reports.");
+    }
+  }, [latestLine, row.machine.id, view]);
+  const outdated = !!refresh;
+  useEffect(() => {
+    if (outdated) {
+      voice.stop();
+      save([]);
+      say("Evidence expired. Refresh the report window before continuing.");
+    }
+  }, [outdated]);
   function submitQuestion(q: string) {
     if (!assisted.active) return ask(q);
     if (/^(?:clear conversation|forget|start over)$/i.test(q.trim())) {
+      assisted.close();
+      return ask(q);
+    }
+    if (shiftIntent(q, items) || needsWorkbench(q)) {
       assisted.close();
       return ask(q);
     }
@@ -394,6 +450,73 @@ function Console({
     if (/^(?:open |start )?factory demo$/i.test(question)) {
       launchFactory();
       return;
+    }
+    const reliability = question
+      .toLowerCase()
+      .trim()
+      .match(
+        /^(?:what is (?:the )?)?(?:mtbf|mean time between failures)(?: (?:for |on )?(?:machine ?|line ?|cyg ?|demo-)(\d+))?[?.!]*$/,
+      );
+    if (reliability && view === "Briefing" && !practice) {
+      const target = reliability[1]
+        ? rows.find((x) => x.machine.id === "DEMO-" + reliability[1].padStart(2, "0"))
+        : row;
+      if (!target) return say("Choose an available line for MTBF.");
+      const m = target.quality?.machine;
+      return respond(question, {
+        row: target,
+        view: "Briefing",
+        text:
+          target.machine.name +
+          " · " +
+          (m?.mtbf_hours == null
+            ? "MTBF unavailable. Check state coverage and qualifying stops."
+            : "MTBF " + fmt(m.mtbf_hours) + " h · " + fmt(m.failure_events) + " distinct unplanned stops."),
+        source: "Machine states · Report filter " + date(range.start) + " – " + date(range.end),
+      });
+    }
+    const forecast = shiftIntent(question, items);
+    if (forecast && view === "Briefing" && !practice) {
+      const target =
+        forecast.kind === "named"
+          ? rows.find((x) => x.machine.id === forecast.id)
+          : forecast.kind === "current"
+            ? row
+            : undefined;
+      const current = target && (await shiftLine(target.machine.id));
+      if (!target || !current || current.state === "unknown") {
+        say("Select one available line with complete shift reports before asking for a forecast.");
+        return;
+      }
+      change("Briefing", target);
+      return respond(question, {
+        row: target,
+        view: "Briefing",
+        text:
+          target.machine.name +
+          " · " +
+          (selectedRate(current) == null
+            ? agentAnswer(current, "Waste")
+            : "Shift waste is " +
+              fmt(current.rate, true) +
+              ". Estimated shift end " +
+              fmt(selectedRate(current), true) +
+              " by " +
+              date(current.finish) +
+              "."),
+        source:
+          "Shift to date · " +
+          date(current.start) +
+          " – " +
+          date(current.end) +
+          " · " +
+          current.waste +
+          " / " +
+          current.production +
+          " · " +
+          current.reports.length +
+          " reports",
+      });
     }
     const normalized = phrasing(question, items);
     const toolName: Record<string, Section> = {
@@ -464,16 +587,17 @@ function Console({
       else handoverDesk();
       return;
     }
-    const answerFromReports = () => reason(question, {
-      rows,
-      row,
-      range,
-      view,
-      topic,
-      choices,
-      session,
-      effect: lib.result?.effects[resultId],
-    });
+    const answerFromReports = () =>
+      reason(question, {
+        rows,
+        row,
+        range,
+        view,
+        topic,
+        choices,
+        session,
+        effect: lib.result?.effects[resultId],
+      });
     // A line choice takes precedence over replies to a previous inspection.
     if (choices?.length) {
       const selection = answerFromReports();
@@ -630,7 +754,9 @@ function Console({
       return;
     }
     if (
-      /^(?:inspect this line|inspect (?:cyg|machine ?|line ?)[1-4]|start guided inspection)$/.test(agentQ)
+      /^(?:guide me|guided inspection|inspection guide|inspect this line|inspect (?:cyg|machine ?|line ?)[1-4]|start guided inspection)$/.test(
+        agentQ,
+      )
     ) {
       const n = agentQ.match(/[1-4]$/)?.[0];
       const target = n ? rows.find((r) => r.machine.id === "DEMO-0" + n) : row;
@@ -825,6 +951,19 @@ function Console({
           Synthetic · {enabled ? "Training" : "Read-only"} · Report filter {date(range.start)} –{" "}
           {date(range.end)}
         </small>
+        <button
+          type="button"
+          className="ask-jump"
+          onClick={() => {
+            const input = board.current?.querySelector<HTMLInputElement>(
+              'input[aria-label="Operator question"]',
+            );
+            input?.scrollIntoView({ block: "center" });
+            input?.focus({ preventScroll: true });
+          }}
+        >
+          Ask agents
+        </button>
         <button aria-label={full ? "Exit focus mode" : "Focus mode"} onClick={() => expand(!full)}>
           {full ? (
             <>

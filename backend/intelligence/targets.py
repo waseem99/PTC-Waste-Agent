@@ -101,55 +101,60 @@ def evaluate_window(engine, principal, equipment_id, start, end, *, as_of, max_a
     if not isinstance(max_age,timedelta) or max_age <= timedelta(0):
         raise RuleError("invalid_max_age")
     with write_tx(engine) as conn:
-        t = case_tables(conn)
-        targets = reflected(conn,"target_versions")["target_versions"]
-        selected = list(conn.execute(select(targets).where(targets.c.equipment_id == equipment_id,
-            targets.c.effective_from <= a,or_(targets.c.effective_to.is_(None),targets.c.effective_to >= b))).mappings())
-        summary = summarize(conn,equipment_id,a,b)
-        output = []
-        ev = t["target_evaluations"]
-        for target in selected:
-            status,reason,severity,value,num,den = decision(summary,target,a,b,clock,max_age,conn)
-            key = "breach:" + digest([equipment_id,target["metric"],target["defect_id"],a,b])
-            fingerprint = digest([target["id"],a,b,status,reason,severity,summary["source_ids"],summary["report_ids"],value,num,den])
-            old = conn.execute(select(ev).where(ev.c.fingerprint == fingerprint)).mappings().first()
-            if old:
-                output.append(dict(old))
-                continue
-            case = by_key(conn,t,key)
-            case_id = None if case is None else case["id"]
-            if status == "breach":
-                case_id,_ = create_case(conn,t,equipment_id=equipment_id,key=key,actor=actor,origin="automatic",
-                    summary="Synthetic threshold breach",target_id=target["id"],metric=target["metric"],
-                    defect_id=target["defect_id"],start=a,end=b,severity=severity)
-            evaluation_id = uid()
-            row = dict(id=evaluation_id,fingerprint=fingerprint,target_id=target["id"],case_id=case_id,
-                starts_at=a,ends_at=b,evaluated_at=clock,status=status,reason=reason,severity=severity,value=value,
-                numerator=num,denominator=den,source_ids=encoded(summary["source_ids"]),report_ids=encoded(summary["report_ids"]))
-            conn.execute(ev.insert().values(**row))
-            if case_id:
-                # Immutable report-level snapshots supplement the aggregate evaluation record.
-                if status in {"breach","within_target"}:
-                    snap,links = t["metric_snapshots"],t["case_evidence"]
-                    for report in summary["raw_reports"]:
-                        metric = target["metric"] if target["defect_id"] is None else target["metric"]+":"+target["defect_id"]
-                        n = report["waste"] if target["defect_id"] is None else report["tags"][target["defect_id"]]
-                        d = report["production"]
-                        if n > d:
-                            continue
-                        sid = digest([report["source_id"],equipment_id,metric,DEFINITION,report["starts_at"],report["ends_at"]])
-                        if not conn.execute(select(snap.c.id).where(snap.c.id == sid)).first():
-                            conn.execute(snap.insert().values(id=sid,source_id=report["source_id"],equipment_id=equipment_id,
-                                metric=metric,definition_version=DEFINITION,starts_at=report["starts_at"],ends_at=report["ends_at"],
-                                numerator=n,denominator=d,value=rounded(pct(n,d))))
-                        if not conn.execute(select(links.c.id).where(links.c.case_id == case_id,links.c.snapshot_id == sid,links.c.kind == "target_evaluation")).first():
-                            conn.execute(links.insert().values(id=uid(),case_id=case_id,snapshot_id=sid,kind="target_evaluation"))
-                audit(conn,t,case_id,actor,"target_evaluated",dict(evaluation_id=evaluation_id,status=status,reason=reason,severity=severity))
-            output.append(row)
-        return output
+        return evaluate_locked(conn,actor,equipment_id,a,b,clock,max_age)
+
+
+def evaluate_locked(conn,actor,equipment_id,a,b,clock,max_age):
+    """Caller owns the authorized write transaction and normalized UTC bounds."""
+    t = case_tables(conn)
+    targets = reflected(conn,"target_versions")["target_versions"]
+    selected = list(conn.execute(select(targets).where(targets.c.equipment_id == equipment_id,
+        targets.c.effective_from <= a,or_(targets.c.effective_to.is_(None),targets.c.effective_to >= b))).mappings())
+    summary = summarize(conn,equipment_id,a,b)
+    output = []
+    ev = t["target_evaluations"]
+    for target in selected:
+        status,reason,severity,value,num,den = decision(summary,target,a,b,clock,max_age,conn)
+        key = "breach:" + digest([equipment_id,target["metric"],target["defect_id"],a,b])
+        fingerprint = digest([target["id"],a,b,status,reason,severity,summary["source_ids"],summary["report_ids"],value,num,den])
+        old = conn.execute(select(ev).where(ev.c.fingerprint == fingerprint)).mappings().first()
+        if old:
+            output.append(dict(old))
+            continue
+        case = by_key(conn,t,key)
+        case_id = None if case is None else case["id"]
+        if status == "breach":
+            case_id,_ = create_case(conn,t,equipment_id=equipment_id,key=key,actor=actor,origin="automatic",
+                summary="Synthetic threshold breach",target_id=target["id"],metric=target["metric"],
+                defect_id=target["defect_id"],start=a,end=b,severity=severity)
+        evaluation_id = uid()
+        row = dict(id=evaluation_id,fingerprint=fingerprint,target_id=target["id"],case_id=case_id,
+            starts_at=a,ends_at=b,evaluated_at=clock,status=status,reason=reason,severity=severity,value=value,
+            numerator=num,denominator=den,source_ids=encoded(summary["source_ids"]),report_ids=encoded(summary["report_ids"]))
+        conn.execute(ev.insert().values(**row))
+        if case_id:
+            # Immutable report-level snapshots supplement the aggregate evaluation record.
+            if status in {"breach","within_target"}:
+                snap,links = t["metric_snapshots"],t["case_evidence"]
+                for report in summary["raw_reports"]:
+                    metric = target["metric"] if target["defect_id"] is None else target["metric"]+":"+target["defect_id"]
+                    n = report["waste"] if target["defect_id"] is None else report["tags"][target["defect_id"]]
+                    d = report["production"]
+                    if n > d:
+                        continue
+                    sid = digest([report["source_id"],equipment_id,metric,DEFINITION,report["starts_at"],report["ends_at"]])
+                    if not conn.execute(select(snap.c.id).where(snap.c.id == sid)).first():
+                        conn.execute(snap.insert().values(id=sid,source_id=report["source_id"],equipment_id=equipment_id,
+                            metric=metric,definition_version=DEFINITION,starts_at=report["starts_at"],ends_at=report["ends_at"],
+                            numerator=n,denominator=d,value=rounded(pct(n,d))))
+                    if not conn.execute(select(links.c.id).where(links.c.case_id == case_id,links.c.snapshot_id == sid,links.c.kind == "target_evaluation")).first():
+                        conn.execute(links.insert().values(id=uid(),case_id=case_id,snapshot_id=sid,kind="target_evaluation"))
+            audit(conn,t,case_id,actor,"target_evaluated",dict(evaluation_id=evaluation_id,status=status,reason=reason,severity=severity))
+        output.append(row)
+    return output
 
 def scan_report_windows(engine, principal, equipment_id, *, as_of,max_age):
-    # Explicit invocation; the future scheduler will call this service. Each evaluation re-reads active facts.
+    # Explicit full scan. The bound observer reuses the per-window calculation.
     from backend.intelligence.common import guard
     from backend.ingestion.runtime import active_facts
     guard(engine)

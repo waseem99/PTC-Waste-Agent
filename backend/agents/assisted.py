@@ -12,15 +12,18 @@ from backend.intelligence.common import RuleError
 Check = Literal["quality", "tags", "stops", "history", "trend"]
 
 
-class Turn(BaseModel):
+class ScopedTurn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     equipment_id: str = Field(pattern=r"^DEMO-0[1-4]$")
-    role: Literal["operator", "reviewer", "manager"]
     end: datetime
     snapshot: str = Field(pattern="^[a-f0-9]{64}$")
     question: str = Field(min_length=1, max_length=320)
     prior: list[Check] = Field(default_factory=list, max_length=5)
     language: Literal["en", "roman"] = "en"
+
+
+class Turn(ScopedTurn):
+    role: Literal["operator", "reviewer", "manager"]
 
 
 # Fixed concepts only. Never copy an input token, free text or ID into provider context.
@@ -85,7 +88,7 @@ def concepts(question):
     ][:32]
 
 
-def plan(data, labels, required, prior):
+def plan(data, labels, required, prior, *, local=False):
     available = list(dict.fromkeys([*data["order"], "history"]))
     if not data["checks"]["leaders"]:
         available = [k for k in available if k != "tags"]
@@ -110,7 +113,7 @@ def plan(data, labels, required, prior):
         or (k == "tags" and data["checks"]["leaders"])
     ]
     local_step = next((k for k in baseline if k in recommended), "trend")
-    if not shift_model.azure_settings():
+    if local or not shift_model.azure_settings():
         return baseline, local_step, "rules"
 
     def options(names):
@@ -222,7 +225,7 @@ def fact(d, k, roman):
     raise ValueError("unknown_check")
 
 
-def answer(data, turn):
+def answer(data, turn, *, local=False):
     labels = concepts(turn.question)
     roman = turn.language == "roman" or bool(
         re.search(
@@ -287,7 +290,16 @@ def answer(data, turn):
             if roman
             else "No leading defect was established. Confirm a fresh sample.",
         )
-    checks, step, status = plan(data, labels, topics, turn.prior)
+    if "next" in labels and not topics and turn.prior:
+        unused = set(data["order"] + ["history"]) - set(turn.prior)
+        if not unused:
+            return reply(
+                "hold",
+                "Tamam checks dekh liye. Nayi report ya shift lead ki tasdeeq ka intezar karein."
+                if roman
+                else "All eligible checks have been reviewed. Wait for the next complete report or ask the shift lead to confirm the observation.",
+            )
+    checks, step, status = plan(data, labels, topics, turn.prior, local=local)
     if not data["checks"]["high"] and {"quality", "stops"} & set(checks):
         summary = (
             "Koi ghanta pichli waste rate se upar nahi tha. Is liye overlap check nahi ho sakta."
@@ -329,22 +341,31 @@ def answer(data, turn):
             if roman
             else "The eight-hour waste rate did not rise. "
         ) + summary
+    if "next" in labels and step in turn.prior:
+        summary += (
+            " Agla saboot bhi pehli salah ko badalta nahi."
+            if roman
+            else " The additional evidence does not justify a different action. Confirm the earlier check before proceeding."
+        )
     return reply(status, summary, checks, FOLLOW[step][int(roman)])
 
 
-def investigate(engine, principal, turn):
+def investigate(engine, principal, turn, *, verified=False):
     scope = supervisor.Review(
-        equipment_id=turn.equipment_id, role=turn.role, end=turn.end
+        equipment_id=turn.equipment_id, role=principal.role, end=turn.end
     )
 
     def read():
-        d = supervisor.plan(engine, principal, scope)
+        if verified:
+            d = supervisor.plan(engine, principal, scope, console=True)
+        else:
+            d = supervisor.plan(engine, principal, scope)
         if d["snapshot"] != turn.snapshot:
             raise RuleError("version_conflict")
         return d
 
     data = read()
-    result = answer(data, turn)
+    result = answer(data, turn, local=verified)
     if result["status"] in ("accepted", "invalid", "unavailable", "identity", "limit"):
         read()
     return result

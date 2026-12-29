@@ -14,6 +14,7 @@ import Assistant from "./Assistant";
 import IntervalReview, { withinDay, type Quarter } from "./IntervalReview";
 import AgentPanel from "./AgentPanel";
 import AdminPanel from "./AdminPanel";
+const VerifiedOperator = lazy(() => import("./VerifiedOperator").then((m) => ({ default: m.VerifiedOperator })));
 const Studio = lazy(() => import("./Studio").then((m) => ({ default: m.Studio })));
 const AnalyticsPanel = lazy(() => import("./AnalyticsPanel"));
 import LibraryPanel from "./LibraryPanel";
@@ -150,6 +151,7 @@ type Detail = {
 type Role = "manager" | "operator" | "reviewer";
 type Workspace = {
   operator_home?:boolean;
+  operator_rehearsal?:boolean;
   mode: string;
   write_enabled: boolean;
   demo_write_origins?: string[];
@@ -219,6 +221,7 @@ function App() {
   const nativeSelected =
     verified() && equipment.some((e) => e.id === selected && e.native_available === true);
   const chat = workspace?.mode === "synthetic" && !nativeSelected && !!range;
+  const signedConsole = chat && verified() && workspace?.operator_rehearsal===true && /^DEMO-0[1-4]$/.test(selected);
   useEffect(() => {
     inspect(null);
     setTag("");
@@ -228,12 +231,12 @@ function App() {
     else if (workspace)
       changeTab((t) =>
         t === "native" ||
-        (t === "studio" && (!chat || verified())) ||
+        (t === "studio" && (!chat || (verified() && !signedConsole))) ||
         (!chat && (t === "assistant" || t === "factory"))
           ? "overview"
           : t,
       );
-  }, [nativeSelected, workspace, chat, tab]);
+  }, [nativeSelected, workspace, chat, tab, signedConsole]);
   useEffect(() => {
     let active = true;
     setQuality(null);
@@ -591,7 +594,7 @@ function App() {
   return (
     <div className="shell">
       <Sidebar
-        studio={!!chat && !verified()}
+        studio={!!chat && (!verified() || signedConsole)}
         page={tab}
         go={(s) => {
           compare(undefined);
@@ -698,7 +701,7 @@ function App() {
               </div>
             )}
           <div className="filter">
-            {tab !== "studio" && tab !== "factory" && (
+            {(tab !== "studio" || signedConsole) && tab !== "factory" && (
               <label>
                 Equipment
                 <select
@@ -761,6 +764,12 @@ function App() {
                 refresh={refresh}
                 onCase={open}
               />
+            </Suspense>
+          )}
+          {tab === "studio" && signedConsole && current && range && (
+            <Suspense fallback={<p>Opening signed-in review…</p>}>
+              <VerifiedOperator key={[range.start, range.end, role, refresh, selected].join("/")}
+                 current={current} items={equipment} end={range.end} role={role} open={open}/>
             </Suspense>
           )}
           {tab === "studio" && chat && current && range && !verified() && (

@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { ListChecks, ArrowRight } from "lucide-react";
-import { request } from "./auth";
+import { request, verified } from "./auth";
 import { readShift, stamp, labels, type Shift, type Tool } from "./shift";
 import "./assisted.css";
 
@@ -28,6 +28,7 @@ type Session = { scope: string; plan?: Shift; answer?: Response; prior: Tool[]; 
 export function useAssisted(
   { eq, role, end, name, scope, enabled }: Scope,
   report: (question: string, text: string, source: string) => void,
+  expire?: () => void,
 ) {
   const [state, save] = useState<Session>();
   const token = useRef(0);
@@ -89,7 +90,12 @@ export function useAssisted(
       report(
         question,
         [name, r.summary, r.checks[0]?.text, r.step].filter(Boolean).join(" "),
-        engines[r.status] + " · 8h ending " + stamp(plan, 0),
+        engines[r.status] +
+          " · Rolling 8h · " +
+          stamp(plan, 8) +
+          " – " +
+          stamp(plan, 0) +
+          (plan.current ? " · " + plan.current.waste + " / " + plan.current.production : ""),
       );
     } catch {
       if (id === token.current)
@@ -103,6 +109,41 @@ export function useAssisted(
     }
   }
   const data = session?.plan;
+  useEffect(() => {
+    if (!data || busy) return;
+    let alive = true;
+    let pending = false;
+    const check = async () => {
+      if (pending || document.hidden) return;
+      pending = true;
+      const id = token.current;
+      try {
+        const fresh = await readShift(eq, end, role);
+        if (fresh.snapshot !== data.snapshot) throw Error();
+      } catch {
+        if (alive && token.current === id) {
+          token.current++;
+          save({
+            scope,
+            prior: [],
+            error: "The evidence changed or could not be checked. Reload before continuing.",
+          });
+        }
+      } finally {
+        pending = false;
+      }
+    };
+    const timer = window.setInterval(check, 30000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [data, scope, busy, eq, end, role]);
+  useEffect(() => {
+    if (session?.error) expire?.();
+  }, [session?.error]);
   const answer = session?.answer;
   const panel = !enabled ? null : !session ? (
     <div className="st-actions">
@@ -129,7 +170,26 @@ export function useAssisted(
                 : "Local evidence only · Azure off"}{" "}
               · Synthetic · Read only
             </small>
-            <p>8 hours ending {stamp(data, 0)} · compared with the preceding 8 hours</p>
+            <p>
+              Rolling 8 hours · {stamp(data, 8)} – {stamp(data, 0)} · compared with the preceding 8 hours
+            </p>
+            {data.current && (
+              <div className="ai-basis">
+                Rolling waste <b>{data.current.rate.toFixed(2)}%</b> · {data.current.waste} waste /{" "}
+                {data.current.production} produced
+                {data.previous && (
+                  <>
+                    {" "}
+                    · previous {data.previous.waste} / {data.previous.production}
+                  </>
+                )}
+              </div>
+            )}
+            {!verified() && (
+              <small>
+                Forecasts use the current shift. Named comparisons and MTBF return to the report filter.
+              </small>
+            )}
             {answer && (
               <>
                 <strong>{engines[answer.status]}</strong>
@@ -175,8 +235,7 @@ export function useAssisted(
               ))}
             </div>
             <small>
-              Ask below in English or Roman Urdu. Use this machine only. Keep private information out of
-              questions.
+              Ask in English or Roman Urdu. Use this machine only. Keep private information out of questions.
             </small>
           </>
         )
@@ -184,5 +243,5 @@ export function useAssisted(
       {busy && <p role="status">{data ? "Reviewing the evidence…" : "Reading the selected shift…"}</p>}
     </section>
   );
-  return { panel, busy: enabled && busy, active: !!session, send, close, ready: !!data };
+  return { panel, data, begin, busy: enabled && busy, active: !!session, send, close, ready: !!data };
 }

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 
 async function setup(page: Page) {
   await page.goto("/#/studio");
@@ -66,6 +66,7 @@ test("assisted review | snapshot invalidation and cancelled late reply", async (
   );
   await ask("Why did waste rise?");
   await expect(panel.getByRole("alert")).toContainText("evidence changed");
+  await expect(studio.locator(".st-hero")).toContainText("Evidence expired");
   await panel.getByRole("button", { name: "Reload evidence" }).click();
   await expect(panel).toContainText("Local evidence only");
   let release!: () => void;
@@ -94,4 +95,64 @@ test("assisted review | snapshot invalidation and cancelled late reply", async (
   await done;
   await expect(panel).toHaveCount(0);
   await expect(studio).not.toContainText("Late result");
+});
+
+test("operator acceptance | direct entry, consistent forecasts and explicit evidence windows", async ({
+  page,
+}) => {
+  const { studio, open, panel, ask } = await setup(page);
+  const transcript: string[] = [];
+  const jump = studio.getByRole("button", { name: "Ask agents", exact: true });
+  const hero = studio.locator(".st-hero").first();
+  mkdirSync("test-results/screenshots", { recursive: true });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(jump).toBeInViewport();
+    await page.screenshot({ path: "test-results/screenshots/operator-entry-" + width + ".png" });
+    await jump.click();
+    await expect(studio.getByLabel("Operator question")).toBeFocused();
+  }
+  for (const q of ["Where will CYG3 finish this shift?", "How will the shift end?", "Shift end forecast"]) {
+    if (q !== "Where will CYG3 finish this shift?" && process.env.DEMO_WRITE_ENABLED !== "0") {
+      await open.click();
+      await expect(panel).toContainText("54 waste / 1000");
+      await expect(panel).toContainText("56 / 1000");
+    }
+    await ask(q);
+    await expect(panel).toHaveCount(0);
+    await expect(hero).toContainText("5.27%");
+    await expect(hero).toContainText("40 / 750");
+    await expect(hero).toContainText("18:00 UTC");
+    transcript.push(q, await hero.innerText());
+  }
+  await hero.screenshot({ path: "test-results/screenshots/operator-forecast.png" });
+  if (process.env.DEMO_WRITE_ENABLED !== "0") {
+    await open.click();
+    await expect(panel).toContainText("5.40%");
+    await ask("What is the MTBF for CYG3?");
+    await expect(hero).toContainText("MTBF");
+    await expect(hero).toContainText("Machine states");
+    await open.click();
+    await expect(panel).toContainText("5.40%");
+    await ask("Why did waste rise?");
+    await expect(hero).toContainText("did not rise");
+    await ask("What should I check next?");
+    await expect(studio.getByLabel("Operator question")).toBeEnabled();
+    const first = await hero.innerText();
+    await ask("What should I check next?");
+    await expect(studio.getByLabel("Operator question")).toBeEnabled();
+    expect(await hero.innerText()).not.toBe(first);
+    await ask("Waste kyun barha?");
+    await expect(hero).toContainText("nahi barha");
+    await ask("Compare inspection results with unplanned stops");
+    await expect(hero).toContainText("54 / 1000");
+    transcript.push("Compare inspection results with unplanned stops", await hero.innerText());
+    await ask("Compare machine 3 and machine 2");
+    await expect(panel).toHaveCount(0);
+    await expect(hero).toContainText(/5\.50?%/);
+    await expect(hero).toContainText("110 / 2000");
+    transcript.push("Compare machine 3 and machine 2", await hero.innerText());
+  }
+  writeFileSync("test-results/screenshots/operator-transcript.txt", transcript.join("\n"));
 });

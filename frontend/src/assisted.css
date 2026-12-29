@@ -72,3 +72,55 @@
     padding: 11px;
   }
 }
+.studio .ask-jump {
+  background: #78e2cd;
+  color: #0d2833;
+  font-weight: 700;
+  padding: 8px 13px;
+  border-radius: 9px;
+}
+.ai-basis {
+  border-left: 3px solid #7adbc9;
+  padding: 6px 10px;
+  margin: 10px 0;
+  background: #142f42;
+  font-variant-numeric: tabular-nums;
+}
+.studio .review-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.studio .review-head h2 {
+  margin: 0;
+}
+.studio .review-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.studio .review-cards article {
+  padding: 14px;
+  border: 1px solid #35596b;
+  border-radius: 12px;
+  background: #0d2536;
+  line-height: 1.55;
+}
+.studio .review-cards article b {
+  display: block;
+  color: #8defda;
+  margin-bottom: 6px;
+}
+.studio .review-cases button {
+  text-align: left;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.studio .review-cases {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}

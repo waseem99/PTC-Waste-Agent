@@ -413,7 +413,7 @@ def replay(eq, tick, story, focus="auto", model=False):
     )
 
 
-def plan(engine, principal, body):
+def plan(engine, principal, body, *, console=False):
     eq = body.equipment_id
     authorize(principal, eq, {"manager", "operator", "reviewer"})
     if body.tick is not None:
@@ -434,6 +434,31 @@ def plan(engine, principal, body):
         studio.known(conn, "equipment", eq)
         rows, stops, source_ids = evidence(conn, eq, end)
         book, memory = handover(conn, eq, principal)
+        if console:
+            from backend.agents import team
+
+            brief = team.from_window(
+                rows, source_ids, end, team.policy(), memory["edition"], book
+            )
+            quality = quality_metrics_in_tx(conn, eq, end - 8 * H, end)
+            verified = {
+                "line": {
+                    k: brief.get(k)
+                    for k in (
+                        "start",
+                        "end",
+                        "finish",
+                        "production",
+                        "waste",
+                        "rate",
+                        "state",
+                        "exchange",
+                    )
+                },
+                "estimate": (brief.get("decision", {}).get("estimate") or {}).get("value"),
+                "mtbf": quality["machine"]["mtbf_hours"],
+                "failures": quality["machine"]["failure_events"],
+            }
     result = analyze(
         eq,
         end,
@@ -447,9 +472,13 @@ def plan(engine, principal, body):
         body.model,
         body.hints,
     )
+    if console:
+        result.update(console=verified, provider=None, model_available=False)
     result["snapshot"] = digest(
         [
             principal.role,
+            principal.actor,
+            result.get("console"),
             eq,
             result["end"],
             result["hours"],
