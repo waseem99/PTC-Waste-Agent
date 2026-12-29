@@ -107,9 +107,11 @@ export function Voice({
   busy,
   text,
   technical,
+  assisted,
   turn,
   line,
 }: {
+  assisted?: boolean;
   turn: number;
   line: string;
   voice: ReturnType<typeof useVoice>;
@@ -179,13 +181,15 @@ export function Voice({
         </button>
         <input
           aria-label="Operator question"
-          maxLength={350}
+          maxLength={assisted ? 320 : 350}
           value={value}
           onChange={(e) => {
             if (voice.listening || voice.playing) voice.stop();
             set(e.target.value);
           }}
-          placeholder="Ask about a line, a loss or an investigation…"
+          placeholder={
+            assisted ? "Ask about the selected shift…" : "Ask about a line, a loss or an investigation…"
+          }
         />
         <button aria-label="Send question" disabled={busy || !value.trim()}>
           <Send size={17} />

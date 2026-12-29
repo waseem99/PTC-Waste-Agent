@@ -434,7 +434,7 @@ def plan(engine, principal, body):
         studio.known(conn, "equipment", eq)
         rows, stops, source_ids = evidence(conn, eq, end)
         book, memory = handover(conn, eq, principal)
-    return analyze(
+    result = analyze(
         eq,
         end,
         rows,
@@ -447,3 +447,17 @@ def plan(engine, principal, body):
         body.model,
         body.hints,
     )
+    result["snapshot"] = digest(
+        [
+            principal.role,
+            eq,
+            result["end"],
+            result["hours"],
+            source_ids,
+            result["checks"],
+            result["gaps"],
+            memory,
+            result["library"],
+        ]
+    )
+    return result

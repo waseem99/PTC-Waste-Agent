@@ -407,3 +407,5 @@ import "./factory-demo";
 import "./inquiry";
 import "./open-shift";
 import "./conversation";
+
+import "./assisted";
