@@ -106,3 +106,5 @@ WA-024, WA-026 and WA-027 — [Operator conversation](uat/operator-conversation.
 WA-024, WA-026 and WA-027 — [Strategy lab](uat/strategy-lab.md) compares four automated policies on simultaneous, recurring, intermittent and shared synthetic defects. [Decision 0042](adr/0042-strategy-lab.md) defines the cutoff, intervention limits, outcome scoring and reserved replay set.
 
 WA-024, WA-026 and WA-027 — [Assisted shift review](uat/azure-responses.md) adds opt-in Azure Responses planning, local evidence checks and follow-up dialogue. [Decision 0043](adr/0043-azure-responses.md) covers scope, fallback and limits. Live provider validation remains pending.
+
+WA-024, WA-015, WA-019 and WA-030 — [Operator acceptance](uat/operator-acceptance.md) tests evidence windows, scoped case resumption and durable synthetic arrival processing. [Decision 0044](adr/0044-operator-acceptance.md) defines isolation. The [candidate register](release/operator-candidate.md) tracks review owners and outstanding decisions. No deployment or acceptance is implied.

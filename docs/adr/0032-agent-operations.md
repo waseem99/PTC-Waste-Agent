@@ -19,7 +19,7 @@ Operator mode recognises additional observation patterns, questions about eviden
 
 ## Provider boundary
 
-The synthetic backend defaults to rules unless explicitly configured. Azure uses HTTPS chat completions with either managed identity or a server-injected key. The only variable evidence sent is a set of flags, approved focus labels and eligible tool names. No workbook, identifiers, metrics, free text, credentials in prompts or direct database access. The adapter accepts exactly one eligible empty-argument call. Reject prose, refusals, malformed or duplicate fields, redirects and oversized replies. Replay, normal reads and background observation make no Azure calls. No open-ended model conversation, automatic case mutation, equipment control or product release.
+The demo defaults to local rules. For explicit Azure requests, use the v1 Responses adapter in [0043](0043-azure-responses.md). The separate loopback chat-completions adapter only ranks checks in local rehearsal. Neither background observation nor the signed operator rehearsal calls Azure.
 
 Use an isolated test environment with restricted access. Demo roles are simulated. Real access requires identity, data handling and cost approval before any live testing. No real report, procedure acceptance, model result or production approval is implied.
 

@@ -7,7 +7,7 @@ from backend.microsoft.identity import IdentityError
 from backend.intelligence.cases import read_case,command,manual_case,authorize,Principal
 from backend.intelligence.common import RuleError
 from backend.agents.service import read as read_agent,advance as advance_agent
-from backend.agents import imports
+from backend.agents import imports, arrival, assisted, supervisor
 from backend.dashboard import router as dashboard_router, AgentView, Detail, KPI, CasesPage, EvaluationsPage, serialize
 from backend.intelligence import admin
 from backend.microsoft import copilot
@@ -15,6 +15,11 @@ from backend.intelligence import native_operational as native
 
 class Strict(BaseModel):
     model_config={"extra":"forbid"}
+
+class ConsoleWindow(Strict):
+    equipment_id:str=Field(pattern=r"^DEMO-0[1-4]$")
+    end:datetime
+    focus:Literal["auto"]="auto"
 
 class VerifiedCommand(Strict):
     expected_version:int=Field(ge=1,strict=True)
@@ -89,6 +94,25 @@ def router(engine,verifier,*,private_dev=False,partial_scope=None):
             return reads[name](equipment,*args)
         except RuleError as exc:
             fail(exc)
+    console = not private_dev and partial_scope is None and arrival.enabled(engine)
+    if console:
+        @api.get("/studio/shift")
+        def scoped_shift(body:ConsoleWindow=Query(),p=Depends(identity)):
+            try:
+                legacy_scope(p,body.equipment_id)
+                review=supervisor.Review(**body.model_dump(),role=p.role)
+                return supervisor.plan(engine,p,review,console=True)
+            except RuleError as exc:
+                fail(exc)
+
+        @api.post("/studio/investigate")
+        def scoped_question(body:assisted.ScopedTurn,p=Depends(identity)):
+            try:
+                legacy_scope(p,body.equipment_id)
+                return assisted.investigate(engine,p,body,verified=True)
+            except RuleError as exc:
+                fail(exc)
+
     @api.get("/me",operation_id="GetIdentity")
     def me(p=Depends(identity)):
         return {"actor":p.actor,"role":p.role,"equipment_ids":sorted(p.equipment_ids),"mode":"partial-scope-review" if partial_scope is not None else "private-dev" if private_dev else "synthetic-auth-sandbox"}
@@ -96,7 +120,7 @@ def router(engine,verifier,*,private_dev=False,partial_scope=None):
     def workspace(p=Depends(identity)):
         owners=[{"oid":oid,"actor":verifier.tenant+":"+oid,"equipment_ids":sorted(grant.equipment_ids & p.equipment_ids)}
             for oid,grant in verifier.grants.items() if partial_scope is None and p.role=="manager" and grant.role in {"manager","operator"} and grant.equipment_ids & p.equipment_ids]
-        return {"mode":"partial-scope-review" if partial_scope is not None else "private-dev" if private_dev else "synthetic","authenticated":True,"role":p.role,"actors":{p.role:p.actor},"owners":owners,"write_enabled":not private_dev and partial_scope is None}
+        return {"mode":"partial-scope-review" if partial_scope is not None else "private-dev" if private_dev else "synthetic",**({"operator_rehearsal":True} if console else {}),"authenticated":True,"role":p.role,"actors":{p.role:p.actor},"owners":owners,"write_enabled":not private_dev and partial_scope is None}
     @api.get("/equipment")
     def equipment(p=Depends(identity)):
         rows=[row for row in reads["equipment"]() if row["id"] in p.equipment_ids]

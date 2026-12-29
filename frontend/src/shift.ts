@@ -22,6 +22,21 @@ type Hour = {
   stops: number | null;
 };
 export type Shift = {
+  console?: {
+    line: {
+      state: string;
+      start: string | null;
+      end: string;
+      finish: string | null;
+      rate: number | null;
+      production: number | null;
+      waste: number | null;
+      exchange: { agent: string; to: string; text: string }[] | null;
+    };
+    estimate: number | null;
+    failures: number | null;
+    mtbf: number | string | null;
+  };
   equipment: string;
   end: string;
   simulated: boolean;
