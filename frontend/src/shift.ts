@@ -31,6 +31,7 @@ export type Shift = {
   sources: string[];
   engine: string;
   model_available: boolean;
+  snapshot?: string;
   provider?: "local" | "azure" | null;
   baseline?: Tool;
   order: Tool[];

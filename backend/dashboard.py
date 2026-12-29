@@ -583,6 +583,18 @@ def router(engine):
         except RuleError as exc:
             fail(exc)
 
+    from backend.agents import assisted
+
+    @api.post("/demo/studio/investigate")
+    def investigate(body:assisted.Turn,request:Request):
+        write_gate(request)
+        if engine.dialect.name != "sqlite":
+            fail(RuleError("forbidden"))
+        try:
+            return assisted.investigate(engine,principal(body.role,body.equipment_id),body)
+        except RuleError as exc:
+            fail(exc)
+
     @api.get("/studio/sample.xlsx")
     def workbook_example(revision:bool=False,guided:bool=False):
         return Response(studio.sample(revision,guided),media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

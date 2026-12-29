@@ -9,6 +9,8 @@ import { phrasing } from "./phrasing";
 import { Watch } from "./Watch";
 import { reason, type Advice, type Topic, nextCheck, comparison, impactLabel } from "./reasoning";
 import { available } from "./intent";
+import { verified } from "./auth";
+import { useAssisted } from "./Assisted";
 import { Voice, useVoice } from "./Voice";
 import { useBook, opening, routeCommand, horizon } from "./operatorModel";
 import { Diagnosis } from "./Diagnose";
@@ -353,6 +355,25 @@ function Console({
     save((old) =>
       [...old, { question, line: a.row.machine.name, response: a.text, source: a.source }].slice(-30),
     );
+  }
+  const assisted = useAssisted(
+    {
+      eq: row.machine.id,
+      role,
+      end: range.end,
+      name,
+      enabled: enabled && !verified() && !practice && !refresh && !choices?.length && view === "Briefing",
+      scope: [row.machine.id, role, range.end, revision].join("/"),
+    },
+    (q, text, source) => respond(q, { row, view: "Briefing", text, source }),
+  );
+  function submitQuestion(q: string) {
+    if (!assisted.active) return ask(q);
+    if (/^(?:clear conversation|forget|start over)$/i.test(q.trim())) {
+      assisted.close();
+      return ask(q);
+    }
+    return assisted.send(q);
   }
   async function shiftLine(id: string) {
     if (team.data || team.error) return team.data?.lines[id];
@@ -981,12 +1002,14 @@ function Console({
           ))}
         </div>
       )}
+      {assisted.panel}
       <Voice
         turn={sequence}
         line={row.machine.id}
         voice={voice}
-        ask={ask}
-        busy={busy}
+        ask={submitQuestion}
+        assisted={assisted.active}
+        busy={busy || assisted.busy || (assisted.active && !assisted.ready)}
         text={speech}
         technical={technical}
       />

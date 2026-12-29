@@ -1,0 +1,74 @@
+.studio .ai-invest {
+  margin: 12px 0;
+  padding: 16px;
+  background: linear-gradient(130deg, #0b2c39, #0d2031);
+  border: 1px solid #356578;
+  border-radius: 15px;
+  color: #e3eff9;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.ai-invest .ai-top,
+.ai-invest .ai-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ai-invest .ai-top {
+  flex-wrap: wrap;
+}
+.studio .ai-invest :is(strong, .ai-top > b) {
+  color: #84e9d9;
+}
+.studio .ai-invest small {
+  display: block;
+  color: #b4cddd;
+  line-height: 1.5;
+  margin-top: 5px;
+}
+.studio .ai-invest p {
+  margin: 6px 0 12px;
+  line-height: 1.4;
+}
+.ai-invest ol {
+  padding: 0;
+  display: grid;
+  gap: 5px;
+  margin: 9px 0;
+  list-style: none;
+}
+.ai-invest li {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) 3fr;
+  gap: 12px;
+  background: #091e2c;
+  border-radius: 8px;
+  padding: 10px;
+  line-height: 1.45;
+}
+.ai-invest li b {
+  color: #9cd9fa;
+}
+.ai-invest .ai-next {
+  justify-content: flex-start;
+  color: #ffe0a6;
+  margin: 10px 0;
+}
+.ai-next svg {
+  flex: none;
+}
+.ai-invest summary {
+  cursor: pointer;
+  color: var(--tone);
+  padding: 6px 0;
+}
+@media (max-width: 720px) {
+  .ai-invest li {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .studio .ai-invest {
+    padding: 11px;
+  }
+}

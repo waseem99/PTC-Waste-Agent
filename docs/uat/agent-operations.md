@@ -31,7 +31,7 @@ python -m backend.agents.operations --once
 
 On a fresh four-line fixture the first pass writes four assessments and the immediate second pass writes zero, provided evidence and UTC hour are unchanged. Inspect the audit trail and confirm unchanged case versions. For repeated observation omit --once. The default interval is 300 seconds and --seconds accepts 30 through 3600. Stop the process after rehearsal. No schedule is installed.
 
-## Azure access pending
+## Optional Azure ranking
 
 No provider is required for the preceding checks. For a separately authorised synthetic test, use a compatible tool-calling deployment. Configure these values only on the isolated backend.
 
@@ -39,11 +39,11 @@ No provider is required for the preceding checks. For a separately authorised sy
 | --- | --- |
 | APP_MODE, AUTH_MODE, DEMO_WRITE_ENABLED | synthetic, demo, 1 |
 | DEMO_PROVIDER | azure |
-| AZURE_OPENAI_ENDPOINT | HTTPS resource origin ending in .openai.azure.com or .services.ai.azure.com, without path or query |
+| AZURE_OPENAI_ENDPOINT | HTTPS resource origin ending in .openai.azure.com or .services.ai.azure.com, optionally followed by /openai/v1/ and no query |
 | AZURE_OPENAI_DEPLOYMENT | Deployment name |
 | AZURE_OPENAI_AUTH | identity (default) for a managed identity permitted to invoke the deployment |
 | AZURE_OPENAI_API_KEY | Only with explicit key authentication through a server-side secret store |
 
-The client appends /openai/v1/chat/completions. Identity uses the cognitive services scope. No implicit change to key authentication on identity failure. Keep the application on loopback and use the local demo command gate. Ask a shift question and explicitly request ranking. Confirm the selected engine and comparison. Test unavailable access and verify rules fallback. Remove settings after the test.
+The Azure client uses /openai/v1/responses. See [assisted review](azure-responses.md) for the one-request check and limits. Identity uses the cognitive services scope. No implicit change to key authentication on identity failure. Keep the application on loopback and use the local demo command gate. Ask a shift question and explicitly request ranking. Confirm the selected engine and comparison. Test unavailable access and verify rules fallback. Remove settings after the test.
 
-After cost approval, `python -m qa.check_shift_provider --provider azure` attempts 64 potentially billed requests, two tool orders per fixture. Record accepted choices, first-choice matches, stable pairs, fallbacks and matches including fallback separately. Review every mismatch. The local alternative requires its own loopback configuration and --provider local. Provider choice is never automatic in this evaluation.
+Only with separate cost approval and AZURE_OPENAI_CALL_LIMIT=64 in a fresh evaluation process, `python -m qa.check_shift_provider --provider azure` attempts 64 potentially billed requests, two tool orders per fixture. Record accepted choices, first-choice matches, stable pairs, fallbacks and matches including fallback separately. Review every mismatch. The local alternative requires its own loopback configuration and --provider local. Provider choice is never automatic in this evaluation.

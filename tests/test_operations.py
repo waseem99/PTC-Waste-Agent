@@ -14,6 +14,7 @@ from test_shift_supervisor import api, EQ, ARGS, HEAD, response  # noqa: F401
 
 
 def configure(m):
+    m.setattr(shift_model, "_requests", [])
     for k, v in dict(
         APP_MODE="synthetic",
         AUTH_MODE="demo",
@@ -55,10 +56,7 @@ def test_model_wire(monkeypatch, auth):
     calls = []
 
     def handle(req):
-        assert (
-            str(req.url)
-            == "https://example.openai.azure.com/openai/v1/chat/completions"
-        )
+        assert str(req.url) == "https://example.openai.azure.com/openai/v1/responses"
         if auth == "key":
             assert (
                 req.headers["api-key"] == os.environ["AZURE_OPENAI_API_KEY"]
@@ -72,7 +70,9 @@ def test_model_wire(monkeypatch, auth):
         obj = json.loads(req.content)
         assert obj["model"] == "tool-test" and not obj["parallel_tool_calls"]
         assert b"private" not in req.content and b"DEMO" not in req.content
-        context = json.loads(obj["messages"][1]["content"])
+        assert obj["store"] is False and "messages" not in obj
+        assert all(t["strict"] and t["type"] == "function" for t in obj["tools"])
+        context = json.loads(obj["input"])
         assert set(context) <= {
             "incomplete",
             "coincident",
@@ -84,7 +84,20 @@ def test_model_wire(monkeypatch, auth):
         if not calls:
             assert context["focus"] == ["downtime", "quality"]
         calls.append(req.url)
-        return httpx.Response(200, json=response("stops"))
+        return httpx.Response(
+            200,
+            json={
+                "status": "completed",
+                "output": [
+                    {
+                        "type": "function_call",
+                        "name": "stops",
+                        "arguments": "{}",
+                        "call_id": "test",
+                    }
+                ],
+            },
+        )
 
     assert (
         shift_model.choose(

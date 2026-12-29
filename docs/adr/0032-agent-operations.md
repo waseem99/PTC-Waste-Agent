@@ -1,5 +1,7 @@
 # 0032 · Synthetic agent operations and optional Azure ranking
 
+The Azure transport and planning scope are updated in [0043](0043-azure-responses.md).
+
 Proposed for internal rehearsal. Extends [adaptive review](0031-adaptive-review.md). See the [acceptance procedure](../uat/agent-operations.md).
 
 ## Decision
