@@ -10,7 +10,7 @@ export type Step = {
   inspection: string;
   band: number[] | null;
   review: string;
-  earlier?: { count: number; latest: string } | null;
+  earlier?: { count: number; latest: string; reduction?: number } | null;
   repeated?: number;
   prior: number;
   referred: boolean;

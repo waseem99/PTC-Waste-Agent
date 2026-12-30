@@ -620,3 +620,4 @@ import "./conversation";
 import "./assisted";
 import "./voiceHome";
 import "./coordinator";
+import "./continuous";

@@ -1,0 +1,202 @@
+.ah .ah-people.joint {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  max-width: 920px;
+  margin: 10px auto;
+}
+.ah .joint button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  position: relative;
+  height: 100%;
+  justify-content: flex-start;
+  padding: 11px 13px;
+  overflow: visible;
+  line-height: 1.25;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--tint) 8%, #0b1726), #081525);
+}
+.ah .joint button > div {
+  min-width: 0;
+  flex: 1;
+}
+.ah .joint button svg {
+  flex-shrink: 0;
+}
+.ah .joint small {
+  color: var(--tint);
+}
+.ah .joint button[data-engaged="true"] {
+  border-color: color-mix(in srgb, var(--tint) 44%, #172f43);
+}
+.ah .joint button[aria-pressed="true"] {
+  border-color: var(--tint);
+  box-shadow: inset 0 2px color-mix(in srgb, var(--tint) 32%, transparent);
+}
+.ah .joint button[data-talking="true"] {
+  animation: respond 1.5s ease-in-out infinite alternate;
+}
+.ah .joint button[data-engaged="true"] + button[data-engaged="true"]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -25px;
+  height: 2px;
+  width: 24px;
+  background: linear-gradient(90deg, #31526b, var(--tint), #31526b);
+  background-size: 200% 100%;
+  animation: exchange 2s linear infinite;
+}
+.ah .joint-fact {
+  display: block;
+  margin-top: 5px;
+  line-height: 1.4;
+  font-weight: 450;
+  font-size: 12px;
+  color: #d5e2f0;
+  overflow-wrap: anywhere;
+}
+.ah .joint-alert {
+  display: block;
+  margin: 6px auto;
+  color: #ffb482;
+}
+.ah .co-chain .drift[data-high="true"] {
+  color: #ffbf71;
+  border-color: #826446;
+}
+.ah .co-chain {
+  margin: 8px auto 0;
+}
+.ah .joint-detail,
+.ah .incident-map,
+.ah .guided,
+.ah .episode {
+  padding: 12px 15px;
+  border-radius: 12px;
+  border: 1px solid #284157;
+  background: #0b1a29;
+  margin: 10px auto;
+}
+.ah .joint-detail {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+.ah .joint-detail svg {
+  width: 120px;
+  height: auto;
+  flex-shrink: 0;
+}
+.ah .joint-detail small,
+.ah .guided b {
+  display: block;
+  margin-top: 6px;
+}
+.ah .guided b {
+  font-size: 15px;
+  line-height: 1.4;
+}
+.ah .guided .ah-controls {
+  margin-top: 10px;
+}
+.ah .incident-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.ah .incident-grid button {
+  border-left: 3px solid var(--signal);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 10px;
+  background: #102234;
+  gap: 4px;
+  font-weight: 500;
+}
+.ah .incident-dots,
+.ah .episode-bar {
+  display: flex;
+  gap: 3px;
+  width: 100%;
+  overflow: hidden;
+  align-items: center;
+  margin: 6px 0;
+}
+.ah .incident-dots i {
+  width: 8px;
+  height: 7px;
+  background: var(--signal);
+  border-radius: 2px;
+}
+.ah .episode [data-kind="RUN"] {
+  color: #77e4d0;
+}
+.ah .episode [data-kind="PLANNED"] {
+  color: #cfb6ff;
+}
+.ah .episode [data-kind="UNPLANNED"] {
+  color: #ff957e;
+}
+.ah .episode-bar i {
+  background: currentColor;
+  min-width: 4px;
+  height: 12px;
+  border-radius: 3px;
+}
+.ah .co-split .incident-map {
+  padding: 10px;
+}
+@keyframes exchange {
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes respond {
+  to {
+    box-shadow: 0 0 22px color-mix(in srgb, var(--tint) 33%, transparent);
+  }
+}
+@media (max-width: 730px) {
+  .ah .ah-people.joint {
+    gap: 9px;
+  }
+  .ah .joint button {
+    padding: 8px 5px;
+    justify-content: center;
+  }
+  .ah .joint button[data-engaged="true"] + button[data-engaged="true"]::before {
+    left: -10px;
+    width: 9px;
+  }
+  .ah .joint-fact {
+    font-size: 11px;
+  }
+  .ah .joint-detail svg {
+    width: 85px;
+  }
+  .ah .incident-map {
+    padding: 10px;
+  }
+  .ah .co-chain {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ah .co-chain > span {
+    order: 3;
+    flex-basis: 100%;
+    text-align: center;
+  }
+  .ah .ah-people.joint button svg {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ah .joint button[data-talking="true"],
+  .ah .joint button[data-engaged="true"] + button[data-engaged="true"]::before {
+    animation: none;
+  }
+}

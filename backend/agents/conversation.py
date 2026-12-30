@@ -123,6 +123,7 @@ def earlier(conn, runs, pulse, scope, outcomes, weights, cutoff):
         return {}
     boundary = datetime.fromisoformat(cutoff).replace(tzinfo=None)
     references = {}
+    reductions = {}
     by_case = {r["case_id"]: r for r in outcomes}
     for cid, run in runs.items():
         p = pulse.get(cid)
@@ -150,7 +151,17 @@ def earlier(conn, runs, pulse, scope, outcomes, weights, cutoff):
         )
         if last + duration > boundary:
             continue
+        points = p["points"]
+        if all(point.get("production") and point.get("waste") is not None for point in points) and points[0]["waste"]:
+            base = points[0]["waste"] / points[0]["production"]
+            if any(point["waste"] / point["production"] >= base for point in points[1:]):
+                continue
+            after = sum(v["waste"] for v in points[1:]) / sum(v["production"] for v in points[1:])
+            reductions.setdefault(p["action"], []).append(100 * (1 - after / base))
         ref = references.setdefault(p["action"], dict(count=0, latest=""))
         ref["count"] += 1
         ref["latest"] = max(ref["latest"], last.isoformat() + "Z")
+    for action, values in reductions.items():
+        if len(values) == references[action]["count"]:
+            references[action]["reduction"] = round(sum(values) / len(values), 2)
     return references

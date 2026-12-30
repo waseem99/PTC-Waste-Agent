@@ -59,6 +59,20 @@ def quality_metrics_in_tx(conn,equipment_id,a,b,*,tables=None,quarter_hours=Fals
     total = report["overall"]
     covered = total["coverage_complete"]
 
+    if quarter_hours:
+        timeline = []
+        if covered:
+            for row, (left, right, state) in zip(states, spans):
+                start, end = max(a, left), min(b, right)
+                if not timeline or timeline[-1]["state"] != state:
+                    timeline.append(dict(start=start.replace(tzinfo=timezone.utc),
+                                         state=state, seconds=0, sources=[]))
+                episode = timeline[-1]
+                episode["end"] = end.replace(tzinfo=timezone.utc)
+                episode["seconds"] += (end - start).total_seconds()
+                if row["source_id"] not in episode["sources"]:
+                    episode["sources"].append(row["source_id"])
+
     def hours(key):
         return rounded(Decimal(str(total[key])) / 3600) if covered else None
 
@@ -67,7 +81,7 @@ def quality_metrics_in_tx(conn,equipment_id,a,b,*,tables=None,quarter_hours=Fals
             "scheduled_slots":len(due) if complete_schedule else None,"observed_slots":observed if complete_schedule and qids and not qbad else None,
             "compliance_percent":compliance,"reason":"observed_all_slots" if compliance is not None else "coverage_or_schedule_unverified",
             "source_ids":qids},
-        "machine":{"coverage_complete":covered,"operating_hours":hours("running_seconds"),
+        "machine":{**({"timeline": timeline if covered else None} if quarter_hours else {}),"coverage_complete":covered,"operating_hours":hours("running_seconds"),
             "planned_stop_hours":hours("planned_stop_seconds"),"failure_hours":hours("unplanned_stop_seconds"),
             "failure_events":total["stops"],"mtbf_hours":total["mtbf_hours"],"stop_windows":report,
             "reason":"incomplete_or_unknown_state" if not covered else "zero_failures_or_operating_time" if total["mtbf_hours"] is None else "calculated",

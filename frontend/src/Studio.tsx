@@ -53,6 +53,7 @@ type Props = {
   role: string;
   enabled: boolean;
   startFocused?: boolean;
+  azure?: boolean;
   active?: Case;
   open: (eq: string, id: string) => void;
 };
@@ -96,6 +97,7 @@ export function Studio(p: Props) {
     <Console
       key={p.role + "/" + version}
       {...p}
+      liveRows={pending || rows}
       rows={rows}
       refresh={
         pending || error
@@ -119,12 +121,14 @@ function Console({
   role,
   enabled,
   startFocused,
+  azure,
   active,
   open,
   rows,
+  liveRows,
   refresh,
   warning,
-}: Props & { rows: Row[]; refresh?: () => void; warning: string }) {
+}: Props & { rows: Row[]; liveRows: Row[]; refresh?: () => void; warning: string }) {
   const [home, setHome] = useState(!!startFocused && !active);
   const intro = opening(rows, range);
   const [row, focus] = useState(
@@ -939,7 +943,7 @@ function Console({
     return () => window.removeEventListener("keydown", escape);
   }, [full]);
   if (home && !team.data && !team.error && !refresh) return <p role="status">Checking shift reports…</p>;
-  if (home && !refresh && !team.error && team.data) {
+  if (home && !warning && !team.error && team.data) {
     const currentTeam = team.data;
     return (
       <div className="studio st-wide ah-shell" role="region" aria-label="Operator console">
@@ -947,7 +951,9 @@ function Console({
           key={JSON.stringify([latestLine, role, range, row.machine.id])}
           ctx={{ current: row.machine, items, range, canDraft: false, shiftRole: enabled ? role : undefined }}
           team={currentTeam}
-          rows={rows}
+          rows={liveRows}
+          azure={azure}
+          scopeRole={role}
           openCase={(cid) => open(row.machine.id, cid)}
           refresh={team.check}
           select={(id) => {

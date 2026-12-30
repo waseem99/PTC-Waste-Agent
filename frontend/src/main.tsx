@@ -125,6 +125,7 @@ export type Quality = {
   machine: {
     source_ids?: string[];
     stop_windows: StopReport;
+    timeline?: {start:string;end:string;seconds:number;state:"RUN"|"PLANNED"|"UNPLANNED";sources:string[]}[]|null;
     mtbf_hours: Num;
     operating_hours: Num;
     planned_stop_hours: Num;
@@ -776,6 +777,7 @@ function App() {
           {tab === "studio" && chat && current && range && !verified() && (
             <Suspense fallback={<p>Opening operator console…</p>}>
               <Studio
+                azure={workspace?.assistant_azure===true && canWrite}
                 startFocused={workspace?.operator_home}
                 key={[range.start, range.end, role, refresh, selected].join("/")}
                 items={equipment}

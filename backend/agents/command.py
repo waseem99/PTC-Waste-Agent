@@ -124,6 +124,8 @@ def task(cid, run, p, now):
         tag=p["tag"],
         action=p["action"],
         component=item["component"] if item else None,
+        start=run.get("starts_at"),
+        sku=run["scope"].get("sku"),
         saved=at.isoformat() + "Z",
         last=trail["operation"],
         status=p["status"],
