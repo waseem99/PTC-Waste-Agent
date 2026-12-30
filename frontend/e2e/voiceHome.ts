@@ -144,9 +144,13 @@ test("agent home | cold start waits for speech, retries locally and excludes rem
         },
       },
     });
-    document.addEventListener("click", (e) => {
-      if ((e.target as Element).closest('[aria-label="Read reply"]')) setTimeout(() => (warm = true), 200);
-    });
+    document.addEventListener(
+      "click",
+      (e) => {
+        if ((e.target as Element).closest('[aria-label="Read reply"]')) setTimeout(() => (warm = true), 200);
+      },
+      { capture: true },
+    );
   });
   const home = await landing(page);
   await home.getByRole("button", { name: "Read reply" }).click();
