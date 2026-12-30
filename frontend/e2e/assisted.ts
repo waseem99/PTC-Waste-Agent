@@ -177,3 +177,60 @@ test("operator | hourly answer, human boundary and return from comparison", asyn
   await expect(hero).toContainText("40 / 750");
   await expect(hero).toContainText("5.27%");
 });
+
+test("general assistant | read planner, retained evidence, fallback, clear and human decisions", async ({
+  page,
+}) => {
+  test.skip(process.env.DEMO_WRITE_ENABLED === "0", "No cloud review for read-only profile");
+  const calls: Record<string, unknown>[] = [];
+  await page.route("**/api/v1/workspace", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), assistant_azure: true } });
+  });
+  await page.route("**/api/v1/demo/assistant", async (route) => {
+    const body = route.request().postDataJSON();
+    calls.push(body);
+    if (calls.length === 3)
+      return route.fulfill({ status: 409, json: { detail: { code: "version_conflict" } } });
+    await route.fulfill({
+      json: {
+        status: calls.length === 2 ? "limit" : "accepted",
+        focus: "DEMO-03",
+        snapshot: "a".repeat(64),
+        check: calls.length === 2 ? "stops" : "tags",
+        summary: "Review first by waste units. 110 / 2,000 · 5.50% waste.",
+        finding: "Evidence on the selected machine",
+        step: "Check the record with the operator.",
+        reports: 16,
+        definition: "synthetic-waste-v1",
+      },
+    });
+  });
+  await page.goto("/#/assistant");
+  const input = page.getByLabel("Message Waste Agent");
+  const reply = page.getByRole("log").locator("article").last();
+  const ask = async (q: string, expected: string) => {
+    await input.fill(q);
+    await input.press("Enter");
+    await expect(reply).toContainText(expected);
+    await expect(input).toBeEnabled();
+  };
+  await expect(page.getByLabel("Use Azure OpenAI")).toBeChecked();
+  expect(calls).toHaveLength(0);
+  await ask("Where should I focus first?", "Azure OpenAI");
+  await expect(reply).toContainText("110 / 2,000");
+  expect(calls[0].equipment).toHaveLength(4);
+  await ask("What else should I check?", "call limit");
+  expect(calls[1].prior).toEqual(["tags"]);
+  expect(calls[1].snapshot).toBe("a".repeat(64));
+  await ask("What else should I check?", "Evidence changed");
+  await ask("Approve this case", "human review");
+  await ask("Which machine has the highest waste rate?", "Azure OpenAI");
+  expect(calls).toHaveLength(4);
+  expect(calls[3].prior).toEqual([]);
+  await expect(reply).toContainText("5.5%");
+  await page.getByRole("button", { name: "Clear chat" }).click();
+  await page.getByLabel("Use Azure OpenAI").uncheck();
+  await ask("Which machine has the highest waste rate?", "5.5%");
+  expect(calls).toHaveLength(4);
+});

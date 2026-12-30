@@ -31,3 +31,9 @@ For an independently approved interactive trial, require an isolated loopback se
 ## Rollback
 
 Unset DEMO_PROVIDER and all Azure settings to stop Azure calls, then restart the isolated backend. Disable demo writes to hide assisted review. Revert the feature commit for full removal. No migration or data restore.
+
+## General assistant and drawer
+
+Run `python -m pytest -q tests/test_general_assistant.py` and the general assistant browser test in the interactive fleet. Test identities and responses are simulated. The browser fixture asserts the submitted scope, retained topic, conflict behavior, opt-out and approval boundary.
+
+On an authorized synthetic session with the provider configured, open the general assistant. Verify that opening chat does not spend an attempt. With all four machines available on the complete short fixture, ask “Where should I focus first?” Expect the third line with 110 of 294 waste units. Check the Azure selection label separately from the local source label. Ask “Why that machine?” and “What else should I check?” Follow-ups must preserve focus and advance until evidence is exhausted. Switch to another line to verify isolation. Check “Approve this case” returns a human review response. Turn off Azure and repeat a fleet comparison. The weighted answer must be unchanged. Verify that a model limit or failure is labelled as a local result.

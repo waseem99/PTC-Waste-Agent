@@ -17,7 +17,7 @@ from backend.agents.service import read as read_agent, advance as advance_agent
 from backend.intelligence.quality import quality_metrics
 from backend.intelligence.advanced import analytics, action_outcomes
 from backend.intelligence import admin
-from backend.agents import studio, supervisor
+from backend.agents import studio, supervisor, general, shift_model as provider_model
 from fastapi.responses import Response
 from backend.intelligence.verification import evidence_candidates
 
@@ -248,6 +248,7 @@ def router(engine):
     def workspace():
         enabled = os.getenv("DEMO_WRITE_ENABLED") == "1"
         return {
+            "assistant_azure": engine.dialect.name=="sqlite" and bool(provider_model.azure_settings()),
             "operator_home": bool(re.fullmatch(r"[A-Z][A-Z0-9-]{0,11}", os.getenv("DEMO_MACHINE_PREFIX", ""))),
             "mode": "synthetic", "actors": ACTORS, "clock_policy": "historical demo only",
             "write_enabled": enabled, "demo_write_origins": DEMO_WRITE_ORIGINS if enabled else (),
@@ -580,6 +581,16 @@ def router(engine):
         write_gate(request)
         try:
             return supervisor.plan(engine,principal(body.role,body.equipment_id),body)
+        except RuleError as exc:
+            fail(exc)
+
+    @api.post("/demo/assistant")
+    def assistant_review(body:general.Question,request:Request):
+        write_gate(request)
+        if engine.dialect.name != "sqlite" or not provider_model.azure_settings():
+            fail(RuleError("forbidden"))
+        try:
+            return general.review(engine,body)
         except RuleError as exc:
             fail(exc)
 

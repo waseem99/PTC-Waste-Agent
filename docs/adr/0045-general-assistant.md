@@ -1,0 +1,5 @@
+# 0045 · Azure planning in general chat
+
+Extend [0043](0043-azure-responses.md) to the general assistant page and drawer. Use the existing managed identity, Responses client and shared attempt limit. No model invocation on page load. Enable on eligible synthetic profiles only, with a visible local option. A model chooses a report check and human verification strategy from eligible options. Keep numbers, source reads, language templates, command handling and scope local. The model cannot submit text or a command. An unavailable provider or invalid result uses labelled local logic. The assistant can recommend a priority by recorded waste volume. It cannot infer cause, edit equipment or close a case.
+
+Record scope and evidence version in session memory. Recompute before answering, discard stale responses and stop at exhausted evidence. No migration or new credentials. Disable the provider or revert the web and API build together to roll back. The shared attempt count is process-local and resets on restart. Assess costs, access controls and data processing independently before any operational use.
