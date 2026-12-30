@@ -190,3 +190,13 @@ bounded single-sheet workbooks, compare, accept for rehearsal, start a scoped
 investigation, record checks and simulate outcomes. A different reviewer must
 confirm a rehearsal outcome. No release, machine, operational case or model tool
 is exposed. All data remains separate from the demo database and general assistant.
+
+## Scheduled report rehearsal (WA-034)
+
+GET /api/v1/studio/intake?scenario=complete is a fixed synthetic replay. Allowed
+scenarios are complete, missing, recovered, invalid, persistent and sparse.
+No uploads, customer identifiers or live modes. A separate SQLite ledger records
+accepted windows, fingerprints and attempt outcomes. Four machines share one
+report window. An invalid machine blocks that window. The agent can request
+review but cannot approve, infer a defect mapping or change an operational case.
+All times are UTC. See ADR 0050 for the offline download and mapping contracts.
