@@ -87,7 +87,11 @@ export async function factoryQuestion({
     )
     .replace(/(\d),(\d{3})\b/g, "$1$2")
     .replace(/\bexceed(?:ed|s)?(?=\s*\d)/g, "above");
+  const allMachines = q.match(/\ball (?:(one|two|three|four|\d+) )?(?:machines|lines|makers)\b/);
+  if (allMachines?.[1] && count(allMachines[1]) !== ctx.items.length)
+    return clarify("The requested count does not match the available machines. Check the selection.");
   const specific =
+    !!allMachines ||
     /\b(?:all (?:four|machines|lines|makers)|factory|plant|fleet|overall factory|every machine)\b/.test(q);
   const same =
     prior?.axis === "fleet" &&
@@ -98,7 +102,14 @@ export async function factoryQuestion({
       /\b(them|those|these|their|same|difference|gap|combined|together|exclude|excluding|except|remaining|instead|only|second|third|fourth|keep|also|above|below)\b/.test(
         q,
       ));
+  const fleetAmount =
+    !!allMachines &&
+    !named.length &&
+    /\b(?:how much|how many|what (?:is|was)|what's)\b/.test(q) &&
+    /\b(?:waste|production|output|downtime|stops?)\b/.test(q) &&
+    !/\b(?:more|less|difference|top|bottom|worst|best|per|by|which|above|below|over|under)\b/.test(q);
   const sum =
+    fleetAmount ||
     /\b(combined|combine|altogether|together|sum|grand total|factory.total|plant.total|overall|total|average)\b/.test(
       q,
     );

@@ -163,3 +163,5 @@ A separate opt-in local report observer requires a valid scoped manager identity
 ### Assisted investigation boundaries (WA-024)
 
 For a complete last-hour waste question on the selected machine, return status `hour`, the exact latest completed UTC interval, waste, production and rate from the same snapshot. This is a local lookup with no model call, step or inherited rolling checks. Missing evidence holds. Other unsupported intervals require clarification. A decision reserved for an authorized human must say so explicitly and issue no command. Verify directional claims against the exact window totals. If the evidence fixes all three checks, constrain each tool argument to the corresponding check and offer only compatible follow-ups. Never relax server-side validation. Shift forecasts retain their shift source after a report comparison.
+
+An explicit quantity or rate request across all machines uses the full accessible selection and combined counts. Do not retain the last comparison pair. An explicit count must match the visible scope. Ranking and comparison requests keep their per-machine results.
