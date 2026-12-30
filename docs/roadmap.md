@@ -122,3 +122,8 @@ The acceptance map separates synthetic validation from plant sign-off.
 WA-026 / WA-027 — [Isolated reference review](adr/0049-isolated-reference-review.md)
 adds a private, named development workflow and evidence matrix. Operational
 publication stays blocked pending source reconciliation and site review.
+
+WA-034 · [Scheduled intake rehearsal](adr/0050-scheduled-report-rehearsal.md)
+connects the synthetic browser download, workbook checks, source recovery,
+history and agent follow-up. Live export controls, mappings, identity, operational
+clocks and independent business reconciliation remain subject to site review.

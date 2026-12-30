@@ -244,6 +244,13 @@ def router(engine):
         d["report_ids"]=json.loads(d["report_ids"])
         return d
 
+    @api.get("/studio/intake")
+    def intake(scenario: Literal["complete","missing","recovered","invalid","persistent","sparse"]="complete"):
+        if engine.dialect.name!="sqlite" or os.getenv("APP_MODE","synthetic")!="synthetic":
+            raise HTTPException(404)
+        from backend.intake.replay import rehearsal
+        return rehearsal(scenario)
+
     # Only the isolated service can opt an authenticated session in.
     @api.get("/reference/available")
     def reference_available():

@@ -19,6 +19,7 @@ import { date } from "./presentation";
 import { useVoice } from "./Voice";
 import { Equipment, stations } from "./Equipment";
 import "./agent-home.css";
+import { IntakeReview } from "./Intake";
 import { ReferenceReview, useReference } from "./ReferenceReview";
 import {
   focusOn,
@@ -49,7 +50,17 @@ const agents = [
   { name: "Sentinel", role: "Quality", tint: "#bb9aff", icon: ScanEye },
   { name: "Forge", role: "Technical", tint: "#ffbd64", icon: Wrench },
 ] as const;
-const tabs = ["Home", "Status", "Quality", "Repair", "Actions", "Forecast", "Report", "Log"] as const;
+const tabs = [
+  "Home",
+  "Status",
+  "Quality",
+  "Repair",
+  "Actions",
+  "Forecast",
+  "Report",
+  "Intake",
+  "Log",
+] as const;
 type Tab = (typeof tabs)[number] | "Action library";
 const pct = (n: number | null) => (n == null ? "Pending" : n.toFixed(2) + "%");
 const clock = (s: string) => date(s).slice(11, 16);
@@ -355,6 +366,7 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh, a
       select(other.id);
       return;
     }
+    if (/^(?:open |show )?(?:report intake|intake|report delivery)$/.test(command)) return navigate("Intake");
     if (library && /^(?:show |view |open )?(?:action library|private review|library)$/.test(command))
       return navigate("Action library", 2);
     if (/^(?:show |view |open )?(?:status|all lines|lines and forecast)$/.test(command))
@@ -655,11 +667,21 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh, a
         <div className="ah-context">
           <span>
             <i /> SYNTHETIC ·{" "}
-            {line ? date(line.start) + " – " + clock(line.end) + " UTC" : "Coverage pending"}
+            {tab === "Intake"
+              ? "Report rehearsal · 01 Mar 2020"
+              : line
+                ? date(line.start) + " – " + clock(line.end) + " UTC"
+                : "Coverage pending"}
           </span>
           <span>
-            {priority ? "Priority · " + priority : team.aligned ? "Review status" : "Ranking withheld"} ·{" "}
-            {machine.name} selected
+            {tab === "Intake"
+              ? "Isolated training files"
+              : priority
+                ? "Priority · " + priority
+                : team.aligned
+                  ? "Review status"
+                  : "Ranking withheld"}{" "}
+            · {machine.name} selected
           </span>
         </div>
         {line && ["Home", "Status", "Quality"].includes(tab) && (
@@ -673,6 +695,13 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh, a
               route(undefined);
               stop();
             }}
+          />
+        )}
+        {tab === "Intake" && (
+          <IntakeReview
+            id={machine.id}
+            label={machine.name}
+            open={library ? () => navigate("Action library", 2) : undefined}
           />
         )}
         {library && tab === "Action library" && <ReferenceReview machine={machine.name} />}
