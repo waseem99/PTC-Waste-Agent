@@ -1,0 +1,593 @@
+.studio.ah-shell {
+  padding: 0;
+  background: #060f1a;
+  color: #edf5ff;
+  border: 0;
+  overscroll-behavior: contain;
+}
+.ah {
+  min-height: 100%;
+  font-size: 14px;
+  background:
+    radial-gradient(ellipse at 32% 29%, color-mix(in srgb, var(--ink) 9%, transparent), transparent 47%),
+    linear-gradient(126deg, #081523, #070f1b 68%);
+  --edge: #263c50;
+  --tone: var(--ink);
+  --st: #102134;
+  font-variant-numeric: tabular-nums;
+}
+.ah button {
+  font-size: 13px;
+  border-radius: 10px;
+  transition:
+    background 0.2s,
+    color 0.2s;
+  border-color: #31455a;
+  min-height: 38px;
+  cursor: pointer;
+}
+.ah button:hover {
+  color: var(--ink);
+  background: #183048;
+}
+.ah button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.ah button[aria-pressed="true"] {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 9%, #091321);
+  border-color: color-mix(in srgb, var(--ink) 55%, #122339);
+}
+.ah-top,
+.ah-context,
+.ah-foot,
+.ah-brand,
+.ah-tabs,
+.ah-controls,
+.ah-people,
+.ah-entry,
+.ah-verdict,
+.ah-ask,
+.ah-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.ah-top {
+  justify-content: space-between;
+  border-bottom: 1px solid #263649;
+  background: #080f1bd9;
+  padding: 14px max(22px, calc((100% - 1240px) / 2));
+}
+.ah-brand,
+.ah-kicker,
+.ah-context {
+  font-weight: 650;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--ink);
+  text-transform: uppercase;
+}
+.ah-brand {
+  font-size: 13px;
+  color: #f1fbff;
+}
+.ah-brand svg {
+  color: var(--ink);
+}
+.ah-tabs {
+  gap: 3px;
+}
+.ah-tabs button,
+.ah-foot button,
+.ah-ask button {
+  background: none;
+  border-color: transparent;
+  color: #aec1d4;
+}
+.ah-body {
+  max-width: 1110px;
+  margin: auto;
+  padding: 0 24px 22px;
+}
+.ah-context,
+.ah-foot {
+  justify-content: space-between;
+  color: #9eb2c9;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  padding: 18px 0;
+}
+.ah-context i {
+  display: inline-block;
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+  background: #57e0cf;
+  margin-right: 6px;
+  box-shadow: 0 0 12px #57e0cf;
+}
+.ah-people {
+  justify-content: center;
+  margin: 4px auto 0;
+}
+.ah-people button {
+  color: #b9cbdc;
+  background: #091522;
+  min-width: 150px;
+  padding: 9px 16px;
+  text-align: left;
+  gap: 12px;
+  --ink: var(--tint);
+}
+.ah-people svg {
+  color: var(--tint);
+}
+.ah-people small {
+  display: block;
+  color: #9fb6cb;
+  font-size: 11px;
+  font-weight: 400;
+  margin-top: 3px;
+}
+.ah-hero {
+  display: grid;
+  grid-template-columns: 38% 1fr;
+  align-items: center;
+  max-width: 814px;
+  margin: clamp(8px, 2vh, 24px) auto;
+  gap: 4%;
+}
+.ah button.ah-talk {
+  display: grid;
+  justify-items: center;
+  padding: 0 0 12px;
+  gap: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+}
+.ah-talk span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid currentColor;
+  border-radius: 24px;
+  padding: 9px 21px;
+}
+.ah-core {
+  width: 100%;
+  max-height: clamp(194px, 28vh, 298px);
+  filter: drop-shadow(0 0 7px color-mix(in srgb, currentColor 55%, transparent));
+}
+.ah-core g circle {
+  transform-origin: 0 0;
+  animation: ah-rotate linear infinite;
+}
+.ah-breathe {
+  animation: ah-beat 3.5s ease-in-out infinite alternate;
+}
+.ah-core.live .ah-breathe,
+.ah-talk:hover .ah-breathe {
+  animation-duration: 0.55s;
+}
+.ah-core.live g circle {
+  animation-duration: 4s !important;
+}
+@keyframes ah-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ah-beat {
+  from {
+    transform: scale(0.6);
+    opacity: 0.72;
+  }
+  to {
+    transform: scale(1.35);
+    opacity: 1;
+  }
+}
+.ah h2 {
+  font-size: clamp(22px, 2.3vw, 32px);
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  margin: 14px 0;
+}
+.ah p {
+  font-size: 15px;
+  line-height: 1.58;
+  color: #c2d5e9;
+  margin: 12px 0;
+  white-space: pre-line;
+}
+.ah small,
+.ah-note,
+.ah-foot {
+  color: #9fb4c9;
+  font-size: 12px;
+}
+.ah-controls {
+  margin: 16px 0 0;
+}
+.ah button.ah-primary {
+  background: var(--ink);
+  color: #081421;
+  border-color: transparent;
+}
+.ah-ask {
+  padding: 6px;
+  border: 1px solid #395268;
+  border-radius: 16px;
+  max-width: 690px;
+  margin: auto;
+  flex-wrap: nowrap;
+  background: #0c1b2a;
+  box-shadow: 0 6px 40px #0002;
+}
+.ah-ask:focus-within {
+  border-color: var(--ink);
+}
+.ah input {
+  font-size: 15px;
+  background: transparent;
+  border: 0;
+  color: white;
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  padding: 6px;
+}
+.ah input::placeholder {
+  color: #9eb3c9;
+}
+.ah-ask button:last-child {
+  color: var(--ink);
+  background: #1c344a;
+}
+.ah-note {
+  text-align: center;
+  margin: 8px auto 20px;
+}
+.ah-lines,
+.ah-parts,
+.ah-handoff {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.ah button.ah-line,
+.ah-parts button,
+.ah-handoff button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  background: #0d1d2e;
+  padding: 14px 16px;
+  border-radius: 14px;
+  gap: 11px;
+  color: white;
+}
+.ah-line {
+  --level: #66e1cb;
+}
+.ah-line.warning {
+  --level: #ffc466;
+}
+.ah-line.critical,
+.ah-hot {
+  --level: #ff8991;
+  color: #ff8991;
+}
+.ah-line span,
+.ah-line div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ah-line em,
+.ah-line strong {
+  color: var(--level);
+  font-style: normal;
+}
+.ah-line em {
+  font-size: 11px;
+  text-transform: capitalize;
+}
+.ah-line strong {
+  font-size: clamp(21px, 2.3vw, 32px);
+  letter-spacing: -0.04em;
+}
+.ah-line span:last-child,
+.ah-parts span,
+.ah-handoff span {
+  font-size: 12px;
+  color: #b8cbdd;
+  font-weight: 400;
+}
+.ah-line .tm-trace {
+  color: var(--level);
+  width: 43%;
+  height: auto;
+  min-height: 20px;
+}
+.ah-foot {
+  margin-top: 22px;
+  padding: 12px 0;
+  border-top: 1px solid var(--edge);
+}
+.ah-foot span {
+  margin-right: auto;
+}
+.ah-count {
+  display: grid;
+  grid-template-columns: 80px 1fr 60px;
+  gap: 14px;
+  padding: 12px;
+  border-bottom: 1px solid var(--edge);
+  align-items: center;
+}
+.ah-count meter {
+  width: 100%;
+  height: 20px;
+}
+.ah-handoff {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ah-handoff span {
+  line-height: 1.6;
+}
+.ah-repair {
+  display: grid;
+  grid-template-columns: 1.9fr 1fr;
+  gap: 18px;
+  margin: 18px auto;
+}
+.ah-repair > div {
+  min-width: 0;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  padding: 20px;
+  background: #0b1928;
+}
+.ah-machine {
+  display: block;
+  width: 100%;
+  margin: 17px auto;
+  max-height: 390px;
+}
+.ah-flow {
+  animation: ah-move 3s linear infinite;
+}
+@keyframes ah-move {
+  to {
+    stroke-dashoffset: -84;
+  }
+}
+.ah-parts {
+  gap: 6px;
+}
+.ah-parts button {
+  gap: 6px;
+  padding: 12px 8px;
+  font-size: 12px;
+  justify-content: space-between;
+}
+.ah-parts strong {
+  font-size: 14px;
+}
+.ah-ref {
+  font-size: 21px;
+  color: #ffe3b4;
+}
+.ah-entry {
+  flex-wrap: nowrap;
+  border: 1px solid #5a7186;
+  border-radius: 10px;
+  padding: 5px;
+  margin: 18px 0 10px;
+}
+.ah-verdict {
+  padding: 12px;
+  background: #0c373b;
+  color: #8bf9c8;
+  border-radius: 10px;
+}
+.ah-verdict.ah-warn {
+  background: #40242f;
+  color: #ffb1af;
+}
+.ah-row {
+  border-bottom: 1px solid var(--edge);
+  justify-content: space-between;
+  padding: 15px 0;
+}
+.ah-row + button {
+  margin-top: 16px;
+}
+@media (max-width: 870px) {
+  .ah-top {
+    padding: 10px 15px;
+  }
+  .ah-tabs {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+  }
+  .ah-tabs button {
+    padding: 7px 10px;
+    font-size: 12px;
+  }
+  .ah-lines,
+  .ah-parts {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ah-line .tm-trace {
+    width: 38%;
+  }
+  .ah-repair,
+  .ah-handoff {
+    grid-template-columns: 1fr;
+  }
+  .ah-repair > div {
+    padding: 14px;
+  }
+  .ah-hero {
+    grid-template-columns: 32% 1fr;
+  }
+}
+@media (max-width: 600px) {
+  .ah-body {
+    padding: 0 14px 22px;
+  }
+  .ah-brand {
+    font-size: 11px;
+  }
+  .ah-context {
+    font-size: 10px;
+    padding: 12px 0;
+    gap: 4px;
+  }
+  .ah-people {
+    gap: 5px;
+  }
+  .ah-people button {
+    min-width: 0;
+    flex: 1;
+    padding: 9px 3px;
+    gap: 4px;
+    font-size: 12px;
+    text-align: center;
+  }
+  .ah-people svg {
+    display: none;
+  }
+  .ah-hero {
+    grid-template-columns: 1fr;
+    gap: 0;
+    margin: 10px auto;
+    text-align: center;
+  }
+  .ah-core {
+    height: 150px;
+  }
+  .ah-talk span {
+    padding: 7px 15px;
+  }
+  .ah-tabs button {
+    flex: 1;
+    padding: 6px 3px;
+  }
+  .ah-top {
+    gap: 5px;
+  }
+  .ah-top > button {
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+  .ah-dialog p,
+  .ah-ask input {
+    font-size: 14px;
+  }
+  .ah-dialog h2 {
+    margin: 6px 0;
+  }
+  .ah-controls {
+    justify-content: center;
+    margin: 12px 0;
+  }
+  .ah-lines {
+    gap: 8px;
+  }
+  .ah button.ah-line {
+    padding: 12px 9px;
+  }
+  .ah-machine {
+    margin: 10px auto;
+  }
+  .ah-ask {
+    gap: 3px;
+  }
+  .ah-ask button {
+    padding: 7px;
+  }
+  .ah-foot {
+    justify-content: center;
+  }
+  .ah-foot span {
+    width: 100%;
+    text-align: center;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ah * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.ah-voice-opt,
+.ah .ah-voice-opt label {
+  margin: 0;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #afc0d6;
+  font-size: 12px;
+}
+.ah-voice-opt {
+  margin: 9px 0 0;
+  flex-wrap: wrap;
+}
+.ah-voice-opt input {
+  width: 14px;
+  flex: auto;
+  accent-color: var(--ink);
+}
+.ah .ah-voice-opt select {
+  width: auto;
+  max-width: 130px;
+  padding: 2px 5px;
+  font-size: 12px;
+  color: #d7ebff;
+  background: #112437;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+
+.studio .ah input:not([type="checkbox"]) {
+  width: 0;
+  flex: 1 1 auto;
+  border: 0;
+  background: transparent;
+  padding: 6px;
+  min-width: 0;
+}
+
+@media (min-width: 871px) and (max-height: 780px) {
+  .ah-top {
+    padding-block: 10px;
+  }
+  .ah-context {
+    padding: 12px 0;
+  }
+  .ah-hero {
+    margin: 8px auto;
+  }
+  .ah-core {
+    max-height: 190px;
+  }
+  .ah-note {
+    margin-bottom: 12px;
+  }
+  .ah-foot {
+    margin-top: 12px;
+  }
+}
