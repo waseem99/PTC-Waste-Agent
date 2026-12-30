@@ -1,0 +1,291 @@
+.ah .co-targets,
+.co-three,
+.co-split,
+.co-hours {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.ah .co-targets {
+  margin: 4px auto 0;
+  max-width: 920px;
+}
+.co-targets > div,
+.co-three > div,
+.co-hour,
+.co-box {
+  min-width: 0;
+  border: 1px solid #273e55;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #102539, #0a1828);
+  padding: 14px;
+}
+.co-targets > div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 5px;
+  color: #a8c5db;
+  border-left: 3px solid #599eb9;
+  padding: 11px 16px;
+}
+.ah .co-targets b {
+  font-size: clamp(17px, 2vw, 27px);
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  color: #e8f6ff;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.ah .co-targets .co-high {
+  border-left-color: #ffb163;
+  background: linear-gradient(110deg, #272027, #101c2d);
+}
+.ah .co-high b,
+.ah .co-high small,
+.ah .co-hour b,
+.co-key b:first-child {
+  color: #ffc074;
+}
+.ah .co-settings {
+  margin: 6px auto 0;
+  max-width: 920px;
+  font-size: 12px;
+}
+.ah .co-settings form,
+.co-pair,
+.co-key,
+.co-chain {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.ah .co-settings form {
+  align-items: end;
+  justify-content: start;
+  padding: 10px 0;
+}
+.ah .co-settings input {
+  display: block;
+  background: #071523;
+  color: #fff;
+  border: 1px solid #375678;
+  max-width: 105px;
+}
+.ah .co-box select,
+.ah .co-settings input {
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 14px;
+  min-height: 38px;
+}
+.ah .co-box select {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  background: #10253a;
+  color: #e2f0ff;
+  border: 1px solid #36526b;
+}
+.ah .co-box details,
+.ah .co-settings {
+  border: 0;
+  background: none;
+  color: #9fb7cd;
+  padding: 0;
+}
+.ah .co-box summary,
+.ah .co-settings summary {
+  cursor: pointer;
+  line-height: 1.6;
+}
+.ah .co-box details {
+  margin: 9px 0;
+}
+.ah .co-chain {
+  justify-content: center;
+  color: #aad0e7;
+  font-size: 12px;
+  margin-top: 7px;
+}
+.ah .co-chain button {
+  min-height: 27px;
+  font-size: 12px;
+  padding: 4px 12px;
+}
+.ah .co-split {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ah .co-box {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+  padding: clamp(14px, 2vw, 26px);
+}
+.ah .co-box h3 {
+  font-size: 18px;
+  margin: 12px 0;
+  color: #eef7ff;
+}
+.ah .co-box p {
+  color: #c3d4e8;
+  line-height: 1.6;
+  margin: 12px 0 16px;
+}
+.ah .co-box small {
+  color: #aac2d9;
+  line-height: 1.6;
+  display: block;
+}
+.ah .co-box svg {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  margin: 15px auto;
+}
+.co-rule {
+  border-top: 1px solid #263c50;
+  padding: 10px 0;
+}
+.ah .co-key {
+  justify-content: start;
+  gap: 22px;
+  font-size: 13px;
+}
+.co-key b:last-child {
+  color: #c5adff;
+}
+.co-key b:nth-child(2),
+.ah .co-hour span {
+  color: #6be4cf;
+}
+.co-hours {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  margin-bottom: 16px;
+  gap: 6px;
+}
+.ah .co-hour,
+.ah .co-three > div {
+  display: grid;
+  text-align: center;
+  gap: 6px;
+  background: #081827;
+  padding: 10px 4px;
+}
+.ah .co-verdict {
+  margin: 18px 0;
+  padding-top: 14px;
+  border-top: 1px solid #36526b;
+}
+.ah .co-verdict strong {
+  font-size: 18px;
+  color: var(--signal);
+}
+.ah .co-chip {
+  display: inline-block;
+  padding: 8px 10px;
+  border-radius: 7px;
+  margin: 4px;
+  background: #0b1826;
+  font-size: 13px;
+}
+.ah [data-result] {
+  --signal: #b1c6d9;
+  color: var(--signal);
+}
+.ah [data-result="Adjustment review"],
+.ah [data-result="Review pending"],
+.ah [data-result="Independent review required"] {
+  --signal: #ffbd64;
+}
+.ah [data-result="Awaiting evidence"],
+.ah [data-result="In progress"] {
+  --signal: #70c8ff;
+}
+.ah [data-result="Standard checked"] {
+  --signal: #eada89;
+}
+.ah [data-result="Verified"] {
+  --signal: #6be4cf;
+}
+.ah [data-result="Reinvestigate"],
+.ah [data-result="Escalate"] {
+  --signal: #ff8e89;
+}
+.ah .ah-parts button[data-result] {
+  border-top: 3px solid var(--signal);
+  background: color-mix(in srgb, var(--signal) 7%, #081523);
+}
+.ah .ah-parts button[data-result] small {
+  color: var(--signal);
+}
+@media (max-width: 940px) {
+  .ah .co-targets > div {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    padding: 9px;
+    font-size: 12px;
+  }
+  .co-hours {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .ah .co-split {
+    grid-template-columns: 1fr;
+  }
+  .ah .co-box {
+    margin: 6px 0;
+  }
+  .ah .ah-tabs {
+    justify-content: center;
+  }
+}
+@media (max-width: 560px) {
+  .ah .co-targets,
+  .co-three {
+    gap: 4px;
+  }
+  .ah .co-targets > div {
+    border-radius: 9px;
+    font-size: 11px;
+    padding: 6px;
+    border-left-width: 1px;
+  }
+  .ah .co-targets small,
+  .ah .co-three small {
+    font-size: 10px;
+  }
+  .co-hour,
+  .co-pair,
+  .co-key {
+    font-size: 12px;
+  }
+  .ah .ah-tabs button {
+    font-size: 12px;
+    padding: 5px 7px;
+    min-height: 34px;
+  }
+  .ah .co-targets span {
+    min-height: 28px;
+  }
+  .co-hours {
+    gap: 3px;
+  }
+  .ah .co-hour {
+    padding: 9px 0;
+  }
+  .ah .co-pair > * {
+    max-width: 100%;
+  }
+}
+@media (max-width: 600px) {
+  .ah .ah-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .ah .ah-tabs button {
+    white-space: nowrap;
+    padding: 5px 2px;
+  }
+}
