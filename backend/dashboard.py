@@ -244,6 +244,11 @@ def router(engine):
         d["report_ids"]=json.loads(d["report_ids"])
         return d
 
+    # Only the isolated service can opt an authenticated session in.
+    @api.get("/reference/available")
+    def reference_available():
+        return {"enabled":False}
+
     @api.get("/workspace")
     def workspace():
         enabled = os.getenv("DEMO_WRITE_ENABLED") == "1"
