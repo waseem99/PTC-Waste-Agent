@@ -19,6 +19,7 @@ import { date } from "./presentation";
 import { useVoice } from "./Voice";
 import { Equipment, stations } from "./Equipment";
 import "./agent-home.css";
+import { ReferenceReview, useReference } from "./ReferenceReview";
 import {
   focusOn,
   collaboration,
@@ -49,7 +50,7 @@ const agents = [
   { name: "Forge", role: "Technical", tint: "#ffbd64", icon: Wrench },
 ] as const;
 const tabs = ["Home", "Status", "Quality", "Repair", "Actions", "Forecast", "Report", "Log"] as const;
-type Tab = (typeof tabs)[number];
+type Tab = (typeof tabs)[number] | "Action library";
 const pct = (n: number | null) => (n == null ? "Pending" : n.toFixed(2) + "%");
 const clock = (s: string) => date(s).slice(11, 16);
 type Props = {
@@ -95,6 +96,7 @@ function Core({ active }: { active: boolean }) {
   );
 }
 export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh, azure, scopeRole }: Props) {
+  const library = useReference();
   const [tab, scene] = useState<Tab>("Home"),
     [agent, assign] = useState(0);
   const [messages, save] = useState<string[]>([]);
@@ -353,6 +355,8 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh, a
       select(other.id);
       return;
     }
+    if (library && /^(?:show |view |open )?(?:action library|private review|library)$/.test(command))
+      return navigate("Action library", 2);
     if (/^(?:show |view |open )?(?:status|all lines|lines and forecast)$/.test(command))
       return navigate("Status");
     if (/^(?:open |show |start )?(?:repair|repair readings|schematic|inspection)$/.test(command))
@@ -636,6 +640,11 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh, a
               {n}
             </button>
           ))}
+          {library && (
+            <button aria-pressed={tab === "Action library"} onClick={() => navigate("Action library", 2)}>
+              Action library
+            </button>
+          )}
         </div>
         <button onClick={() => leave("console")}>
           <LayoutGrid size={15} />
@@ -666,6 +675,7 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh, a
             }}
           />
         )}
+        {library && tab === "Action library" && <ReferenceReview machine={machine.name} />}
         {tab === "Home" && (
           <>
             <div

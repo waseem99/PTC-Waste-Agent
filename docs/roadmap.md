@@ -118,3 +118,7 @@ WA-024 / WA-026 — [Voice-first synthetic operator rehearsal](adr/0046-voice-eq
 WA-024 / WA-026 — [Continuous investigation](adr/0048-continuous-investigation.md)
 links shift triage, scoped conversations, station rehearsals and verified outcomes.
 The acceptance map separates synthetic validation from plant sign-off.
+
+WA-026 / WA-027 — [Isolated reference review](adr/0049-isolated-reference-review.md)
+adds a private, named development workflow and evidence matrix. Operational
+publication stays blocked pending source reconciliation and site review.

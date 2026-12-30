@@ -179,3 +179,14 @@ A follow-up asking why a volume leader was selected compares its waste count wit
 Only in the local synthetic router, POST `/api/v1/demo/studio/coordinate` accepts an explicit operator turn with role, equipment, current inquiry snapshot, optional case, question, topic and prior checks. The same origin, header, write flag, provider and SQLite restrictions apply as for general review. The response carries a constrained investigation topic, supporting check and handoff strategy with the unchanged case and snapshot. No model text, measurements, identifiers or transcript leave the service for planning. No mutation. A stale snapshot or role-inaccessible case prevents advice. Human verification stays in the existing case workflow.
 
 With quarter-hour detail requested, quality.machine.timeline contains UTC start/end, state, seconds and contributing source IDs for contiguous machine states clipped to the request. Unknown coverage returns null. The team command adds case start and sample to scoped tasks, and a mean observed reduction against baseline to earlier verified, matched interventions. A scenario remains illustrative.
+
+### WA-026 / WA-027 · Private rehearsal service
+
+A separately started service under /api/v1/reference accepts an authenticated, named
+review identity and gateway credential from the trusted proxy. It never accepts a
+demo persona as authorization. State is read-only on GET. POST requires the exact
+configured origin, review intent, revision and unique operation ID. Commands stage
+bounded single-sheet workbooks, compare, accept for rehearsal, start a scoped
+investigation, record checks and simulate outcomes. A different reviewer must
+confirm a rehearsal outcome. No release, machine, operational case or model tool
+is exposed. All data remains separate from the demo database and general assistant.
