@@ -17,19 +17,23 @@ import type { Context } from "./tools";
 import { generalAnswer, type ChatReply } from "./generalAssistant";
 import { date } from "./presentation";
 import { useVoice } from "./Voice";
-import { Equipment, stations, type Reading } from "./Equipment";
+import { Equipment, stations } from "./Equipment";
 import "./agent-home.css";
-import type { Row } from "./factory";
 import {
-  initialInquiry,
-  candidate,
-  finding,
-  routeTopic,
-  training,
-  gate,
-  nextTask,
-  type Tracked,
-} from "./coordination";
+  focusOn,
+  collaboration,
+  useNotes,
+  useSelection,
+  consult,
+  chooseTopic,
+  corroborate,
+  measured,
+} from "./partnership";
+import { type Topic, type InquiryState, trendText, routesFor, followSummary } from "./coordination";
+import { useLatestWindow, ActionsMap, OutcomeComparison } from "./ReviewFlow";
+import "./partnership.css";
+import type { Row } from "./factory";
+import { candidate, finding, routeTopic, training, gate, type Tracked } from "./coordination";
 import { Verification } from "./Verification";
 import {
   Targets,
@@ -50,6 +54,8 @@ const pct = (n: number | null) => (n == null ? "Pending" : n.toFixed(2) + "%");
 const clock = (s: string) => date(s).slice(11, 16);
 type Props = {
   ctx: Context;
+  azure?: boolean;
+  scopeRole: string;
   rows: Row[];
   openCase: (id: string) => void;
   refresh: () => void;
@@ -88,11 +94,10 @@ function Core({ active }: { active: boolean }) {
     </svg>
   );
 }
-export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }: Props) {
+export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh, azure, scopeRole }: Props) {
   const [tab, scene] = useState<Tab>("Home"),
     [agent, assign] = useState(0);
-  const [history, log] = useState<Reading[]>([]),
-    [messages, save] = useState<string[]>([]);
+  const [messages, save] = useState<string[]>([]);
   const [typed, type] = useState(""),
     [busy, wait] = useState(false),
     [reply, show] = useState<ChatReply>();
@@ -105,14 +110,39 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
   const source = team.lines[machine.id],
     line = source?.state !== "unknown" ? source : undefined;
   const [limits, adjust] = useState(training),
-    [cut, setCut] = useState(20);
+    [cut] = useState(20);
   const { signals } = useShiftReview(line, machine, limits);
   const plan = team.command.inquiries?.[machine.id];
   const tasks: Tracked[] = team.command.lines[machine.id]?.tasks ?? [];
-  const outcome = nextTask(tasks);
-  const [review, rememberReview] = useState({ key: plan?.key, memory: initialInquiry });
-  const memory = review.key === plan?.key ? review.memory : initialInquiry;
+  const scope = "operator.v1." + scopeRole + "." + machine.id;
+  const [chosenCase, chooseCase] = useSelection(scope);
+  const { active: outcome, alert, ambiguous, missing } = focusOn(tasks, chosenCase, line);
+  const [prior, keep] = useState<Topic[]>([]);
+  const [cloud, enableCloud] = useState(!!azure);
+  const [notes, edit] = useNotes(
+    scope + "." + (outcome?.id || "shift"),
+    JSON.stringify([line?.start, line?.edition, plan?.routes.map((r) => [r.tag, r.channel, r.sku])]),
+    plan,
+    outcome,
+  );
+  const history = notes.readings,
+    memory = notes.memory;
   const { route: branch, step } = candidate(plan, memory);
+  const situation = collaboration(line, signals, outcome, step, memory.paused);
+  const results = measured(outcome);
+  const [replyScope, setReplyScope] = useState<Topic>();
+  function pickCase(id: string) {
+    stop();
+    turn.current++;
+    wait(false);
+    show(undefined);
+    setReplyScope(undefined);
+    route(undefined);
+    keep([]);
+    setOverride(undefined);
+    chooseCase(id);
+    save((old) => [...old, "Case focus · " + (id ? id.slice(-7) : "Automatic priority")].slice(-20));
+  }
   const supported = !!(
     line &&
     signals.quality != null &&
@@ -121,8 +151,8 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
     line.paths.some((p) => p.channel === branch.channel && p.tag === branch.tag) &&
     line.quality.matches.some((m) => m.tag === branch.tag)
   );
-  const update = (v: typeof memory) => {
-    rememberReview({ key: plan?.key, memory: v });
+  const update = (v: InquiryState) => {
+    edit(v.index !== memory.index ? { memory: v, answers: {}, readings: [], station: 0 } : { memory: v });
     const { route: r, step: n } = candidate(plan, v);
     save((old) =>
       [
@@ -144,6 +174,8 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
   useEffect(() => {
     if (previousKey.current === evidenceKey) return;
     previousKey.current = evidenceKey;
+    keep([]);
+    setReplyScope(undefined);
     turn.current++;
     wait(false);
     show(undefined);
@@ -155,14 +187,23 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
       ),
     );
   }, [evidenceKey]);
-  const outlook = forecastFor(
+  const windowData = useLatestWindow(
     rows.find((r) => r.machine.id === machine.id)!,
     ctx.range,
-    limits.waste,
-    cut,
-    line?.end,
-    line?.reports,
+    line,
   );
+  const learned = supported && step?.earlier?.reduction != null ? step.earlier : undefined;
+  const [override, setOverride] = useState<number>();
+  const scenarioCut = override ?? learned?.reduction ?? cut;
+  const outlook = windowData
+    ? forecastFor(windowData.row, windowData.range, limits.waste, scenarioCut, line?.end, line?.reports)
+    : undefined;
+  const basis =
+    override == null && learned
+      ? "Based on " +
+        learned.count +
+        " prior verified result(s) for the same action, family, channel and sample."
+      : "Illustrative assumption · no verified effect implied.";
   const [chain, route] = useState<number[]>();
   const attention =
     signals.highWaste ||
@@ -170,7 +211,7 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
     signals.highStops ||
     line?.state === "critical" ||
     line?.state === "warning";
-  const flow = chain ?? (!line ? [0] : attention ? (!supported || !step ? [0, 1] : [0, 1, 2]) : [0]);
+  const flow = chain ?? situation.chain;
   const priority = team.aligned
     ? ctx.items
         .filter((i) => team.priority.includes(i.id))
@@ -182,6 +223,11 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
     : "Incomplete reports. Select a line with coverage.";
   const text =
     reply?.text ||
+    (missing
+      ? "The selected case is no longer available. Choose a case in Actions."
+      : chosenCase && outcome && agent === 0
+        ? followSummary(outcome)
+        : "") ||
     (line && agent === 0
       ? (line.remaining && selected(line) != null
           ? "At the recent pace, waste could finish at " +
@@ -243,6 +289,7 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
     wait(false);
     voice.stop();
     show(undefined);
+    setReplyScope(undefined);
     type("");
     if (who !== agent)
       save((a) => [...a, person.name + " → " + agents[who].name + " · " + machine.name].slice(-20));
@@ -259,6 +306,27 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
       if (handsFree && !document.hidden) voice.dictate(type);
     });
   }
+  const [narrator, narrate] = useState<number>();
+  function playTeam() {
+    if (voice.playing) {
+      stop();
+      return;
+    }
+    const roles = [...new Set([...flow, agent])];
+    function speak(i: number) {
+      if (i >= roles.length || document.hidden) {
+        narrate(undefined);
+        return;
+      }
+      const index = roles[i];
+      narrate(index);
+      voice.speak(agents[index].name + ". " + situation.facts[index] + ".", index === 2, () => speak(i + 1));
+    }
+    speak(0);
+  }
+  useEffect(() => {
+    if (!voice.playing) narrate(undefined);
+  }, [voice.playing]);
   function voiceStart() {
     if (voice.listening || voice.playing) {
       stop();
@@ -304,7 +372,9 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
     if (/^(?:open |show )?(?:actions|corrective actions)$/.test(command)) return navigate("Actions");
     if (/^(?:open |show )?(?:shift )?report$/.test(command)) return navigate("Report");
     if (/^(?:open |show )?forecast$/.test(command)) return navigate("Forecast");
+    const last = prior.at(-1);
     const topic =
+      chooseTopic(command, last) ??
       routeTopic(command) ??
       (agent === 2 && /^(?:what else|another cause|next possible cause|what other cause)$/.test(command)
         ? "fault"
@@ -341,30 +411,105 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
         if (speaking && !document.hidden) read(text, true);
         return;
       }
+      const requestId = ++turn.current;
+      const scoped = missing || ambiguous ? undefined : outcome;
+      const requestedTime = command.match(/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/)?.[0];
+      const requestedId = command.match(/\bcase\s+#?([a-z0-9]{7,})\b/)?.[1];
+      const different =
+        (requestedTime && scoped?.start?.slice(11, 16) !== requestedTime.padStart(5, "0")) ||
+        (requestedId &&
+          !["pending", "verified", "resolved", "working", "effective"].includes(requestedId) &&
+          !scoped?.id.toLowerCase().endsWith(requestedId));
+      if (topic === "follow" && (!scoped || different)) {
+        assign(2);
+        route([2]);
+        setReplyScope("follow");
+        show({
+          machine,
+          planner: "Case evidence",
+          text: missing
+            ? "Selected case unavailable. Choose another case in Actions."
+            : "Choose a case in Actions before assessing improvement. No result has been assumed.",
+        });
+        return;
+      }
+      let resolved: Topic =
+        topic === "explore"
+          ? situation.follow && scoped
+            ? "follow"
+            : !prior.includes("quality")
+              ? "quality"
+              : !prior.includes("fault")
+                ? "fault"
+                : "stops"
+          : topic;
+      let strategy = "",
+        engine = "Local checks";
+      if (cloud && azure && plan && ctx.shiftRole && line) {
+        wait(true);
+        const opinion = await consult(ctx.shiftRole, machine.id, plan.key, scoped?.id, topic, q, prior);
+        if (requestId !== turn.current) return;
+        wait(false);
+        if (opinion === "hold" || opinion === "stale") {
+          show({
+            machine,
+            text:
+              opinion === "stale"
+                ? "The evidence changed. Review the refreshed case before proceeding."
+                : "Review held. Ask for a read-only evidence check.",
+          });
+          if (opinion === "stale") refresh();
+          return;
+        }
+        if (opinion !== "local") {
+          resolved = opinion.topic;
+          strategy = corroborate(opinion, signals, scoped, line);
+          engine = "Azure OpenAI";
+        } else engine = "Local checks · planner unavailable";
+      }
       const result = finding(
-        topic,
+        resolved,
         line,
         signals,
         limits,
         plan,
-        tasks,
+        scoped ? [scoped] : [],
         outlook?.summary || "Forecast withheld. Check aligned hourly history.",
         command,
         memory,
       );
+      if (resolved === "follow" && scoped && gate(scoped) === "Reinvestigate") {
+        const r = routesFor(plan).find(
+          (r) => r.tag === scoped.tag && r.channel === scoped.channel && r.sku === scoped.sku,
+        );
+        const alt = r?.steps.find(
+          (t) =>
+            !t.referred &&
+            !t.repeated &&
+            t.action !== scoped.action &&
+            (!memory.excluded.includes(t.action) || r.tag !== branch?.tag),
+        );
+        result.text +=
+          alt && line && !line.decision.hold && !memory.paused
+            ? " Alternative for review · " + alt.hypothesis + ". " + alt.inspection
+            : " Hold for supervisor review.";
+      }
       const path = result.chain.map((i) => agents[i].name).join(" → ");
       route(result.chain);
       assign(result.who);
+      setReplyScope(resolved);
+      keep((old) => [...old, resolved].slice(-6));
       save((old) => [...old, machine.name + " · " + path + " · " + result.text].slice(-20));
       show({
         text: result.text,
         machine,
-        planner: topic === "follow" ? "Case evidence · All dates" : "Shift evidence",
-        source: path,
+        planner: resolved === "follow" ? "Case evidence · " + engine : "Shift evidence · " + engine,
+        source: strategy || path,
       });
       if (speaking && !document.hidden) read(result.text, result.who === 2);
       return;
     }
+    setReplyScope(undefined);
     route(undefined);
     const id = ++turn.current;
     wait(true);
@@ -397,8 +542,8 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
           source: "Training preview",
         };
       } else {
-        result = await generalAnswer(q, ctx, reply);
-        const fallback = !ctx.shiftRole || result.planner?.includes("unavailable");
+        result = await generalAnswer(q, cloud ? ctx : { ...ctx, shiftRole: undefined }, reply);
+        const fallback = !cloud || !ctx.shiftRole || result.planner?.includes("unavailable");
         if (
           fallback &&
           /^(?:where should (?:we|i) (?:start|focus(?: first)?)|which (?:line|machine)(?: should (?:i|we) check)? first|what needs attention|what is the priority|why that machine)$/.test(
@@ -523,20 +668,27 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
         )}
         {tab === "Home" && (
           <>
-            <div className="ah-people">
+            <div
+              className="ah-people joint"
+              aria-label="Specialist findings"
+              data-speaking={busy || voice.playing || voice.listening}
+            >
               {agents.map((a, i) => (
                 <button
                   key={a.name}
                   aria-label={a.name}
                   style={{ "--tint": a.tint } as CSSProperties}
+                  data-engaged={flow.includes(i)}
+                  data-talking={voice.playing && (narrator ?? agent) === i}
                   aria-pressed={agent === i}
                   onClick={() => navigate("Home", i)}
                 >
                   <a.icon size={18} />
+
                   <div>
                     {a.name}
                     <small>
-                      {agent === i
+                      {(voice.playing ? (narrator ?? agent) : agent) === i
                         ? voice.playing
                           ? "Speaking"
                           : busy
@@ -552,15 +704,31 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
                               : "Waste review"
                           : "On standby"}
                     </small>
+                    <span className="joint-fact">{situation.facts[i]}</span>
                   </div>
                 </button>
               ))}
             </div>
             <div className="co-chain" aria-label="Agent coordination">
+              {outlook && (
+                <button
+                  className="drift"
+                  data-high={outlook.last.rate > limits.waste}
+                  onClick={() => navigate("Forecast")}
+                >
+                  +8 h · {pct(outlook.last.rate)}{" "}
+                  {outlook.last.rate > limits.waste ? "above target" : "within target"}
+                </button>
+              )}
+              <button onClick={playTeam} disabled={busy || voice.listening}>
+                {voice.playing ? "Stop briefing" : "Hear team"}
+              </button>
               <span>{flow.map((i) => agents[i].name).join(" → ")}</span>
-              {outcome && gate(outcome) !== "Verified" ? (
+              {missing ? (
+                <button onClick={() => navigate("Actions")}>Reselect case</button>
+              ) : outcome ? (
                 <button data-result={gate(outcome)} onClick={() => navigate("Actions")}>
-                  {gate(outcome)} · Review case
+                  {chosenCase ? "Case " + outcome.id.slice(-7) : "Priority"} · {gate(outcome)}
                 </button>
               ) : (
                 <small>
@@ -572,6 +740,17 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
                 </small>
               )}
             </div>
+            {alert && alert.id !== outcome?.id && (
+              <button
+                className="joint-alert"
+                onClick={() => {
+                  pickCase(alert.id);
+                  navigate("Actions");
+                }}
+              >
+                Also needs review · {alert.id.slice(-7)} · {gate(alert)}
+              </button>
+            )}
             <div className="ah-hero">
               <button
                 className="ah-talk"
@@ -613,7 +792,8 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
                       reply.source,
                       reply.planner?.startsWith("Case evidence")
                         ? ""
-                        : reply.planner === "Shift evidence" || reply.planner?.includes("shift priority")
+                        : reply.planner?.startsWith("Shift evidence") ||
+                            reply.planner?.includes("shift priority")
                           ? "Current shift"
                           : date(ctx.range.start) + " – " + date(ctx.range.end),
                     ]
@@ -625,9 +805,19 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
                   <button
                     className="ah-primary"
                     disabled={!ready}
-                    onClick={() => (agent === 2 ? navigate("Repair") : navigate("Home", agent + 1))}
+                    onClick={() =>
+                      replyScope === "follow"
+                        ? navigate("Actions")
+                        : agent === 2
+                          ? navigate("Repair")
+                          : navigate("Home", agent + 1)
+                    }
                   >
-                    {agent === 2 ? "Open schematic" : "Hand off to " + agents[agent + 1].name}
+                    {replyScope === "follow"
+                      ? "Review actions"
+                      : agent === 2
+                        ? "Open schematic"
+                        : "Hand off to " + agents[agent + 1].name}
                     <ArrowRight size={15} />
                   </button>
                   <button onClick={() => navigate("Status")}>View status</button>
@@ -664,6 +854,17 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
               </button>
             </form>
             <div className="ah-voice-opt">
+              {azure && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={cloud}
+                    disabled={busy}
+                    onChange={(e) => enableCloud(e.target.checked)}
+                  />{" "}
+                  Azure specialist review
+                </label>
+              )}
               <label>
                 <input
                   type="checkbox"
@@ -727,6 +928,7 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
         {tab === "Quality" && (
           <>
             <h2>{machine.name} · Inspection quantities</h2>
+            <p>{trendText(signals)}</p>
             {countsSorted.length ? (
               countsSorted.map(([k, n]) => (
                 <div key={k} className="ah-count">
@@ -750,10 +952,15 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
         {tab === "Repair" &&
           (line ? (
             <>
+              <ActionsMap tasks={tasks} chosen={outcome?.id} pick={pickCase} />
               <Equipment
+                key={outcome?.id}
+                notes={notes}
+                edit={edit}
+                linked={outcome}
                 name={machine.name}
                 history={history}
-                record={(r) => log((old) => [...old, r].slice(-100))}
+                record={(r) => edit({ readings: [...history, r].slice(-100) })}
               />
               <p>
                 Training references only · No machine adjustments or case changes. Verify deviations against
@@ -776,13 +983,40 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
           ) : (
             <p>Missing shift evidence. Choose a covered machine in Status.</p>
           ))}
-        {tab === "Actions" && <Verification tasks={tasks} open={openCase} refresh={refresh} />}
+        {tab === "Actions" && (
+          <Verification
+            chosen={chosenCase}
+            pick={pickCase}
+            task={outcome}
+            tasks={tasks}
+            open={openCase}
+            refresh={refresh}
+          />
+        )}
         {tab === "Forecast" && (
-          <Scenario outlook={outlook} target={limits.waste} cut={cut} setCut={setCut} end={line?.end} />
+          <>
+            <OutcomeComparison
+              task={ambiguous ? undefined : outcome}
+              summary={basis}
+              measured={results}
+              learned={learned?.reduction}
+              reset={() => setOverride(undefined)}
+            />
+            <Scenario
+              outlook={outlook}
+              target={limits.waste}
+              cut={scenarioCut}
+              setCut={setOverride}
+              end={line?.end}
+            />
+          </>
         )}
         {tab === "Report" &&
           (line ? (
             <ConsolidatedReport
+              notes={notes}
+              chosen={outcome?.id}
+              basis={basis}
               memory={memory}
               team={team}
               items={ctx.items}
@@ -802,8 +1036,8 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }:
           <>
             <h2>{machine.name} · Session log</h2>
             <p>
-              Training only. Changing line, leaving this view for the console or receiving updated evidence
-              resets the rehearsal.
+              Practice checks stay in this tab for the selected role, line and case. They cannot verify an
+              action.
             </p>
             {messages.map((m, i) => (
               <div key={i} className="ah-row">

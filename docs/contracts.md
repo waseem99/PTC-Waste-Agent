@@ -173,3 +173,9 @@ In the synthetic demo, workspace.assistant_azure indicates configured Azure plan
 The response labels accepted, rules fallback, clarification or evidence hold. It includes only locally rendered facts and a recommended human check. A request for another check consumes previously unseen evidence or explicitly holds. Case drafts and approvals stay outside this tool. The existing deterministic report engine handles precise filters, simulations and unsupported periods.
 
 A follow-up asking why a volume leader was selected compares its waste count with the next highest total and reads unused supporting evidence when available. An explicit request for a particular measure keeps that measure. A single-machine review must not invent a comparator.
+
+### WA-024 / WA-026 · Continuous investigation
+
+Only in the local synthetic router, POST `/api/v1/demo/studio/coordinate` accepts an explicit operator turn with role, equipment, current inquiry snapshot, optional case, question, topic and prior checks. The same origin, header, write flag, provider and SQLite restrictions apply as for general review. The response carries a constrained investigation topic, supporting check and handoff strategy with the unchanged case and snapshot. No model text, measurements, identifiers or transcript leave the service for planning. No mutation. A stale snapshot or role-inaccessible case prevents advice. Human verification stays in the existing case workflow.
+
+With quarter-hour detail requested, quality.machine.timeline contains UTC start/end, state, seconds and contributing source IDs for contiguous machine states clipped to the request. Unknown coverage returns null. The team command adds case start and sample to scoped tasks, and a mean observed reduction against baseline to earlier verified, matched interventions. A scenario remains illustrative.

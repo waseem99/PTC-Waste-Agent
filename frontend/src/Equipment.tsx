@@ -1,4 +1,6 @@
-import { stationState } from "./coordination";
+import type { Tracked } from "./coordination";
+import type { Notes } from "./partnership";
+import { StandardCheck, stationStatus } from "./ReviewFlow";
 import { useState, useEffect } from "react";
 import { ArrowRight, CheckCircle2, AlertTriangle, Mic } from "lucide-react";
 import { useVoice } from "./Voice";
@@ -53,7 +55,7 @@ export function parseReading(raw: string) {
   if (!/^(?:0|[1-9]\d{0,2})(?:\.\d{1,3})?$/.test(s)) return null;
   return Number(s);
 }
-function Schematic({ index, choose }: { index: number; choose: (i: number) => void }) {
+function Schematic({ index, choose, notes }: { notes: Notes; index: number; choose: (i: number) => void }) {
   return (
     <svg
       role="group"
@@ -96,7 +98,16 @@ function Schematic({ index, choose }: { index: number; choose: (i: number) => vo
               choose(i);
             }
           }}
-          style={{ color: index === i ? "#ffc066" : "#8daec7", cursor: "pointer" }}
+          data-result={stationStatus(notes, i)}
+          style={{
+            color:
+              stationStatus(notes, i) === "Not checked"
+                ? index === i
+                  ? "#ffc066"
+                  : "#8daec7"
+                : "var(--signal)",
+            cursor: "pointer",
+          }}
         >
           <rect
             x="-80"
@@ -105,13 +116,13 @@ function Schematic({ index, choose }: { index: number; choose: (i: number) => vo
             height="290"
             rx="12"
             fill="currentColor"
-            opacity={index === i ? 0.1 : 0}
+            opacity={index === i ? 0.15 : stationStatus(notes, i) !== "Not checked" ? 0.06 : 0}
           />
           <text x="0" y="32" textAnchor="middle" fontSize="16" fill="currentColor" fontWeight="600">
             {s.name}
           </text>
           <path d="M0 71V100" stroke="currentColor" strokeDasharray="3 3" strokeWidth="2" />
-          <circle cy="59" r="14" fill={index === i ? "#ffc066" : "#142237"} stroke="currentColor" />
+          <circle cy="59" r="14" fill={index === i ? "currentColor" : "#142237"} stroke="currentColor" />
           <text
             y="65"
             textAnchor="middle"
@@ -188,19 +199,20 @@ function Schematic({ index, choose }: { index: number; choose: (i: number) => vo
 export function Equipment({
   name,
   history,
+  notes,
+  edit: change,
+  linked,
   record,
 }: {
   name: string;
   history: Reading[];
+  notes: Notes;
+  edit: (patch: Partial<Notes>) => void;
+  linked?: Tracked;
   record: (r: Reading) => void;
 }) {
-  const [index, pick] = useState(() =>
-      Math.max(
-        0,
-        stations.findIndex((_, i) => history.filter((r) => r.index === i).at(-1)?.state !== "Within range"),
-      ),
-    ),
-    [raw, set] = useState(""),
+  const index = notes.station;
+  const [raw, set] = useState(""),
     [editing, edit] = useState(false);
   const voice = useVoice();
   useEffect(() => {
@@ -217,7 +229,7 @@ export function Equipment({
   const all = latest.every((r) => r?.state === "Within range");
   function reset(i: number) {
     voice.stop();
-    pick(i);
+    change({ station: i });
     set("");
     edit(false);
   }
@@ -244,11 +256,51 @@ export function Equipment({
     <div className="ah-repair">
       <div>
         <div className="ah-kicker">{name} / Process schematic</div>
-        <Schematic index={index} choose={reset} />
+        <Schematic notes={notes} index={index} choose={reset} />
+        <div className="joint-detail" data-result={stationStatus(notes, index)}>
+          <svg viewBox="0 0 140 68" role="img" aria-label={s.name + " sample detail"}>
+            <rect x="1" y="1" width="138" height="66" rx="9" fill="#07131f" />
+            {index === 0 ? (
+              <>
+                <path d="M12 12L108 25V43L12 56Z" stroke="#8babc4" fill="#25415a" />
+                <circle cx="28" cy="34" r="14" stroke="currentColor" strokeWidth="4" fill="#07131f" />
+                <path d="M57 34H131" stroke="currentColor" strokeWidth="5" />
+              </>
+            ) : index === 1 ? (
+              <>
+                <rect x="10" y="8" width="120" height="16" rx="8" fill="#526e86" />
+                <rect x="10" y="44" width="120" height="16" rx="8" fill="#526e86" />
+                <path
+                  d="M69 24V44M62 27L69 24L76 27M62 41L69 44L76 41"
+                  stroke="currentColor"
+                  fill="none"
+                  strokeWidth="2"
+                />
+              </>
+            ) : index === 2 ? (
+              <>
+                <path d="M12 46H129V56H12ZM65 9H89L69 42H65Z" fill="#7993a9" />
+                <path d="M67 8V61M79 8V61" stroke="currentColor" strokeDasharray="3 2" strokeWidth="2" />
+              </>
+            ) : (
+              <>
+                <rect x="13" y="12" width="112" height="44" rx="5" fill="#2c455f" />
+                <path d="M55 12V56M77 12V56" stroke="currentColor" strokeWidth="3" />
+                <path d="M55 33H77" stroke="currentColor" strokeDasharray="3 2" />
+              </>
+            )}
+          </svg>
+          <div>
+            <b>{s.label}</b>
+            <small>
+              {stationStatus(notes, index)} · {target}
+            </small>
+          </div>
+        </div>
         <div className="ah-parts" role="group" aria-label="Training station heat map">
           {stations.map((x, i) => (
             <button
-              data-result={stationState(history, i)}
+              data-result={stationStatus(notes, i)}
               key={x.name}
               aria-pressed={i === index}
               onClick={() => reset(i)}
@@ -257,7 +309,7 @@ export function Equipment({
                 {i + 1} · {x.name}
               </b>
               <span>{x.label}</span>
-              <small>{stationState(history, i)}</small>
+              <small>{stationStatus(notes, i)}</small>
               <strong className={latest[i] && latest[i]?.state !== "Within range" ? "ah-hot" : ""}>
                 {latest[i]?.value != null ? latest[i]?.value + " " + x.unit : latest[i]?.state || "Pending"}
               </strong>
@@ -272,6 +324,7 @@ export function Equipment({
         <br />
         <strong className="ah-ref">{target}</strong>
         <p>{s.hint}</p>
+        <StandardCheck task={linked} n={notes} i={index} edit={change} next={() => reset((index + 1) % 4)} />
         {result && !editing ? (
           <>
             <div role="status" className={"ah-verdict " + (result.state === "Within range" ? "" : "ah-warn")}>

@@ -98,6 +98,7 @@ export async function readRows(
   range: WindowRange,
   requested: Metric[],
   tag?: string,
+  quarters = false,
 ): Promise<Row[]> {
   const fields = new Set(requested);
   if (fields.has("rate")) {
@@ -112,7 +113,11 @@ export async function readRows(
       const needQ = [...fields].some((m) => machineMetrics.includes(m) || qualityMetrics.includes(m));
       const [k, v] = await Promise.all([
         needK ? request<KPI>("/kpis?" + path).catch(() => undefined) : undefined,
-        needQ ? request<Quality>("/quality?" + path).catch(() => undefined) : undefined,
+        needQ
+          ? request<Quality>("/quality?" + path + (quarters ? "&quarter_hours=true" : "")).catch(
+              () => undefined,
+            )
+          : undefined,
       ]);
       row.sources = [
         ...new Set([

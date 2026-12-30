@@ -26,8 +26,22 @@ export function indicators(l: Line | undefined, r: Row | undefined, limits: Limi
     !!quantities &&
     Object.keys(observed).length === Object.keys(quantities).length &&
     Object.entries(quantities).every(([k, v]) => observed[k] === v);
+  const periods = q?.intervals;
+  const aligned =
+    l &&
+    periods?.length === quarters &&
+    periods.every(
+      (v, i) =>
+        Date.parse(v.start) === Date.parse(l.start) + i * 900000 &&
+        v.defects &&
+        Object.values(v.defects).every((n) => Number.isSafeInteger(n) && n >= 0),
+    );
+  const totals = aligned ? periods.map((p) => Object.values(p.defects!).reduce((a, b) => a + b, 0)) : [];
   const quality =
     consistent &&
+    aligned &&
+    totals.every((n) => n <= limits.sample) &&
+    totals.reduce((a, b) => a + b, 0) === count &&
     count != null &&
     Number.isSafeInteger(quarters) &&
     quarters > 0 &&
@@ -50,7 +64,19 @@ export function indicators(l: Line | undefined, r: Row | undefined, limits: Limi
         Date.parse(v.end) === Date.parse(v.start) + 3600000,
     );
   const stops = covered && history?.overall.coverage_complete ? history.overall.stops : null;
+  const ratio = (arr: number[]) => (100 * arr.reduce((a, b) => a + b, 0)) / (arr.length * limits.sample);
+  const trend =
+    quality != null && totals.length >= 8 && quarters % 4 === 0
+      ? {
+          current: ratio(totals.slice(-4)),
+          previous: ratio(totals.slice(-8, -4)),
+          rolling: ratio(totals.slice(-12)),
+          hours: Math.min(3, quarters / 4),
+        }
+      : undefined;
   return {
+    trend,
+    timeline: covered && history?.overall.coverage_complete ? r?.quality?.machine.timeline : null,
     quality,
     count,
     sample,
@@ -76,7 +102,7 @@ export function routesFor(plan?: Plan) {
       ),
   }));
 }
-export type Tracked = Task & { followup?: Followup | null };
+export type Tracked = Task & { sku?: string; followup?: Followup | null };
 export function gate(t: Tracked) {
   const f = t.followup;
   if (
@@ -84,6 +110,7 @@ export function gate(t: Tracked) {
     t.late ||
     f?.status === "review" ||
     t.quality === "increased" ||
+    t.quality === "not_sustained" ||
     ["changed", "withdrawn", "restart", "recurrence", "reassess", "deviation", "refer", "escalated"].includes(
       t.status,
     )
@@ -104,8 +131,7 @@ export function gate(t: Tracked) {
   if (!complete) return "Awaiting evidence";
   if (
     f.rates.slice(1).some((v) => v >= f.rates[0]) ||
-    f.quality.slice(1).some((v) => (v as number) >= (f.quality[0] as number)) ||
-    t.quality === "not_sustained"
+    f.quality.slice(1).some((v) => (v as number) >= (f.quality[0] as number))
   )
     return "Reinvestigate";
   if (t.quality !== "lower") return "Review pending";
@@ -175,6 +201,47 @@ export function candidate(plan: Plan | undefined, m: InquiryState) {
     : route?.steps.find((s) => !s.referred && !s.repeated && !m.excluded.includes(s.action));
   return { route, step };
 }
+export function trendText(s: Signals) {
+  const t = s.trend;
+  if (!t) return "Trend unavailable. Need two complete comparable hours.";
+  const d = t.current - t.previous;
+  return (
+    "Latest hour " +
+    pct119(t.current) +
+    " vs previous hour " +
+    pct119(t.previous) +
+    " · " +
+    (d === 0 ? "unchanged" : (d > 0 ? "rose" : "fell") + " by " + Math.abs(d).toFixed(2) + " pp") +
+    ". " +
+    t.hours +
+    " h rolling rate " +
+    pct119(t.rolling) +
+    "."
+  );
+}
+export function followSummary(t: Tracked) {
+  const f = t.followup,
+    verdict = gate(t);
+  const prefix = "Case " + t.id.slice(-7) + " · " + verdict + ". ";
+  const evidence = f?.rates.length
+    ? "Waste " +
+      f.rates.map(pct119).join(" → ") +
+      ". Defect counts " +
+      (f.quality.map((v) => v ?? "pending").join(" → ") || "pending") +
+      ". "
+    : "";
+  const next =
+    verdict === "Reinvestigate"
+      ? "Escalate to the supervisor and check the next supported cause."
+      : verdict === "Awaiting evidence"
+        ? "Wait for two complete, matching reports."
+        : verdict === "Open"
+          ? "No recorded action to assess. " + t.step
+          : verdict === "Review pending"
+            ? "Check the current evidence with the reviewer."
+            : t.step;
+  return prefix + evidence + next;
+}
 export function finding(
   topic: Topic,
   line: Line | undefined,
@@ -188,13 +255,15 @@ export function finding(
 ) {
   if (topic === "forecast") return { who: 0, chain: [0], text: forecast };
   if (topic === "follow") {
-    const t = nextTask(tasks);
+    const t = tasks.length === 1 ? tasks[0] : undefined;
     return {
       who: 2,
       chain: [2, 1, 0],
       text: t
-        ? "Case " + t.id.slice(-7) + " · " + gate(t) + ". " + t.step
-        : "No corrective action is available to verify. Check the case history.",
+        ? followSummary(t)
+        : tasks.length
+          ? "Choose a case in Actions before assessing improvement."
+          : "No corrective action is available to verify. Check the case history.",
     };
   }
   if (!line)
@@ -252,6 +321,8 @@ export function finding(
       chain: s.highQuality && available ? [0, 1, 2] : [0, 1],
       text:
         quality +
+        " " +
+        trendText(s) +
         (s.highQuality
           ? available
             ? " Above target. Forge recommends a sample check."

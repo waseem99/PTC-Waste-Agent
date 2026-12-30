@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { gate, nextTask, pct119, type Tracked } from "./coordination";
+import { gate, pct119, type Tracked } from "./coordination";
 import { request } from "./auth";
+import { ActionsMap } from "./ReviewFlow";
 import type { Team } from "./Team";
 
 export function Verdict({ task }: { task: Tracked }) {
@@ -134,16 +135,20 @@ function ReplayPanel() {
   );
 }
 export function Verification({
+  chosen,
+  pick,
+  task: action,
   tasks,
   open,
   refresh,
 }: {
   tasks: Tracked[];
+  chosen: string;
+  pick: (id: string) => void;
+  task?: Tracked;
   open: (id: string) => void;
   refresh: () => void;
 }) {
-  const [chosen, pick] = useState("");
-  const action = tasks.find((t) => t.id === chosen) ?? nextTask(tasks);
   return (
     <div className="co-split">
       <section className="co-box" aria-label="Recorded actions">
@@ -156,9 +161,12 @@ export function Verification({
           Checks refresh every 30 seconds while this page is visible. An in-range reading alone cannot verify
           improvement.
         </p>
+        <ActionsMap tasks={tasks} chosen={action?.id} pick={pick} />
+        {chosen && <button onClick={() => pick("")}>Return to automatic priority</button>}
         {action ? (
           <>
-            <select aria-label="Review case" value={action.id} onChange={(e) => pick(e.target.value)}>
+            <select aria-label="Review case" value={chosen || ""} onChange={(e) => pick(e.target.value)}>
+              {!chosen && <option value="">Automatic priority · {action.id.slice(-7)}</option>}
               {tasks.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.id.slice(-7)} · {gate(t)} · {t.tag || t.start?.slice(0, 16) || "Intake"}
@@ -169,7 +177,11 @@ export function Verification({
             <button onClick={() => open(action.id)}>Open recorded case</button>
           </>
         ) : (
-          <p>No recorded cases in scope.</p>
+          <p>
+            {chosen
+              ? "Selected case unavailable. Choose another visible case."
+              : "No recorded cases in scope."}
+          </p>
         )}
       </section>
       <ReplayPanel />

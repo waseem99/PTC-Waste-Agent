@@ -17,7 +17,7 @@ from backend.agents.service import read as read_agent, advance as advance_agent
 from backend.intelligence.quality import quality_metrics
 from backend.intelligence.advanced import analytics, action_outcomes
 from backend.intelligence import admin
-from backend.agents import studio, supervisor, general, shift_model as provider_model
+from backend.agents import studio, supervisor, general, coordination, shift_model as provider_model
 from fastapi.responses import Response
 from backend.intelligence.verification import evidence_candidates
 
@@ -581,6 +581,16 @@ def router(engine):
         write_gate(request)
         try:
             return supervisor.plan(engine,principal(body.role,body.equipment_id),body)
+        except RuleError as exc:
+            fail(exc)
+
+    @api.post("/demo/studio/coordinate")
+    def coordinate(body:coordination.Turn,request:Request):
+        write_gate(request)
+        if engine.dialect.name != "sqlite" or not provider_model.azure_settings():
+            fail(RuleError("forbidden"))
+        try:
+            return coordination.coordinate(engine,body)
         except RuleError as exc:
             fail(exc)
 

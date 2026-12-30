@@ -10,7 +10,8 @@ import {
   indicators,
   pct119,
   routesFor,
-  stationState,
+  trendText,
+  followSummary,
   type Tracked,
   type Signals,
   type Limits,
@@ -22,6 +23,8 @@ import { stations, type Reading } from "./Equipment";
 import type { Equipment } from "./main";
 import type { Plan } from "./inquiry";
 import "./coordinator.css";
+import { stationStatus, Timeline } from "./ReviewFlow";
+import { measured, type Notes } from "./partnership";
 
 export function useShiftReview(line: Line | undefined, machine: Equipment, limits: Limits) {
   const [detail, set] = useState<Row>();
@@ -30,7 +33,7 @@ export function useShiftReview(line: Line | undefined, machine: Equipment, limit
   useEffect(() => {
     if (!start || !end) return;
     let active = true;
-    readRows([machine], { start, end }, ["rate", "stops"])
+    readRows([machine], { start, end }, ["rate", "stops"], undefined, true)
       .then((rows) => {
         if (active) set(rows[0]);
       })
@@ -40,7 +43,7 @@ export function useShiftReview(line: Line | undefined, machine: Equipment, limit
     return () => {
       active = false;
     };
-  }, [machine.id, start, end]);
+  }, [machine.id, start, end, line]);
   const matched =
     detail?.machine.id === machine.id &&
     line &&
@@ -190,11 +193,13 @@ export function Scenario({
         <label>
           Illustrative reduction{" "}
           <select value={cut} onChange={(e) => setCut(Number(e.target.value))}>
-            {[0, 10, 20, 30, 40].map((n) => (
-              <option key={n} value={n}>
-                {n}%
-              </option>
-            ))}
+            {[...new Set([0, 10, 20, 30, 40, cut])]
+              .sort((a, b) => a - b)
+              .map((n) => (
+                <option key={n} value={n}>
+                  {n}%
+                </option>
+              ))}
           </select>
         </label>
       </div>
@@ -346,6 +351,9 @@ export function Investigation({
 }
 
 export function ConsolidatedReport({
+  chosen,
+  basis,
+  notes,
   team,
   items,
   line,
@@ -359,6 +367,9 @@ export function ConsolidatedReport({
   outlook,
 }: {
   team: import("./Team").Team;
+  chosen?: string;
+  basis: string;
+  notes: Notes;
   items: Equipment[];
   line: Line;
   name: string;
@@ -404,6 +415,13 @@ export function ConsolidatedReport({
           proposed(selected, active)
         : "Escalate for review.";
 
+  function match(t: Tracked) {
+    if (!t.tag || !t.channel || !t.sku || !t.action || t.edition !== line.edition) return;
+    return routes
+      .find((r) => r.tag === t.tag && r.channel === t.channel && r.sku === t.sku)
+      ?.steps.find((v) => v.action === t.action);
+  }
+  const selectedTask = tasks.find((t) => t.id === chosen);
   function download() {
     const rows: (string | number | null | undefined)[][] = [
       ["Synthetic shift review", name, line.start, line.end, "UTC"],
@@ -432,6 +450,7 @@ export function ConsolidatedReport({
       ],
       ["Defect family", "Inspection count"],
       ...Object.entries(line.quality.counts || {}),
+      ["Current case", chosen, "Quality trend", trendText(s)],
       ["Suggested next step", next],
       [
         "Family",
@@ -456,6 +475,8 @@ export function ConsolidatedReport({
         ]),
       ),
       ["Stop history", "Distinct shift stops", s.stops, "Hourly overlaps are not additive"],
+      ["State", "Start UTC", "End UTC", "Seconds", "Sources"],
+      ...(s.timeline || []).map((x) => [x.state, x.start, x.end, x.seconds, x.sources.join(" ")]),
       ["Start", "End", "Stops", "Unplanned seconds"],
       ...(s.hours || []).map((h) => [h.start, h.end, h.stops, h.unplanned_stop_seconds]),
       [
@@ -469,6 +490,13 @@ export function ConsolidatedReport({
         "Linked reports",
         "Waste percentages",
         "Defect counts",
+        "Channel",
+        "Sample",
+        "Possible cause",
+        "Recommended check",
+        "Observed change pp",
+        "Case status",
+        "Edition",
       ],
       ...tasks.map((t) => [
         t.id,
@@ -481,9 +509,19 @@ export function ConsolidatedReport({
         t.followup?.reports.join(" "),
         t.followup?.rates.join(" "),
         t.followup?.quality.map((v) => v ?? "Missing").join(" "),
+        t.channel,
+        t.sku,
+        match(t)?.hypothesis,
+        match(t)?.inspection,
+        measured(t)?.difference.toFixed(2),
+        t.case_status,
+        t.edition,
       ]),
       ["Training only", "Station", "Reading", "Unit", "State"],
       ...history.map((r) => [r.at, stations[r.index].name, r.value, stations[r.index].unit, r.state]),
+      ["Practice answers", "Station", "Steps"],
+      ...stations.map((x, i) => [stationStatus(notes, i), x.name, notes.answers[i]?.join(" → ")]),
+      ["Projection basis", basis],
       ["Forecast hours", "Unresolved %", "Response scenario %", "Target %"],
       ...(outlook?.data.forecasts || []).map((f) => [f.h, f.rate, f.scenario, l.waste]),
     ];
@@ -516,6 +554,7 @@ export function ConsolidatedReport({
       <div className="co-split">
         <div className="co-box">
           <h3>Inspection evidence</h3>
+          <small>{trendText(s)}</small>
           <p>
             {s.count ?? "Missing"} defects · {s.sample} assumed inspections · {pct119(s.quality)} training
             rate
@@ -541,6 +580,7 @@ export function ConsolidatedReport({
           ))}
         </div>
         <div className="co-box">
+          <Timeline signals={s} />
           <h3>Stop history</h3>
           <p>
             {s.stops ?? "Unavailable"} distinct unplanned {s.stops === 1 ? "stop" : "stops"}. A crossing
@@ -563,6 +603,7 @@ export function ConsolidatedReport({
       </div>
       <div className="co-box">
         <h3>Actions and escalations · All dates</h3>
+        {selectedTask && <p>{followSummary(selectedTask)}</p>}
         {!tasks.length && <p>No recorded cases for this line.</p>}
         {tasks.map((t) => (
           <details key={t.id}>
@@ -570,14 +611,21 @@ export function ConsolidatedReport({
               {gate(t)} · {t.component || "Intake"} · {t.action || t.id.slice(-7)}
             </summary>
             <p>
-              {t.saved || t.start} · {t.step} · {t.followup?.windows ?? 0} follow-up reports
+              {t.saved || t.start} · {t.tag || "Family pending"} · {t.sku || "Sample pending"} ·{" "}
+              {t.case_status} · {t.followup?.windows ?? 0} follow-up reports
+              <br />
+              {match(t)
+                ? "Possible cause · " + match(t)?.hypothesis + " · " + match(t)?.inspection
+                : "No exact procedure match"}
+              <br />
+              {followSummary(t)}
             </p>
           </details>
         ))}
         <h3>Practice checks · Session only</h3>
         {stations.map((x, i) => (
-          <span className="co-chip" key={i} data-result={stationState(history, i)}>
-            {x.name} · {stationState(history, i)}
+          <span className="co-chip" key={i} data-result={stationStatus(notes, i)}>
+            {x.name} · {stationStatus(notes, i)}
           </span>
         ))}
       </div>

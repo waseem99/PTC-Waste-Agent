@@ -106,6 +106,8 @@ def test_verified_reference_cutoff_recurrence_and_scoped_product(monkeypatch):
         )
 
     assert references() == {"A": {"count": 1, "latest": "2020-01-01T14:00:00Z"}}
+    measured = [dict(x, waste=w, production=100) for x,w in zip(result["points"],[10,3,5])]
+    assert references(points=measured)["A"]["reduction"] == 60
     assert not references(14)
     assert not references(product="Sample B")
     assert not references(recurring=True)
