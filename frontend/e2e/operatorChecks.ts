@@ -4,6 +4,11 @@ import { answer, type Context, type Reply } from "../src/tools";
 // Expectations from the two-hour raw counts, before implementing the new routes.
 export function operatorChecks(ctx: Context) {
   const cases: [string[], RegExp][] = [
+    [["How much waste was there across all four machines?"], /Combined.*68 waste.*1,900 produced/s],
+    [["What was the waste rate across all 4 machines?"], /Combined.*3.58%/s],
+    [["Compare Mill1 and Mill3", "How much waste across all lines?"], /Combined.*68 waste.*1,900 produced/s],
+    [["Compare waste rates across all four machines"], /highest first.*Mill3/s],
+    [["How much waste across all 3 machines?"], /count does not match/],
     [["How much waste came from machines 1 and 3 combined?"], /40.*700/],
     [["Machines 3 & 1 ka total waste kitna hai?"], /40.*700/],
     [["What if we take Mill3 offline?"], /38.*1,400.*2.71%/],

@@ -156,3 +156,24 @@ test("operator acceptance | direct entry, consistent forecasts and explicit evid
   }
   writeFileSync("test-results/screenshots/operator-transcript.txt", transcript.join("\n"));
 });
+
+test("operator | hourly answer, human boundary and return from comparison", async ({ page }) => {
+  test.skip(process.env.DEMO_WRITE_ENABLED === "0", "Write gate disabled");
+  const { studio, open, panel, ask } = await setup(page);
+  const hero = studio.locator(".st-hero").first();
+  await ask("Where will CYG3 finish this shift?");
+  await expect(hero).toContainText("40 / 750");
+  await open.click();
+  await expect(panel).toContainText("54 waste / 1000");
+  await ask("What was waste last hour?");
+  await expect(hero).toContainText("6/125");
+  await expect(hero).toContainText("4.80%");
+  await expect(hero).not.toContainText("54 / 1000");
+  await ask("Approve the case");
+  await expect(panel).toContainText("human");
+  await ask("Compare machine 3 and machine 2");
+  await expect(hero).toContainText("110 / 2000");
+  await ask("Where will CYG3 finish this shift?");
+  await expect(hero).toContainText("40 / 750");
+  await expect(hero).toContainText("5.27%");
+});

@@ -259,3 +259,69 @@ def test_offline_dialogue(monkeypatch):
     configure(monkeypatch)
     monkeypatch.setattr(shift_model, "post", lambda *a: pytest.fail("unexpected call"))
     assert all(evaluate().values())
+
+
+def test_hour_boundaries_and_human_authority(api, monkeypatch):
+    configure(monkeypatch)
+    monkeypatch.setattr(shift_model, "post", lambda *a: pytest.fail("unnecessary call"))
+    review = api.get(URL, params=ARGS).json()
+
+    def ask(q):
+        body = ARGS | dict(snapshot=review["snapshot"], question=q)
+        return api.post(ASK, headers=HEAD, json=body).json()
+
+    for q in ("What was waste last hour?", "Waste rate in the last 1 hour"):
+        result = ask(q)
+        assert result["status"] == "hour"
+        assert "6/125" in result["summary"] and "4.80%" in result["summary"]
+        assert "15:00" in result["summary"] and "16:00" in result["summary"]
+        assert not result["step"] and not result["checks"]
+    for q in (
+        "Waste last two hours",
+        "Waste last shift",
+        "Waste per minute",
+        "Compare quality and waste last hour",
+        "Waste in the last hour on CYG4",
+    ):
+        assert ask(q)["status"] == "clarify"
+    for q in ("Approve this case", "Close the waste case", "Release the product"):
+        result = ask(q)
+        assert "human" in result["summary"] and result["status"] == "clarify"
+
+
+def test_constrained_plan(api, monkeypatch):
+    configure(monkeypatch)
+    captured = []
+
+    def send(url, payload, *_):
+        props = payload["tools"][0]["parameters"]["properties"]
+        captured.append({k: v["enum"] for k, v in props.items()})
+        return output("plan_review", {k: v[0] for k, v in captured[-1].items()})
+
+    monkeypatch.setattr(shift_model, "post", send)
+    review = api.get(URL, params=ARGS).json()
+    result = assisted.answer(
+        review, turn("Compare inspection results with unplanned stops")
+    )
+    assert captured == [
+        dict(
+            primary=["quality"],
+            cross_check=["stops"],
+            challenge=["trend"],
+            follow_up=["trend"],
+        )
+    ]
+    assert result["status"] == "accepted"
+    assert [r["tool"] for r in result["checks"]] == ["quality", "stops", "trend"]
+
+
+def test_direction_and_empty_evidence(monkeypatch):
+    d = supervisor.replay("DEMO-03", 4, "rise")
+    for q in (
+        "Why did waste fall?",
+        "Why did the rate drop?",
+        "Why did waste improve?",
+    ):
+        assert "did not fall" in assisted.answer(d, turn(q), local=True)["summary"]
+    d = supervisor.replay("DEMO-03", 4, "gap")
+    assert assisted.answer(d, turn("Waste last hour"), local=True)["status"] == "hold"
