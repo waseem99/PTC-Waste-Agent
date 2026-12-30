@@ -225,8 +225,20 @@ test("general assistant | read planner, retained evidence, fallback, clear and h
   expect(calls[1].snapshot).toBe("a".repeat(64));
   await ask("What else should I check?", "Evidence changed");
   await ask("Approve this case", "human review");
-  await ask("Which machine has the highest waste rate?", "Azure OpenAI");
+  // In the extended history fixture, line two has no reports in this window.
+  // An incomplete comparison must not request an Azure recommendation.
+  const history = await page
+    .locator('option[value="DEMO-02"]')
+    .filter({ hasText: "Five-month synthetic history" })
+    .count();
+  if (history) {
+    await ask("Which machine has the highest waste rate?", "No complete fleet ranking");
+    expect(calls).toHaveLength(3);
+  }
+  await ask("Compare machine 1 and machine 3", "Azure OpenAI");
   expect(calls).toHaveLength(4);
+  expect(calls[3].equipment).toEqual(expect.arrayContaining(["DEMO-01", "DEMO-03"]));
+  expect(calls[3].equipment).toHaveLength(2);
   expect(calls[3].prior).toEqual([]);
   await expect(reply).toContainText("5.5%");
   await page.getByRole("button", { name: "Clear chat" }).click();
