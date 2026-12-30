@@ -66,20 +66,35 @@ sample when quality supports the leading tag. Prefer the timeline when interrupt
 trend is unclear. Escalate conflicting evidence. A correlation cannot establish a cause. Call
 review_reports once. Never provide prose, calculations or commands."""
 
-ACTIONS = {
-    "sample": (
-        "Check a fresh sample against the inspection record before choosing a procedure.",
-        "Koi tareeqa chunne se pehle naya sample inspection record se milayein.",
-    ),
-    "timeline": (
-        "Compare the affected report times with the operator log before taking action.",
-        "Koi qadam uthane se pehle report ke waqt ko operator log se milayein.",
-    ),
-    "review": (
-        "Ask the shift lead to verify the evidence before opening another investigation.",
-        "Nayi investigation se pehle shift lead se saboot ki tasdeeq karwayein.",
-    ),
+VERIFY = {
+    "tags": ("the leading tag counts", "sab se zyada tags"),
+    "stops": ("the stop and restart times", "bandish aur restart ka waqt"),
+    "quality": ("the inspection entries", "inspection entries"),
+    "peak": ("the peak report interval", "sab se zyada rate ka waqt"),
+    "trend": ("the first and last reports", "pehli aur aakhri reports"),
 }
+
+
+def verification(choice, roman):
+    subject = VERIFY[choice["check"]][int(roman)]
+    kind = choice["verification"]
+    if kind == "timeline":
+        return (
+            f"{subject} ko operator log se milayein."
+            if roman
+            else f"Compare {subject} with the operator log before taking action."
+        )
+    if kind == "review":
+        return (
+            f"Shift lead se {subject} ki tasdeeq karwayein."
+            if roman
+            else f"Ask the shift lead to verify {subject} before opening another investigation."
+        )
+    return (
+        f"{subject} ko naye sample se verify karein."
+        if roman
+        else f"Check whether a fresh sample supports the pattern in {subject}."
+    )
 
 
 def concepts(q):
@@ -216,7 +231,8 @@ def review(engine, turn):
                 "hold", "At least two complete reports are needed to compare rates."
             )
         explicit.append("trend")
-    advance = "next" in labels or "challenge" in labels
+    why = bool(turn.prior and {"explain", "evidence"} & set(labels))
+    advance = "next" in labels or "challenge" in labels or (why and not explicit)
     if advance and not fresh:
         return stop(
             "hold",
@@ -235,7 +251,7 @@ def review(engine, turn):
     if explicit and not advance:
         eligible = list(dict.fromkeys(explicit))
     actions = ["timeline", "review"]
-    if flags.get("inspection_match"):
+    if flags.get("inspection_match") and set(eligible) <= {"tags", "quality"}:
         actions.insert(0, "sample")
     tool = shift_model.function(
         "review_reports",
@@ -267,6 +283,14 @@ def review(engine, turn):
                 if roman
                 else "Review first by waste units. "
             ) + summary
+            if why:
+                runner_up = max(row["waste"] for eq, row in rows.items() if eq != focus)
+                margin = waste - runner_up
+                summary += (
+                    f" Doosri machine ke {runner_up:,} ke muqablay mein {margin:,} zyada waste units."
+                    if roman
+                    else f" That is {margin:,} more waste units than the next highest count ({runner_up:,})."
+                )
     shown = list(dict.fromkeys([choice["check"], *explicit]))
     finding = "\n".join(facts[name].strip() for name in shown)
     if direction:
@@ -317,7 +341,7 @@ def review(engine, turn):
         finding=finding,
         check=choice["check"],
         reviewed=shown,
-        step=ACTIONS[choice["verification"]][int(roman)],
+        step=verification(choice, roman),
         reports=len(k["reports"]),
         definition=k["definition"],
     )

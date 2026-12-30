@@ -166,3 +166,32 @@ def test_assistant_requested_cross_checks(api, monkeypatch):
         "does not establish a cause",
     ]:
         assert term in answer["finding"]
+
+
+def test_why_earns_a_new_check_and_an_exact_comparison(api, monkeypatch):
+    configure(monkeypatch)
+
+    def send(url, payload, *_):
+        available = payload["tools"][0]["parameters"]["properties"]["check"]["enum"]
+        return output(
+            "review_reports",
+            dict(
+                check="stops" if "stops" in available else available[0],
+                verification="timeline",
+            ),
+        )
+
+    monkeypatch.setattr(shift_model, "post", send)
+
+    def ask(**changes):
+        return api.post(URL, headers=HEAD, json=BODY | changes).json()
+
+    first = ask()
+    why = ask(
+        question="Why that machine?", snapshot=first["snapshot"], prior=[first["check"]]
+    )
+    assert why["check"] != "stops" and why["step"] != first["step"]
+    assert "40 more" in why["summary"] and "70" in why["summary"]
+    assert "45 min" not in why["finding"]
+    single = ask(question="Why that machine?", equipment=["DEMO-01"])
+    assert "40 more" not in single["summary"]
