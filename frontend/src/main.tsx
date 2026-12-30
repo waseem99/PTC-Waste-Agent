@@ -150,6 +150,7 @@ type Detail = {
 };
 type Role = "manager" | "operator" | "reviewer";
 type Workspace = {
+  assistant_azure?: boolean;
   operator_home?:boolean;
   operator_rehearsal?:boolean;
   mode: string;
@@ -1485,6 +1486,7 @@ function App() {
         </main>
         {chat && current && range && (
           <Assistant
+            azure={canWrite && !verified() && workspace?.assistant_azure === true}
             shiftRole={verified() ? undefined : role}
             key={[selected, range.start, range.end, role, refresh].join("/")}
             items={equipment}

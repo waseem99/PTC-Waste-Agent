@@ -4,7 +4,10 @@ import { date, screens, type Screen } from "./Workspace";
 import { available } from "./intent";
 import { answer, type Context, type Reply } from "./tools";
 
+import { generalAnswer, type ChatReply } from "./generalAssistant";
+
 type Props = Context & {
+  azure: boolean;
   guidance?: React.ReactNode;
   factoryCodes?: string;
   drawer: boolean;
@@ -17,7 +20,9 @@ type Props = Context & {
 };
 export default function Assistant(props: Props) {
   const { drawer, full, current, range, close, navigate, jump } = props;
-  const [turns, set] = useState<(Reply & { question: string })[]>([]);
+  const [turns, set] = useState<(ChatReply & { question: string })[]>([]);
+  const [azure, connect] = useState(props.azure);
+  const assisted = props.azure && azure;
   const [query, type] = useState(""),
     [pending, wait] = useState(false),
     [local, enable] = useState(false),
@@ -44,7 +49,9 @@ export default function Assistant(props: Props) {
     }
     wait(true);
     type("");
-    const reply = await answer(question, props, last, local).catch(() => ({
+    const reply = await (
+      assisted ? generalAnswer(question, props, last) : answer(question, props, last, local)
+    ).catch(() => ({
       machine: current,
       text: "I couldn’t retrieve that evidence. Refresh and check the reporting window.",
     }));
@@ -107,7 +114,8 @@ export default function Assistant(props: Props) {
         </b>{" "}
         · {date(range.start)} – {date(range.end)}
         <br />
-        Synthetic evidence · local analysis · missing values shown as —
+        Synthetic evidence · {assisted ? "Azure OpenAI enabled" : "local analysis"} · missing values shown as
+        —
       </div>
       <div ref={log} role="log" aria-live="polite">
         {!turns.length && (
@@ -128,6 +136,7 @@ export default function Assistant(props: Props) {
                 {r.comparison?.axis === "fleet" ? "Fleet" : r.machine.name} ·{" "}
                 {r.intent === "guidance" ? "Technical Agent" : "Waste Agent"}
               </b>
+              {r.planner && <small>{r.planner}</small>}
               <p>{r.text}</p>
               {r.source && (
                 <small>
@@ -159,7 +168,9 @@ export default function Assistant(props: Props) {
               ))}
           </div>
         ))}
-        {pending && <p role="status">Checking records…</p>}
+        {pending && (
+          <p role="status">{assisted ? "Checking reports and possible next steps…" : "Checking records…"}</p>
+        )}
       </div>
       <div className="prompts">
         {props.activeCase && (
@@ -182,6 +193,7 @@ export default function Assistant(props: Props) {
         )}
         {(turns.length
           ? [
+              ...(assisted && last?.review ? ["Why that machine?", "What else should I check?"] : []),
               ...(last?.plan
                 ? ["Challenge your recommendation", "Compare alternatives", "What if we try 20% instead?"]
                 : ["Daily management briefing"]),
@@ -233,13 +245,33 @@ export default function Assistant(props: Props) {
           <ArrowUp size={18} />
         </button>
       </form>
-      {model && (
+      {props.azure && (
+        <label className="model">
+          <input
+            type="checkbox"
+            checked={assisted}
+            disabled={pending}
+            onChange={(e) => {
+              connect(e.target.checked);
+              set([]);
+              enable(false);
+            }}
+          />
+          Use Azure OpenAI
+        </label>
+      )}
+      {model && !assisted && (
         <label className="model">
           <input type="checkbox" checked={local} onChange={(e) => enable(e.target.checked)} />
           Use available on-device language model for intent
         </label>
       )}
-      <small>Session only · No live Copilot connection. Case changes need confirmation.</small>
+      <small>
+        {assisted
+          ? "Only topics and signals go to Azure. Figures come from reports."
+          : "Local analysis · session only."}{" "}
+        Case changes need confirmation.
+      </small>
     </div>
   );
   if (full) return panel;
