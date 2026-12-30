@@ -1,3 +1,4 @@
+import { stationState } from "./coordination";
 import { useState, useEffect } from "react";
 import { ArrowRight, CheckCircle2, AlertTriangle, Mic } from "lucide-react";
 import { useVoice } from "./Voice";
@@ -244,13 +245,19 @@ export function Equipment({
       <div>
         <div className="ah-kicker">{name} / Process schematic</div>
         <Schematic index={index} choose={reset} />
-        <div className="ah-parts">
+        <div className="ah-parts" role="group" aria-label="Training station heat map">
           {stations.map((x, i) => (
-            <button key={x.name} aria-pressed={i === index} onClick={() => reset(i)}>
+            <button
+              data-result={stationState(history, i)}
+              key={x.name}
+              aria-pressed={i === index}
+              onClick={() => reset(i)}
+            >
               <b>
                 {i + 1} · {x.name}
               </b>
               <span>{x.label}</span>
+              <small>{stationState(history, i)}</small>
               <strong className={latest[i] && latest[i]?.state !== "Within range" ? "ah-hot" : ""}>
                 {latest[i]?.value != null ? latest[i]?.value + " " + x.unit : latest[i]?.state || "Pending"}
               </strong>

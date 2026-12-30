@@ -19,17 +19,40 @@ import { date } from "./presentation";
 import { useVoice } from "./Voice";
 import { Equipment, stations, type Reading } from "./Equipment";
 import "./agent-home.css";
+import type { Row } from "./factory";
+import {
+  initialInquiry,
+  candidate,
+  finding,
+  routeTopic,
+  training,
+  gate,
+  nextTask,
+  type Tracked,
+} from "./coordination";
+import { Verification } from "./Verification";
+import {
+  Targets,
+  Investigation,
+  Scenario,
+  useShiftReview,
+  forecastFor,
+  ConsolidatedReport,
+} from "./ShiftReport";
 const agents = [
   { name: "Vanguard", role: "Waste", tint: "#65dcff", icon: AudioLines },
   { name: "Sentinel", role: "Quality", tint: "#bb9aff", icon: ScanEye },
   { name: "Forge", role: "Technical", tint: "#ffbd64", icon: Wrench },
 ] as const;
-const tabs = ["Home", "Status", "Quality", "Repair", "Log"] as const;
+const tabs = ["Home", "Status", "Quality", "Repair", "Actions", "Forecast", "Report", "Log"] as const;
 type Tab = (typeof tabs)[number];
 const pct = (n: number | null) => (n == null ? "Pending" : n.toFixed(2) + "%");
 const clock = (s: string) => date(s).slice(11, 16);
 type Props = {
   ctx: Context;
+  rows: Row[];
+  openCase: (id: string) => void;
+  refresh: () => void;
   team: Team;
   select: (id: string) => void;
   leave: (destination: "console" | "workspace" | "case" | "demo") => void;
@@ -65,7 +88,7 @@ function Core({ active }: { active: boolean }) {
     </svg>
   );
 }
-export function AgentHome({ ctx, team, select, leave }: Props) {
+export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh }: Props) {
   const [tab, scene] = useState<Tab>("Home"),
     [agent, assign] = useState(0);
   const [history, log] = useState<Reading[]>([]),
@@ -81,6 +104,73 @@ export function AgentHome({ ctx, team, select, leave }: Props) {
     machine = ctx.current;
   const source = team.lines[machine.id],
     line = source?.state !== "unknown" ? source : undefined;
+  const [limits, adjust] = useState(training),
+    [cut, setCut] = useState(20);
+  const { signals } = useShiftReview(line, machine, limits);
+  const plan = team.command.inquiries?.[machine.id];
+  const tasks: Tracked[] = team.command.lines[machine.id]?.tasks ?? [];
+  const outcome = nextTask(tasks);
+  const [review, rememberReview] = useState({ key: plan?.key, memory: initialInquiry });
+  const memory = review.key === plan?.key ? review.memory : initialInquiry;
+  const { route: branch, step } = candidate(plan, memory);
+  const supported = !!(
+    line &&
+    signals.quality != null &&
+    !line.decision.hold &&
+    branch &&
+    line.paths.some((p) => p.channel === branch.channel && p.tag === branch.tag) &&
+    line.quality.matches.some((m) => m.tag === branch.tag)
+  );
+  const update = (v: typeof memory) => {
+    rememberReview({ key: plan?.key, memory: v });
+    const { route: r, step: n } = candidate(plan, v);
+    save((old) =>
+      [
+        ...old,
+        machine.name +
+          " · " +
+          (r?.tag || "Review") +
+          " · " +
+          (v.paused
+            ? "Paused for sample check"
+            : n
+              ? "Next possible cause · " + n.hypothesis
+              : "Escalate for review"),
+      ].slice(-20),
+    );
+  };
+  const evidenceKey = JSON.stringify([plan?.key, tasks.map((t) => [t.id, t.stage, t.status, t.followup])]);
+  const previousKey = useRef(evidenceKey);
+  useEffect(() => {
+    if (previousKey.current === evidenceKey) return;
+    previousKey.current = evidenceKey;
+    turn.current++;
+    wait(false);
+    show(undefined);
+    stop();
+    route(undefined);
+    save((old) =>
+      [...old, machine.name + " · Evidence updated · " + (outcome ? gate(outcome) : "Review shift")].slice(
+        -20,
+      ),
+    );
+  }, [evidenceKey]);
+  const outlook = forecastFor(
+    rows.find((r) => r.machine.id === machine.id)!,
+    ctx.range,
+    limits.waste,
+    cut,
+    line?.end,
+    line?.reports,
+  );
+  const [chain, route] = useState<number[]>();
+  const attention =
+    signals.highWaste ||
+    signals.highQuality ||
+    signals.highStops ||
+    line?.state === "critical" ||
+    line?.state === "warning";
+  const flow = chain ?? (!line ? [0] : attention ? (!supported || !step ? [0, 1] : [0, 1, 2]) : [0]);
   const priority = team.aligned
     ? ctx.items
         .filter((i) => team.priority.includes(i.id))
@@ -100,9 +190,23 @@ export function AgentHome({ ctx, team, select, leave }: Props) {
             clock(line.finish) +
             " UTC. "
           : "") +
-        (line.state === "normal"
-          ? "Within the training band. Monitor the next report."
-          : "Review the inspection evidence with Sentinel before selecting a check.")
+        (outcome && gate(outcome) === "Reinvestigate"
+          ? "A recorded action needs reinvestigation. Check the linked reports with a supervisor."
+          : !attention
+            ? "Monitor the next report."
+            : memory.paused
+              ? "Sentinel needs an independent sample check."
+              : supported && step
+                ? "Sentinel found " +
+                  branch.tag +
+                  " in the same hours. Forge suggests checking " +
+                  step.component.toLowerCase() +
+                  " on channel " +
+                  branch.channel +
+                  ". Confirm the sample first."
+                : !step && memory.excluded.length
+                  ? "Checks exhausted. Escalate for review."
+                  : "Reconcile the inspection evidence with Sentinel.")
       : description);
   const ready = !!line;
   function stop() {
@@ -127,7 +231,13 @@ export function AgentHome({ ctx, team, select, leave }: Props) {
   }, []);
   function navigate(
     next: Tab,
-    who = next === "Repair" ? 2 : next === "Quality" ? 1 : next === "Home" || next === "Status" ? 0 : agent,
+    who = next === "Repair" || next === "Actions"
+      ? 2
+      : next === "Quality"
+        ? 1
+        : next === "Home" || next === "Status"
+          ? 0
+          : agent,
   ) {
     turn.current++;
     wait(false);
@@ -136,6 +246,7 @@ export function AgentHome({ ctx, team, select, leave }: Props) {
     type("");
     if (who !== agent)
       save((a) => [...a, person.name + " → " + agents[who].name + " · " + machine.name].slice(-20));
+    route(undefined);
     assign(who);
     scene(next);
     if (next !== "Home") {
@@ -190,6 +301,71 @@ export function AgentHome({ ctx, team, select, leave }: Props) {
       ),
     );
     if (chosen >= 0) return navigate("Home", chosen);
+    if (/^(?:open |show )?(?:actions|corrective actions)$/.test(command)) return navigate("Actions");
+    if (/^(?:open |show )?(?:shift )?report$/.test(command)) return navigate("Report");
+    if (/^(?:open |show )?forecast$/.test(command)) return navigate("Forecast");
+    const topic =
+      routeTopic(command) ??
+      (agent === 2 && /^(?:what else|another cause|next possible cause|what other cause)$/.test(command)
+        ? "fault"
+        : undefined);
+
+    const named = command.match(/\b(?:cyg|demo|line|machine)[ -]?0*\d+\b/g);
+    if (
+      topic &&
+      (!named ||
+        named.every((n) => [machine.id, machine.name, machine.code].some((v) => v?.toLowerCase() === n)))
+    ) {
+      const alternative =
+        topic === "fault" &&
+        /^(?:what else|another cause|next possible cause|what other cause)$/.test(command);
+
+      if (alternative && step && supported) {
+        const other = branch.steps.find(
+          (v) =>
+            !v.referred && !v.repeated && !memory.excluded.includes(v.action) && v.action !== step.action,
+        );
+        const text = other
+          ? "Another possible cause for " +
+            branch.tag +
+            " is " +
+            other.hypothesis.toLowerCase() +
+            ". " +
+            other.inspection +
+            " The current check stays open."
+          : "No additional supported cause. Request supervisor review.";
+        route([1, 2]);
+        assign(2);
+        save((old) => [...old, machine.name + " · Forge · " + text].slice(-20));
+        show({ text, machine, planner: "Shift evidence", source: "Sentinel → Forge" });
+        if (speaking && !document.hidden) read(text, true);
+        return;
+      }
+      const result = finding(
+        topic,
+        line,
+        signals,
+        limits,
+        plan,
+        tasks,
+        outlook?.summary || "Forecast withheld. Check aligned hourly history.",
+        command,
+        memory,
+      );
+      const path = result.chain.map((i) => agents[i].name).join(" → ");
+      route(result.chain);
+      assign(result.who);
+      save((old) => [...old, machine.name + " · " + path + " · " + result.text].slice(-20));
+      show({
+        text: result.text,
+        machine,
+        planner: topic === "follow" ? "Case evidence · All dates" : "Shift evidence",
+        source: path,
+      });
+      if (speaking && !document.hidden) read(result.text, result.who === 2);
+      return;
+    }
+    route(undefined);
     const id = ++turn.current;
     wait(true);
     try {
@@ -332,6 +508,19 @@ export function AgentHome({ ctx, team, select, leave }: Props) {
             {machine.name} selected
           </span>
         </div>
+        {line && ["Home", "Status", "Quality"].includes(tab) && (
+          <Targets
+            line={line}
+            s={signals}
+            l={limits}
+            adjust={(v) => {
+              adjust(v);
+              show(undefined);
+              route(undefined);
+              stop();
+            }}
+          />
+        )}
         {tab === "Home" && (
           <>
             <div className="ah-people">
@@ -346,10 +535,42 @@ export function AgentHome({ ctx, team, select, leave }: Props) {
                   <a.icon size={18} />
                   <div>
                     {a.name}
-                    <small>{a.role} agent</small>
+                    <small>
+                      {agent === i
+                        ? voice.playing
+                          ? "Speaking"
+                          : busy
+                            ? "Checking…"
+                            : voice.listening
+                              ? "Listening"
+                              : "Lead · " + a.role
+                        : flow.includes(i)
+                          ? i === 1
+                            ? "Sample review"
+                            : i === 2
+                              ? "Technical check"
+                              : "Waste review"
+                          : "On standby"}
+                    </small>
                   </div>
                 </button>
               ))}
+            </div>
+            <div className="co-chain" aria-label="Agent coordination">
+              <span>{flow.map((i) => agents[i].name).join(" → ")}</span>
+              {outcome && gate(outcome) !== "Verified" ? (
+                <button data-result={gate(outcome)} onClick={() => navigate("Actions")}>
+                  {gate(outcome)} · Review case
+                </button>
+              ) : (
+                <small>
+                  {!line || line.decision.hold
+                    ? "Waiting for evidence"
+                    : attention
+                      ? "Operator confirmation needed"
+                      : "Monitoring shift"}
+                </small>
+              )}
             </div>
             <div className="ah-hero">
               <button
@@ -390,9 +611,11 @@ export function AgentHome({ ctx, team, select, leave }: Props) {
                     {[
                       reply.planner || reply.engine,
                       reply.source,
-                      reply.planner?.includes("shift priority")
-                        ? "Current shift"
-                        : date(ctx.range.start) + " – " + date(ctx.range.end),
+                      reply.planner?.startsWith("Case evidence")
+                        ? ""
+                        : reply.planner === "Shift evidence" || reply.planner?.includes("shift priority")
+                          ? "Current shift"
+                          : date(ctx.range.start) + " – " + date(ctx.range.end),
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -542,9 +765,38 @@ export function AgentHome({ ctx, team, select, leave }: Props) {
                   Open guided inspection
                 </button>
               </div>
+              <Investigation
+                key={plan?.key}
+                plan={plan}
+                blocked={!supported}
+                memory={memory}
+                update={update}
+              />
             </>
           ) : (
             <p>Missing shift evidence. Choose a covered machine in Status.</p>
+          ))}
+        {tab === "Actions" && <Verification tasks={tasks} open={openCase} refresh={refresh} />}
+        {tab === "Forecast" && (
+          <Scenario outlook={outlook} target={limits.waste} cut={cut} setCut={setCut} end={line?.end} />
+        )}
+        {tab === "Report" &&
+          (line ? (
+            <ConsolidatedReport
+              memory={memory}
+              team={team}
+              items={ctx.items}
+              line={line}
+              name={machine.name}
+              s={signals}
+              l={limits}
+              plan={plan}
+              tasks={tasks}
+              history={history}
+              outlook={outlook}
+            />
+          ) : (
+            <p>No complete shift evidence. Check Status.</p>
           ))}
         {tab === "Log" && (
           <>

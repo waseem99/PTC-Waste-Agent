@@ -112,3 +112,5 @@ WA-024, WA-015, WA-019 and WA-030 — [Operator acceptance](uat/operator-accepta
 WA-024 — [General assistant](adr/0045-general-assistant.md) supports synthetic report planning in both chat layouts. Validate provider selection separately from local calculations.
 
 WA-024 / WA-026 — [Voice-first synthetic operator rehearsal](adr/0046-voice-equipment.md)
+
+- WA-024 / WA-026 · [Coordinated shift review](adr/0047-coordinated-shift.md) covers synthetic investigation, verification, forecast and reporting. Real source and procedure acceptance remains separate.

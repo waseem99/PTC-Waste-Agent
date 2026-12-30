@@ -947,6 +947,9 @@ function Console({
           key={JSON.stringify([latestLine, role, range, row.machine.id])}
           ctx={{ current: row.machine, items, range, canDraft: false, shiftRole: enabled ? role : undefined }}
           team={currentTeam}
+          rows={rows}
+          openCase={(cid) => open(row.machine.id, cid)}
+          refresh={team.check}
           select={(id) => {
             const next = rows.find((r) => r.machine.id === id);
             if (next) change("Briefing", next);
