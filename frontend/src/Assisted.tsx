@@ -5,6 +5,7 @@ import { readShift, stamp, labels, type Shift, type Tool } from "./shift";
 import "./assisted.css";
 
 const engines = {
+  hour: "Hourly report · local calculation",
   accepted: "Azure OpenAI · checks selected",
   rules: "Local rules · Azure off",
   clarify: "Clarification · no model call",
@@ -85,17 +86,20 @@ export function useAssisted(
         r.checks.some((x) => !Object.hasOwn(labels, x.tool))
       )
         throw Error();
-      const topics = [...new Set([...r.checks.map((c) => c.tool), ...prior])].slice(0, 5);
+      const topics =
+        r.status === "hour" ? [] : [...new Set([...r.checks.map((c) => c.tool), ...prior])].slice(0, 5);
       save({ scope, plan, prior: topics, answer: r });
       report(
         question,
         [name, r.summary, r.checks[0]?.text, r.step].filter(Boolean).join(" "),
-        engines[r.status] +
-          " · Rolling 8h · " +
-          stamp(plan, 8) +
-          " – " +
-          stamp(plan, 0) +
-          (plan.current ? " · " + plan.current.waste + " / " + plan.current.production : ""),
+        r.status === "hour"
+          ? engines.hour
+          : engines[r.status] +
+              " · Rolling 8h · " +
+              stamp(plan, 8) +
+              " – " +
+              stamp(plan, 0) +
+              (plan.current ? " · " + plan.current.waste + " / " + plan.current.production : ""),
       );
     } catch {
       if (id === token.current)
@@ -170,10 +174,12 @@ export function useAssisted(
                 : "Local evidence only · Azure off"}{" "}
               · Synthetic · Read only
             </small>
-            <p>
-              Rolling 8 hours · {stamp(data, 8)} – {stamp(data, 0)} · compared with the preceding 8 hours
-            </p>
-            {data.current && (
+            {answer?.status !== "hour" && (
+              <p>
+                Rolling 8 hours · {stamp(data, 8)} – {stamp(data, 0)} · compared with the preceding 8 hours
+              </p>
+            )}
+            {answer?.status !== "hour" && data.current && (
               <div className="ai-basis">
                 Rolling waste <b>{data.current.rate.toFixed(2)}%</b> · {data.current.waste} waste /{" "}
                 {data.current.production} produced
@@ -213,14 +219,16 @@ export function useAssisted(
                 <details>
                   <summary>Source reports and coverage</summary>
                   <p>Cases span all dates. Report overlap alone cannot establish a cause.</p>
-                  {data.hours.map((h, i) => (
-                    <small key={i}>
-                      {stamp(data, 16 - i)} · {h ? h.report + " · " + h.source : "Missing report"}
-                    </small>
-                  ))}
-                  {data.sources.map((s) => (
-                    <small key={s}>Inspection or state source · {s}</small>
-                  ))}
+                  {data.hours.map(
+                    (h, i) =>
+                      (answer.status !== "hour" || i === data.hours.length - 1) && (
+                        <small key={i}>
+                          {stamp(data, 16 - i)} · {h ? h.report + " · " + h.source : "Missing report"}
+                        </small>
+                      ),
+                  )}
+                  {answer.status !== "hour" &&
+                    data.sources.map((s) => <small key={s}>Inspection or state source · {s}</small>)}
                 </details>
               </>
             )}

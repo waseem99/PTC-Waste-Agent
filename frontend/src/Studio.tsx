@@ -476,7 +476,7 @@ function Console({
       });
     }
     const forecast = shiftIntent(question, items);
-    if (forecast && view === "Briefing" && !practice) {
+    if (forecast && !practice) {
       const target =
         forecast.kind === "named"
           ? rows.find((x) => x.machine.id === forecast.id)

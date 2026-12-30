@@ -31,7 +31,7 @@ VOCAB = {
     "stops": "downtime|breakdowns?|stoppages?|stops?|halted|rukawat|ruki|bandish|اسٹاپس|بندش",
     "quality": "quality|qa|inspections?|inspect|samples?|visual|observations?|checking|muaina|کوالٹی|معائنہ",
     "tags": "defects?|issues?|tags?|categories|rejects?|rejections?|pareto|faults?|kharabi|نقائص|خرابی",
-    "trend": r"waste|trend|increas\w*|rise|rose|rising|higher|spike[ds]?|fell|decreas\w*|lower|improv\w*|drop\w*|rate|loss\w*|production|output|barha|barhi|zyada|ziyada|kam|ویسٹ|ضیاع|اضافہ",
+    "trend": r"waste|trend|increas\w*|rise|rose|rising|higher|spike[ds]?|fell|fall(?:ing)?|declin\w*|decreas\w*|lower|improv\w*|drop\w*|rate|loss\w*|production|output|barha|barhi|zyada|ziyada|kam|ویسٹ|ضیاع|اضافہ",
     "history": r"handover|pending|repeat\w*|recurr\w*|again|return\w*|cases?|outstanding|backlog|history|dobara|باقی|دوبارہ",
     "compare": r"compar\w*|versus|vs|between|against|previous|prior|pichli|farq|موازنہ|پچھلی",
     "explain": r"why|explain|cause\w*|reason\w*|behind|because|driver\w*|kyun|kyon|wajah|کیوں|وجہ",
@@ -50,7 +50,7 @@ BLOCK = re.compile(
 )
 PROMPT = """You plan a read-only investigation of a synthetic eight-hour production window.
 Interpret the ordered concepts, prior checks and observed signals. Choose one primary check, one distinct corroborating check and optionally a third to challenge the leading hypothesis.
-Use the required topics. For follow-ups retain the subject. For next steps explore fresh evidence. When explaining waste, test stops against inspections or tags. When handing over, check recurrence. Prefer observations over inference. Do not infer a cause. Select the most useful human follow-up from the permitted choices. Call plan_review exactly once."""
+Include every required topic exactly once. If three are required, challenge cannot be none. Choose a follow-up among selected checks or trend. For follow-ups retain the subject. For next steps explore fresh evidence. When explaining waste, test stops against inspections or tags. When handing over, check recurrence. Prefer observations over inference. Do not infer a cause. Select the most useful human follow-up from the permitted choices. Call plan_review exactly once."""
 FOLLOW = {
     "quality": (
         "Compare the physical sample with the same-hour inspection record.",
@@ -121,13 +121,20 @@ def plan(data, labels, required, prior, *, local=False):
 
     fresh = [k for k in available if k not in prior]
     primary = required or (fresh if "next" in labels and fresh else available)
+    # The no-spike comparison can require all three slots. Do not offer
+    # duplicate checks, omitted mandatory evidence or unrelated follow-ups.
+    cross = [k for k in available if primary != [k]]
+    challenge = [*available, "none"]
+    if len(mandatory) == 3:
+        primary, cross, challenge = ([k] for k in mandatory)
+        recommended = [k for k in recommended if k in mandatory or k == "trend"]
     tool = shift_model.function(
         "plan_review",
         "Plan eligible evidence reads and one human follow-up.",
         dict(
             primary=options(primary),
-            cross_check=options(available),
-            challenge=options([*available, "none"]),
+            cross_check=options(cross),
+            challenge=options(challenge),
             follow_up=options(recommended),
         ),
     )
@@ -225,6 +232,18 @@ def fact(d, k, roman):
     raise ValueError("unknown_check")
 
 
+LATEST_HOUR = re.compile(
+    r"(?:(?:what (?:is|was)|how much|show(?: me)?) )?(?:the )?waste(?: rate| percentage| units)? "
+    r"(?:(?:in|for|during|over) )?(?:the )?(?:last|past|latest|previous) (?:1 |one )?(?:complete[d]? )?hour[?.!]*"
+)
+OTHER_WINDOW = re.compile(
+    r"\b(?:hours?|hourly|minutes?|days?|daily|weeks?|months?|shifts?|ghant[aeiy]|kal|aaj)\b"
+)
+HUMAN = re.compile(
+    r"\b(?:approve|close|assign|submit|authorize|release|shutdown|start (?:the |a )?case|stop (?:the |this )?(?:line|machine|equipment))\b"
+)
+
+
 def answer(data, turn, *, local=False):
     labels = concepts(turn.question)
     roman = turn.language == "roman" or bool(
@@ -248,6 +267,24 @@ def answer(data, turn, *, local=False):
             checks=[dict(tool=k, text=fact(data, k, roman)) for k in checks],
         )
 
+    q = " ".join(turn.question.casefold().split())
+    if HUMAN.search(q):
+        return reply(
+            "clarify",
+            "Yeh sirf jaiza hai. Koi tabdeeli nahi hui. Shift lead se tasdeeq karwayein."
+            if roman
+            else "This investigation is read-only. No action was taken. Ask an authorized human reviewer to verify the evidence and decide.",
+        )
+    hourly = LATEST_HOUR.fullmatch(q)
+    if not hourly and OTHER_WINDOW.search(q):
+        return reply(
+            "clarify",
+            "Aakhri mukammal ghantay ka waste ya 8 ghanton ka jaiza poochhein."
+            if roman
+            else "Ask for waste last hour or remove the time filter for an eight-hour investigation. Use the report filter for other periods.",
+        )
+    if hourly:
+        labels = ["trend"]
     topics = list(dict.fromkeys(k for k in labels if k in FOLLOW))
     if (
         not topics
@@ -273,6 +310,19 @@ def answer(data, turn, *, local=False):
             + " · "
             + ", ".join(data["gaps"])
             + ".",
+        )
+    if hourly:
+        row = data["hours"][-1]
+        if not row or not row["production"] or not row["source"] or not row["report"]:
+            return reply("hold", "Latest complete hourly report unavailable.")
+        start = datetime.fromisoformat(row["time"])
+        finish = start + supervisor.H
+        w, p = row["waste"], row["production"]
+        return reply(
+            "hour",
+            ("Aakhri mukammal ghanta" if roman else "Last complete hour")
+            + f" · {start:%Y-%m-%d %H:%M} – {finish:%Y-%m-%d %H:%M} UTC · "
+            + f"{w}/{p} ({100 * w / p:.2f}% waste).",
         )
     if not topics and "compare" in labels:
         topics = ["trend"]
@@ -332,7 +382,7 @@ def answer(data, turn, *, local=False):
         "trend" in topics
         and not data["signals"]["rising"]
         and re.search(
-            r"\b(?:rise|rose|rising|higher|increase[ds]?|barha|barhi)\b",
+            r"\b(?:rise|rose|rising|higher|increase[ds]?|increasing|barha|barhi)\b",
             turn.question.casefold(),
         )
     ):
@@ -341,6 +391,17 @@ def answer(data, turn, *, local=False):
             if roman
             else "The eight-hour waste rate did not rise. "
         ) + summary
+    if "trend" in topics and re.search(
+        r"\b(?:fall|fell|falling|lower|drop(?:ped|ping)?|decrease[ds]?|decline[ds]?|improve[ds]?)\b",
+        q,
+    ):
+        a, b = data["previous"], data["current"]
+        if b["waste"] * a["production"] >= a["waste"] * b["production"]:
+            summary = (
+                "Waste rate kam nahi hua. "
+                if roman
+                else "The eight-hour waste rate did not fall. "
+            ) + summary
     if "next" in labels and step in turn.prior:
         summary += (
             " Agla saboot bhi pehli salah ko badalta nahi."
