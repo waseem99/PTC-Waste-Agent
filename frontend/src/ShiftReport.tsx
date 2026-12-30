@@ -549,7 +549,9 @@ export function ConsolidatedReport({
           {s.hours?.map((h) => (
             <div key={h.start} className="co-pair co-rule">
               <span>{date(h.start).slice(11, 16)} UTC</span>
-              <b>{h.stops} stops</b>
+              <b>
+                {h.stops} {h.stops === 1 ? "stop" : "stops"}
+              </b>
               <span>
                 {h.unplanned_stop_seconds == null
                   ? "Unknown"

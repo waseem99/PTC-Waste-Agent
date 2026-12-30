@@ -91,6 +91,8 @@ test("coordinator | shift triage, root-cause branching, forecast and consolidate
   await expect(meters).toContainText("0.67%");
   await b("Report").click();
   await expect(home).toContainText("1 distinct unplanned");
+  await expect(home.getByText("1 stop", { exact: true })).toHaveCount(2);
+  await expect(home.getByText("5.0 min", { exact: true })).toHaveCount(2);
   expect(writes).toEqual([]);
 });
 
