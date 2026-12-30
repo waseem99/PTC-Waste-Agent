@@ -110,3 +110,5 @@ WA-024, WA-026 and WA-027 — [Assisted shift review](uat/azure-responses.md) ad
 WA-024, WA-015, WA-019 and WA-030 — [Operator acceptance](uat/operator-acceptance.md) tests evidence windows, scoped case resumption and durable synthetic arrival processing. [Decision 0044](adr/0044-operator-acceptance.md) defines isolation. The [candidate register](release/operator-candidate.md) tracks review owners and outstanding decisions. No deployment or acceptance is implied.
 
 WA-024 — [General assistant](adr/0045-general-assistant.md) supports synthetic report planning in both chat layouts. Validate provider selection separately from local calculations.
+
+WA-024 / WA-026 — [Voice-first synthetic operator rehearsal](adr/0046-voice-equipment.md)

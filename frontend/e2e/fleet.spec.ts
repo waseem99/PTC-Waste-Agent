@@ -618,3 +618,4 @@ import "./open-shift";
 import "./conversation";
 
 import "./assisted";
+import "./voiceHome";

@@ -1,3 +1,4 @@
+import { AgentHome } from "./AgentHome";
 import { useEffect, useState, useRef } from "react";
 import { Activity as ActivityIcon, AudioLines, Expand, Minimize } from "lucide-react";
 import { type Equipment, type Case } from "./main";
@@ -124,6 +125,7 @@ function Console({
   refresh,
   warning,
 }: Props & { rows: Row[]; refresh?: () => void; warning: string }) {
+  const [home, setHome] = useState(!!startFocused && !active);
   const intro = opening(rows, range);
   const [row, focus] = useState(
     active ? rows.find((r) => r.machine.id === current.id) || intro.row : intro.row,
@@ -936,6 +938,30 @@ function Console({
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, [full]);
+  if (home && !team.data && !team.error && !refresh) return <p role="status">Checking shift reports…</p>;
+  if (home && !refresh && !team.error && team.data) {
+    const currentTeam = team.data;
+    return (
+      <div className="studio st-wide ah-shell" role="region" aria-label="Operator console">
+        <AgentHome
+          key={JSON.stringify([latestLine, role, range, row.machine.id])}
+          ctx={{ current: row.machine, items, range, canDraft: false, shiftRole: enabled ? role : undefined }}
+          team={currentTeam}
+          select={(id) => {
+            const next = rows.find((r) => r.machine.id === id);
+            if (next) change("Briefing", next);
+          }}
+          leave={(dest) => {
+            setHome(false);
+            expand(dest !== "workspace");
+            if (dest === "case" && investigation && investigation.state !== "unknown")
+              inspectShift(handover(row.machine.id, investigation));
+            if (dest === "demo") launchFactory();
+          }}
+        />
+      </div>
+    );
+  }
   return (
     <div
       ref={board}
@@ -951,6 +977,18 @@ function Console({
           Synthetic · {enabled ? "Training" : "Read-only"} · Report filter {date(range.start)} –{" "}
           {date(range.end)}
         </small>
+        {team.data && !refresh && (
+          <button
+            disabled={busy || assisted.busy}
+            onClick={() => {
+              assisted.close();
+              change("Briefing", row);
+              setHome(true);
+            }}
+          >
+            Agent home
+          </button>
+        )}
         <button
           type="button"
           className="ask-jump"
