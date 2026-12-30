@@ -21,6 +21,9 @@ test("agent home | scoped technical preview, uncertainty and independent review"
   await expect(home).toContainText("5.33%");
   mkdirSync("test-results/screenshots", { recursive: true });
   const snap = (id: string) => page.screenshot({ path: "test-results/screenshots/agent-" + id + ".png" });
+  await expect
+    .poll(() => home.getByLabel("Speech language").evaluate((e) => e.clientWidth))
+    .toBeLessThan(150);
   await snap("home");
   await b("Sentinel").click();
   await expect(home).toContainText("D-A");
@@ -60,6 +63,7 @@ test("agent home | scoped technical preview, uncertainty and independent review"
   await snap("mobile");
   await expect.poll(() => home.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
   await b("Home").click();
+  await expect.poll(() => home.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
   await b("Operator console").click();
   await expect(page.getByRole("button", { name: "Briefing", exact: true })).toBeVisible();
   expect(writes).toEqual([]);

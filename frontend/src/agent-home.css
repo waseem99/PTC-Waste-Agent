@@ -532,7 +532,9 @@
   }
 }
 .ah-voice-opt,
-.ah-voice-opt label {
+.ah .ah-voice-opt label {
+  margin: 0;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -541,18 +543,51 @@
   font-size: 12px;
 }
 .ah-voice-opt {
-  margin-top: 9px;
+  margin: 9px 0 0;
+  flex-wrap: wrap;
 }
 .ah-voice-opt input {
   width: 14px;
   flex: auto;
   accent-color: var(--ink);
 }
-.ah-voice-opt select {
+.ah .ah-voice-opt select {
+  width: auto;
+  max-width: 130px;
   padding: 2px 5px;
   font-size: 12px;
   color: #d7ebff;
   background: #112437;
   border: 1px solid var(--edge);
   border-radius: 6px;
+}
+
+.studio .ah input:not([type="checkbox"]) {
+  width: 0;
+  flex: 1 1 auto;
+  border: 0;
+  background: transparent;
+  padding: 6px;
+  min-width: 0;
+}
+
+@media (min-width: 871px) and (max-height: 780px) {
+  .ah-top {
+    padding-block: 10px;
+  }
+  .ah-context {
+    padding: 12px 0;
+  }
+  .ah-hero {
+    margin: 8px auto;
+  }
+  .ah-core {
+    max-height: 190px;
+  }
+  .ah-note {
+    margin-bottom: 12px;
+  }
+  .ah-foot {
+    margin-top: 12px;
+  }
 }
