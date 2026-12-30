@@ -116,3 +116,40 @@ test("agent home | assistant prioritizes the reports and refuses writes", async 
   await ask("Approve the case");
   await expect(home.locator(".ah-dialog p")).toContainText(/cannot|requires|human|review|no changes/i);
 });
+test("agent home | cold start waits for speech, retries locally and excludes remote voices", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    let warm = false;
+    Object.defineProperty(window, "SpeechSynthesisUtterance", {
+      value: class {
+        constructor(public text: string) {}
+      },
+    });
+    Object.defineProperty(window, "speechSynthesis", {
+      value: {
+        getVoices: () =>
+          warm
+            ? [
+                { lang: "en-US", localService: false, name: "network" },
+                { lang: "en-US", localService: true, name: "first" },
+                { lang: "en-US", localService: true, name: "second" },
+              ]
+            : [],
+        cancel() {},
+        speak(u: any) {
+          document.body.dataset.tried = (document.body.dataset.tried || "") + u.voice.name;
+          if (u.voice.name === "first") u.onerror({ error: "synthesis-failed" });
+          else u.onend({ type: "end" });
+        },
+      },
+    });
+    document.addEventListener("click", (e) => {
+      if ((e.target as Element).closest('[aria-label="Read reply"]')) setTimeout(() => (warm = true), 200);
+    });
+  });
+  const home = await landing(page);
+  await home.getByRole("button", { name: "Read reply" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-tried", "firstsecond");
+  await expect(home.getByRole("button", { name: "Read reply" })).toBeVisible();
+});

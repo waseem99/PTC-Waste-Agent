@@ -6,7 +6,7 @@ type Listener = {
   start: () => void;
   abort: () => void;
   onresult: (e: { results: { transcript: string }[][] }) => void;
-  onerror: () => void;
+  onerror: (event?: { error?: string }) => void;
   onend: () => void;
 };
 type Support = { SpeechRecognition?: new () => Listener; webkitSpeechRecognition?: new () => Listener };
@@ -17,7 +17,13 @@ export function useVoice() {
     [playing, play] = useState(false);
   const ref = useRef<Listener | null>(null),
     speaking = useRef<SpeechSynthesisUtterance | null>(null);
+  const waiting = useRef<number | undefined>(undefined);
   function stop() {
+    if (waiting.current !== undefined) {
+      window.clearTimeout(waiting.current);
+      waiting.current = undefined;
+      play(false);
+    }
     const old = ref.current;
     ref.current = null;
     old?.abort();
@@ -28,40 +34,61 @@ export function useVoice() {
       play(false);
     }
   }
-  useEffect(() => stop, []);
+  useEffect(() => {
+    // Chromium populates its local voice list asynchronously on the first read.
+    window.speechSynthesis?.getVoices();
+    return stop;
+  }, []);
   function speak(text: string, technical: boolean, next?: () => void) {
     stop();
     warn("");
     const synth = window.speechSynthesis;
-    const voices =
-      synth
-        ?.getVoices()
-        .filter((v) => v.localService && (/[\u0600-\u06ff]/.test(text) ? /^ur/i : /^en/i).test(v.lang)) || [];
-    if (!voices.length) {
-      warn("Local speech unavailable. Read the text below.");
-      return;
+    function unavailable() {
+      play(false);
+      warn("Local playback unavailable. Check the device voice and sound settings or use text.");
     }
-    const speech = new SpeechSynthesisUtterance(text.slice(0, 540));
-    speech.voice = voices[technical && voices.length > 1 ? 1 : 0];
-    speech.lang = speech.voice.lang;
-    speech.pitch = technical ? 0.86 : 1.04;
-    speech.rate = technical ? 0.93 : 1;
-    speech.onend = speech.onerror = (ev: Event) => {
-      if (speaking.current === speech) {
-        play(false);
-        speaking.current = null;
-        if (ev.type === "end") next?.();
-        else warn("Local speech interrupted. Use Talk to resume.");
-      }
-    };
-    speaking.current = speech;
+    if (!synth || !window.SpeechSynthesisUtterance) return unavailable();
+    const language = /[\u0600-\u06ff]/.test(text) ? /^ur/i : /^en/i;
     play(true);
-    try {
-      synth.speak(speech);
-    } catch {
-      stop();
-      warn("Local playback unavailable. Read the displayed answer.");
+    function load(attempt: number) {
+      waiting.current = undefined;
+      const voices = synth.getVoices().filter((v) => v.localService && language.test(v.lang));
+      if (!voices.length) {
+        if (attempt >= 12) return unavailable();
+        waiting.current = window.setTimeout(() => load(attempt + 1), 125);
+        return;
+      }
+      if (technical && voices.length > 1) [voices[0], voices[1]] = [voices[1], voices[0]];
+      function speakWith(index: number) {
+        if (index >= Math.min(voices.length, 3)) return unavailable();
+        const speech = new SpeechSynthesisUtterance(text.slice(0, 540));
+        speech.voice = voices[index];
+        speech.lang = speech.voice.lang;
+        speech.pitch = technical ? 0.86 : 1.04;
+        speech.rate = technical ? 0.93 : 1;
+        speech.onend = () => {
+          if (speaking.current !== speech) return;
+          play(false);
+          speaking.current = null;
+          next?.();
+        };
+        speech.onerror = (event) => {
+          if (speaking.current !== speech) return;
+          speaking.current = null;
+          if (["interrupted", "canceled", "not-allowed"].includes(event.error)) return unavailable();
+          speakWith(index + 1);
+        };
+        speaking.current = speech;
+        try {
+          synth.speak(speech);
+        } catch {
+          speaking.current = null;
+          speakWith(index + 1);
+        }
+      }
+      speakWith(0);
     }
+    load(0);
   }
   function dictate(set: (v: string) => void) {
     stop();
@@ -82,8 +109,15 @@ export function useVoice() {
           warn("Review the transcript, then press Send.");
         }
       };
-      mic.onerror = () => {
-        if (ref.current === mic) warn("Could not hear local speech. Check permission or type instead.");
+      mic.onerror = (event) => {
+        if (ref.current !== mic) return;
+        ref.current = null;
+        listen(false);
+        warn(
+          event?.error === "language-not-supported"
+            ? "Install the selected on-device speech language in your browser or type instead."
+            : "Could not hear local speech. Check permission or type instead.",
+        );
       };
       mic.onend = () => {
         if (ref.current === mic) {

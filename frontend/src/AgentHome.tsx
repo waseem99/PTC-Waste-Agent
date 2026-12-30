@@ -159,7 +159,10 @@ export function AgentHome({ ctx, team, select, leave }: Props) {
   async function ask() {
     const q = typed.trim();
     if (!q || busy) return;
-    const command = q.toLowerCase().replace(/[?.!]$/, "");
+    const command = q
+      .toLowerCase()
+      .replace(/[?.!]$/, "")
+      .replace(/\bc\s*y\s*g\s*([1-4])\b/g, "cyg$1");
     type("");
     voice.stop();
     const other = ctx.items.find((m) =>
@@ -181,7 +184,7 @@ export function AgentHome({ ctx, team, select, leave }: Props) {
         (word) =>
           word.toLowerCase() ===
           command.replace(
-            /^(?:hand off to |switch to |bring in |ask |send to |talk to |show |open )(?:the )?/,
+            /^(?:hand off to |switch to |bring in |ask |send (?:to )?|talk to |show |open )(?:the )?/,
             "",
           ),
       ),
