@@ -79,6 +79,24 @@ export const Orb = memo(function Orb({ agent }: { agent: Agent }) {
           </g>
         ))}
       </g>
+      {[-34, 35].map((a) => (
+        <g key={a} transform={"rotate(" + a + ")"}>
+          <ellipse
+            rx="108"
+            ry="43"
+            stroke="currentColor"
+            opacity=".55"
+            strokeWidth=".65"
+            fill="none"
+          />
+          <circle r="2" cx="108" fill="#fff" />
+        </g>
+      ))}
+      <path
+        d="M0 -21L18 -10.5V10.5L0 21L-18 10.5V-10.5Z"
+        stroke="currentColor"
+        fill="none"
+      />
       <circle r="38" fill={"url(#" + id + "shine)"} />
     </svg>
   );
@@ -140,12 +158,14 @@ export function Stats({
 export function Cycle({
   profile,
   day,
+  limit,
   compact = false,
   reduction,
   open,
 }: {
   profile: Profile;
   day: boolean;
+  limit?: number;
   compact?: boolean;
   reduction: number;
   open?: () => void;
@@ -156,8 +176,8 @@ export function Cycle({
     ? profile.daily
     : profile.shift;
   const n = actual.length;
-  const peak = Math.max(...actual, ...unfixed, 1),
-    base = Math.min(...actual, ...fixed, peak - 1);
+  const peak = Math.max(...actual, ...unfixed, limit ?? 1, 1),
+    base = Math.min(...actual, ...fixed, limit ?? peak, peak - 1);
   const upper = Math.ceil((peak + 0.2) * 2) / 2,
     lower = Math.max(0, Math.floor((base - 0.25) * 2) / 2);
   const x = (i: number) => (i * 900) / length,
@@ -263,10 +283,23 @@ export function Cycle({
                 strokeLinecap="round"
                 strokeLinejoin="round"
               >
-                <path d={path(actual, 1)} stroke="currentColor" />
+                {limit !== undefined && (
+                  <path
+                    className="target-level"
+                    d={"M0 " + y(limit) + "H900"}
+                    stroke="#b5c6d8"
+                    strokeWidth="1"
+                    strokeDasharray="3 6"
+                  />
+                )}
+                <path
+                  className="observed"
+                  d={path(actual, 1)}
+                  stroke="currentColor"
+                />
                 <path
                   d={path(unfixed, n)}
-                  stroke="#e4efff"
+                  stroke="#ffac52"
                   strokeDasharray="6 6"
                 />
                 {!compact && (

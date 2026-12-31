@@ -1,5 +1,5 @@
 import { Outcome } from "./Team";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { Pulse } from "./continuity";
 import { message, threshold, pointLabel } from "./continuity";
 import { request } from "./auth";
@@ -58,12 +58,25 @@ export function useFleet(items: Equipment[], role: string) {
     [changed, notify] = useState(false),
     [seq, refresh] = useState(0);
 
+  // Reopening follow-up restarts polling. Retain the last completed snapshot
+  // across that restart, but never compare different roles or machine scopes.
+  const previous = useRef({ scope: "", version: "" });
+  const scope = JSON.stringify([role, items.map((item) => item.id)]);
   useEffect(() => {
+    if (previous.current.scope !== scope) {
+      previous.current = { scope, version: "" };
+      notify(false);
+      set([]);
+    }
     let live = true,
-      previous = "",
-      pending = false;
+      pending = false,
+      queued = false;
     const scan = async () => {
-      if (!live || pending || document.hidden) return;
+      if (!live || document.hidden) return;
+      if (pending) {
+        queued = true;
+        return;
+      }
       pending = true;
       const next = await Promise.all(
         items.map(async (machine) => {
@@ -84,9 +97,14 @@ export function useFleet(items: Equipment[], role: string) {
       pending = false;
       if (!live) return;
       const version = JSON.stringify(next);
-      if (previous && version !== previous) notify(true);
-      previous = version;
+      const last = previous.current.version;
+      if (last && version !== last) notify(true);
+      previous.current = { scope, version };
       set(next);
+      if (queued) {
+        queued = false;
+        void scan();
+      }
     };
     scan();
     const timer = setInterval(scan, 30000);
@@ -96,7 +114,7 @@ export function useFleet(items: Equipment[], role: string) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", scan);
     };
-  }, [items, role, seq]);
+  }, [items, role, seq, scope]);
 
   return {
     data,

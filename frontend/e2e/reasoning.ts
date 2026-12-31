@@ -276,4 +276,7 @@ test("reasoning | rising line prompts, time-based refresh and stale evidence hol
   await expect(panel.locator(".st-hero p")).toContainText("Refresh the changed window");
   await panel.getByRole("button", { name: "Refresh snapshot" }).click();
   await expect(signals).toContainText("Priority · Demo machine");
+  // The refresh fans out to every line. Drain the remaining requests before
+  // Playwright tears down this page and advances to the next benchmark.
+  await page.unrouteAll({ behavior: "wait" });
 });

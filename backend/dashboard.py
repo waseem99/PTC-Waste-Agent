@@ -244,6 +244,25 @@ def router(engine):
         d["report_ids"]=json.loads(d["report_ids"])
         return d
 
+    @api.get("/studio/diagnosis")
+    def diagnosis(equipment_id: str, start: datetime, end: datetime, response: Response):
+        from backend.intelligence.diagnosis import diagnose
+        if engine.dialect.name != "sqlite" or os.getenv("APP_MODE", "synthetic") != "synthetic":
+            raise HTTPException(404)
+        if equipment_id not in PROFILES:
+            raise HTTPException(422, "Unknown training machine")
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            a, b = window(start, end)
+            if b-a > timedelta(hours=24):
+                raise RuleError("window_too_large")
+            with engine.connect() as conn:
+                begin_read(conn)
+                known(conn, equipment_id)
+                return serialize(dict(diagnose(conn, equipment_id, a, b), start=a, end=b))
+        except RuleError as exc:
+            fail(exc)
+
     @api.get("/studio/intake")
     def intake(scenario: Literal["complete","missing","recovered","invalid","persistent","sparse"]="complete",
                minutes: Literal["15","60"]="60", machine: str="DEMO-03",

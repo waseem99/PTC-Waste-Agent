@@ -1,0 +1,213 @@
+import { test, expect, type Page } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+const button = (p: Page, name: string) =>
+  p.getByRole("button", { name, exact: true });
+const ask = async (p: Page, text: string) => {
+  await p.getByLabel("Ask the assistant").fill(text);
+  await button(p, "Send").click();
+};
+async function shot(p: Page, n: string) {
+  if (process.env.LOCAL_VIEW_REVIEW === "1") return;
+  mkdirSync("test-results/screenshots", { recursive: true });
+  await p.screenshot({
+    path: "test-results/screenshots/journey-" + n + ".png",
+    animations: "disabled",
+    fullPage: true,
+  });
+}
+test("One line, one turn, confirmed library check and interrupted draft", async ({
+  page: p,
+}) => {
+  const writes: string[] = [];
+  p.on("request", (r) => {
+    if (r.method() === "POST") writes.push(r.url());
+  });
+  await p.goto("/#/studio");
+  await expect(button(p, "Status")).toBeVisible();
+  await expect(p.getByLabel("Waste cycle chart")).toHaveCount(0);
+  await expect(p.locator(".locator")).toContainText("LINE3");
+  await shot(p, "idle");
+  await ask(p, "Show current status of line 3");
+  const pane = p.getByLabel("Selected line status");
+  await expect(pane).toContainText("5.33%");
+  await expect(pane).toContainText("Recovery");
+  await expect(pane.locator(".target-level")).toHaveCount(1);
+  await shot(p, "status");
+  await button(p, "LINE2").click();
+  await expect(p.locator(".locator")).toContainText("LINE2");
+  await expect(button(p, "Diagnose LINE2")).toBeVisible();
+  await ask(p, "What about LINE3?");
+  await button(p, "Diagnose LINE3").click();
+  const quality = p.getByLabel("Defect diagnosis");
+  await expect(quality).toContainText("2 above target");
+  await expect(quality).toContainText("34 rejects");
+  await expect(quality).toContainText("85.00% of rejects");
+  await expect(quality).toContainText("4.53%");
+  await expect(p.locator(".uc.command")).toHaveAttribute(
+    "data-agent",
+    "Quality",
+  );
+  await expect(p.getByLabel("Technical check")).toHaveCount(0);
+  await shot(p, "quality");
+  await p
+    .getByLabel("Defect and channel")
+    .selectOption({ label: "Channel 1 · Sample issue" });
+  await button(p, "Continue to Forge").click();
+  await expect(p.locator(".uc.command")).toHaveAttribute(
+    "data-agent",
+    "Technical",
+  );
+  await expect(p.getByLabel("Inspection zone")).toBeVisible();
+  expect(writes).toEqual([]);
+  await button(p, "Confirm · Sample issue").click();
+  const reading = p.getByRole("textbox", { name: "Reading mm" });
+  await expect(reading).toBeVisible();
+  await ask(p, "2 bar");
+  await expect(p.locator(".uc-response")).toContainText("expects mm");
+  await expect(reading).toHaveValue("");
+  await ask(p, "2 mm");
+  await expect(reading).toHaveValue("2");
+  await shot(p, "check");
+  await ask(p, "What about LINE2?");
+  await expect(button(p, "Diagnose LINE2")).toBeVisible();
+  await ask(p, "Resume LINE3");
+  await expect(reading).toHaveValue("2");
+  await button(p, "Check reading").click();
+  await expect(p.getByLabel("Technical check")).toContainText("OK");
+  await expect(p.getByLabel("Technical check")).toContainText("Dial");
+  if (process.env.LOCAL_VIEW_REVIEW !== "1") {
+    await expect(button(p, "Confirm component location")).toBeVisible();
+    await expect(button(p, "Check reading")).toHaveCount(0);
+    await button(p, "Confirm component location").click();
+    await expect(button(p, "Confirm component location")).toHaveCount(0);
+  }
+});
+test("Mobile, day scope, incomplete evidence and motion preference", async ({
+  page: p,
+}) => {
+  await p.emulateMedia({ reducedMotion: "reduce" });
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto("/#/studio");
+  await button(p, "Status").click();
+  await button(p, "24h day").click();
+  await expect(p.getByLabel("Selected line status")).toContainText("5.50%");
+  await shot(p, "small");
+  await button(p, "Diagnose LINE3").click();
+  await expect(p.getByLabel("Defect diagnosis")).toContainText("110 rejects");
+  await button(p, "← Back").click();
+  await p.route("**/studio/diagnosis?*", (r) =>
+    r.fulfill({ json: { hold: "Missing defect counts" } }),
+  );
+  await button(p, "Diagnose LINE3").click();
+  await expect(p.getByLabel("Defect diagnosis")).toContainText(
+    "Missing defect counts",
+  );
+  await expect(button(p, "Continue to Forge")).toHaveCount(0);
+  for (const width of [320, 390, 768]) {
+    await p.setViewportSize({ width, height: 810 });
+    await expect
+      .poll(() =>
+        p.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      )
+      .toBeLessThan(2);
+  }
+});
+import { practiceRoutes } from "../src/practice";
+import type { State } from "../src/ReferenceReview";
+test("Practice links require a scoped, matching pair and the pinned revision", () => {
+  const rev = "ab".repeat(8);
+  const book = {
+    rev,
+    rows: [1, 2].map((channel) => ({
+      id: channel,
+      channel,
+      machines: ["LINE3"],
+      family: "Sample issue",
+    })),
+  } as State["book"];
+  expect(practiceRoutes(rev + ":1:2", book, "LINE3")["D-B"].channel).toBe(2);
+  expect(practiceRoutes(rev + ":1:2", book, "LINE1")).toEqual({});
+  expect(practiceRoutes(rev + ":2:1", book, "LINE3")).toEqual({});
+  expect(
+    practiceRoutes(rev + ":1:2", { ...book, rev: "replaced" }, "LINE3"),
+  ).toEqual({});
+  book.rows[1].family = "Different family";
+  expect(practiceRoutes(rev + ":1:2", book, "LINE3")).toEqual({});
+});
+test("Finish speaking as Quality before Forge opens, without creating a case", async ({
+  page: p,
+}) => {
+  await p.addInitScript(() => {
+    Object.defineProperty(window, "SpeechSynthesisUtterance", {
+      value: class {
+        constructor(public text: string) {}
+      },
+    });
+    Object.defineProperty(window, "speechSynthesis", {
+      value: {
+        getVoices: () => [{ localService: true, lang: "en-US" }],
+        cancel() {},
+        speak(u: SpeechSynthesisUtterance) {
+          u.onboundary?.call(u, { charIndex: 0 } as SpeechSynthesisEvent);
+          setTimeout(() => u.onend?.call(u, {} as SpeechSynthesisEvent), 1050);
+        },
+      },
+    });
+  });
+  await p.route("**/studio/diagnosis?*", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.rows[0].tag = json.leader = "Channel 1 Sample issue";
+    await route.fulfill({ json });
+  });
+  let writes = 0;
+  p.on("request", (r) => {
+    if (r.method() === "POST") writes++;
+  });
+  await p.goto("/#/studio");
+  await button(p, "Status").click();
+  await expect(p.getByLabel("Selected line status")).toContainText("5.33%");
+  await button(p, "Diagnose LINE3").click();
+  await expect(p.locator(".speaker-heading")).toContainText(
+    "Quality Agent · Speaking",
+  );
+  await expect(p.locator(".subtitle")).toContainText("LINE3");
+  await expect(p.getByLabel("Technical check")).toHaveCount(0);
+  await expect(button(p, "Confirm · Sample issue")).toBeVisible();
+  await expect(
+    p.getByRole("region", { name: "Operator conversation" }),
+  ).toHaveAttribute("data-agent", "Technical");
+  expect(writes).toBe(0);
+});
+test("A late Quality reply cannot reopen a previous machine", async ({
+  page: p,
+}) => {
+  let finish!: () => void;
+  const hold = new Promise<void>((done) => {
+    finish = done;
+  });
+  await p.route("**/studio/diagnosis?*", async (route) => {
+    const response = await route.fetch();
+    await hold;
+    await route.fulfill({ response });
+  });
+  await p.goto("/#/studio");
+  await expect(button(p, "Status")).toBeVisible();
+  await p.keyboard.press("/");
+  await expect(p.getByLabel("Ask the assistant")).toBeFocused();
+  await ask(p, "Show the current status of line 3");
+  await button(p, "Mute narration").click();
+  await button(p, "Diagnose LINE3").click();
+  await expect(p.getByLabel("Defect diagnosis")).toContainText(
+    "Checking report evidence",
+  );
+  await ask(p, "What about LINE2?");
+  await expect(button(p, "Diagnose LINE2")).toBeVisible();
+  const arrived = p.waitForResponse("**/studio/diagnosis?*");
+  finish();
+  await arrived;
+  await expect(p.getByLabel("Defect diagnosis")).toHaveCount(0);
+  await expect(p.locator(".speaker-bar")).toContainText("LINE2");
+  await expect(p.locator(".speaker-bar")).not.toContainText("LINE3");
+  await expect(p.getByLabel("Enable narration")).toBeVisible();
+});
