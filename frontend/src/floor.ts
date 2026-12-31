@@ -5,13 +5,14 @@ import { readRows, type Row } from "./factory";
 import { indicators, training } from "./coordination";
 import { hour, series, aggregate, curve, priorityAlert } from "./cycle";
 
-export function known(team: Team, m: Equipment) {
+type Feed = Pick<Team, "lines" | "aligned" | "warning">;
+export function known(team: Feed, m: Equipment) {
   const line = team.lines[m.id];
   return line && line.state !== "unknown" && aggregate([line])
     ? line
     : undefined;
 }
-export function highest(team: Team, items: Equipment[]) {
+export function highest(team: Feed, items: Equipment[]) {
   return [...items]
     .filter((m) => !!known(team, m))
     .sort((a, b) => known(team, b)!.rate - known(team, a)!.rate)[0];
@@ -66,11 +67,17 @@ function assess(
     })
     .sort((a, b) => b.delta - a.delta || b.count - a.count);
   const lead = entries.sort((a, b) => b[1] - a[1])[0];
-  const defect = spike
-    ? recent.find((x) => x.delta > 0)?.tag
-    : signals.quality != null && lead?.[1]
-      ? lead[0]
-      : undefined;
+  const leaders =
+    signals.quality == null
+      ? []
+      : spike
+        ? recent
+            .filter((x) => x.delta > 0 && x.delta === recent[0].delta)
+            .map((x) => x.tag)
+        : entries
+            .filter(([, n]) => n > 0 && n === lead?.[1])
+            .map(([tag]) => tag);
+  const defect = leaders.length ? leaders.join(" / ") : undefined;
   const shift = curve(
     valid ? reports : [],
     line ? line.remaining + reports.length : 8,
@@ -83,6 +90,7 @@ function assess(
     signals,
     spike,
     defect,
+    uniqueTag: leaders.length === 1 ? leaders[0] : undefined,
     current,
     previous,
     shift,
@@ -91,7 +99,7 @@ function assess(
   };
 }
 export type Profile = ReturnType<typeof assess>;
-export function useFloor(team: Team, items: Equipment[], cut: number) {
+export function useFloor(team: Feed, items: Equipment[], cut: number) {
   const lead = highest(team, items);
   const l = lead && known(team, lead);
   const end = l?.end,
@@ -128,6 +136,7 @@ export function useFloor(team: Team, items: Equipment[], cut: number) {
     days: Row[];
   }>();
   useEffect(() => {
+    if (!items.length) return;
     let live = true;
     async function collect() {
       const shifts = await Promise.all(

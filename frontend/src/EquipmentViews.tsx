@@ -4,7 +4,24 @@ import "./equipment-views.css";
 
 const base = "/api/v1/studio/equipment-views";
 type Point = { x: number; y: number };
+type Area = Point & { name: string; width: number; height: number };
+export function AreaBox({ area }: { area: Area }) {
+  return (
+    <div
+      aria-label={"Illustrative area for " + area.name}
+      role="img"
+      className="eqv-area"
+      style={{
+        left: area.x * 100 + "%",
+        top: area.y * 100 + "%",
+        width: area.width * 100 + "%",
+        height: area.height * 100 + "%",
+      }}
+    />
+  );
+}
 type View = {
+  reviewAreas?: Area[];
   key: string;
   title: string;
   features: (Point & { name: string })[];
@@ -41,16 +58,30 @@ export function useEquipmentViews() {
     [current, ...views].find((v) =>
       v?.features.some((f) => cleanName(f.name) === cleanName(name)),
     );
+  const areaFor = (name: string) =>
+    views
+      .find((v) => v.key === "wireframe")
+      ?.reviewAreas?.find((a) => cleanName(a.name) === cleanName(name));
   function locate(name: string) {
     const v = matching(name);
-    if (!v) return false;
+    if (!v) {
+      const area = areaFor(name);
+      if (!area) return false;
+      view("wireframe");
+      select(area.name);
+      return true;
+    }
     view(v.key);
     select(v.features.find((f) => cleanName(f.name) === cleanName(name))!.name);
     return true;
   }
   function change(v: View) {
     view(v.key);
-    if (!v.features.some((f) => f.name === focus)) select("");
+    if (
+      !v.features.some((f) => f.name === focus) &&
+      !v.reviewAreas?.some((a) => a.name === focus)
+    )
+      select("");
   }
   function command(text: string) {
     if (!current) return false;
@@ -88,6 +119,7 @@ export function useEquipmentViews() {
     select,
     locate,
     matching,
+    areaFor,
     command,
     marks,
     mark,
@@ -123,7 +155,12 @@ export function EquipmentViews({
   const name = marking ? stations[index] : a.focus;
   const marks = a.marks[v.key] || {};
   const points = marking ? stations.map((n) => marks[n]) : v.features;
-  const point = points[selected];
+  const area = marking
+    ? undefined
+    : v.reviewAreas?.find((item) => item.name === name);
+  const point = area
+    ? { x: area.x + area.width / 2, y: area.y + area.height / 2 }
+    : points[selected];
   const title = machine + " · " + v.title;
   const broken = failed === v.key;
   const pick = (i: number) => {
@@ -227,6 +264,25 @@ export function EquipmentViews({
           ))}
         </div>
       )}
+      {!marking && !plain && v.reviewAreas && (
+        <label className="eqv-areas">
+          Illustrative area
+          <select
+            aria-label="Illustrative area"
+            value={area?.name || ""}
+            onChange={(e) => {
+              enlarge(false);
+              a.select(e.target.value);
+            }}
+          >
+            <option value="">Select component</option>
+            {v.reviewAreas.map((item) => (
+              <option key={item.name}>{item.name}</option>
+            ))}
+          </select>{" "}
+          · Confirm location on site
+        </label>
+      )}
       <div className="eqv-field">
         {broken ? (
           <div className="eqv-error" role="alert">
@@ -274,7 +330,8 @@ export function EquipmentViews({
                   }}
                 />
               )}
-              {!plain && point && (
+              {!plain && area && <AreaBox area={area} />}
+              {!plain && !area && point && (
                 <svg
                   viewBox="0 0 100 100"
                   className="eqv-line"
@@ -289,6 +346,7 @@ export function EquipmentViews({
                 </svg>
               )}
               {!plain &&
+                !area &&
                 points.map(
                   (p, i) =>
                     p &&

@@ -44,6 +44,9 @@ test("Unified investigation | trend, scope, automatic verification and recurrenc
   await b("Check reading").click();
   await b("Action completed in rehearsal").click();
   await expect(home).toContainText("Awaiting evidence");
+  await expect(home.getByLabel("Rehearsal progress")).toContainText(
+    "Monitoring · 0/2",
+  );
   await shot("evidence");
   await page.reload();
   await start();
@@ -54,6 +57,9 @@ test("Unified investigation | trend, scope, automatic verification and recurrenc
   await expect(home).toContainText("Independent review required", {
     timeout: 26000,
   });
+  await expect(home.getByLabel("Rehearsal progress")).toContainText(
+    "2/2 · Review pending",
+  );
   await expect(b("Confirm rehearsal evidence")).toHaveCount(0);
   await b("Timeline").click();
   await expect(home).toContainText("+30 min");
@@ -73,12 +79,29 @@ test("Unified investigation | trend, scope, automatic verification and recurrenc
     .click();
   await b("Confirm rehearsal evidence").click();
   await expect(home).toContainText("Verified in rehearsal");
+  await expect(home.getByLabel("Rehearsal progress")).toHaveAttribute(
+    "data-tone",
+    "verified",
+  );
   await b("Report recurrence").click();
+  await expect(home.getByLabel("Rehearsal progress")).toHaveAttribute(
+    "data-tone",
+    "high",
+  );
   await expect(home).toContainText("Dial");
   await page.setViewportSize({ width: 375, height: 800 });
   await expect
     .poll(() => home.evaluate((e) => e.scrollWidth - e.clientWidth))
     .toBeLessThan(2);
+  if (process.env.LOCAL_VIEW_REVIEW !== "1") {
+    await expect(
+      home.getByRole("img", { name: "Illustrative area for Dial" }),
+    ).toBeVisible();
+    await expect(home.getByLabel("Inspection zone")).toContainText(
+      "Confirm on site",
+    );
+    await expect(home.getByLabel("Highlighted Dial")).toHaveCount(0);
+  }
   await shot("mobile");
 });
 

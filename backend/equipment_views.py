@@ -29,6 +29,10 @@ def label(value):
     return value
 
 
+def label_key(text):
+    return re.sub(r"[- ]+", " ", text.strip().lower())
+
+
 def member(book, name, limit):
     item = book.getinfo(name)
     if (
@@ -79,7 +83,8 @@ def load(path):
             book.namelist()
         ):
             raise ValueError("Unexpected archive")
-        rows = strict_json(member(book, "anchors.json", 32768).decode("utf-8"))["views"]
+        manifest = strict_json(member(book, "anchors.json", 32768).decode("utf-8"))
+        rows = manifest["views"]
         if not isinstance(rows, list) or len(rows) != len(VIEWS):
             raise ValueError("Incomplete view set")
         for key, title, marks in rows:
@@ -95,13 +100,40 @@ def load(path):
                 if any(type(v) is not int or v < 0 or v >= SIDE for v in (x, y)):
                     raise ValueError("Invalid point")
                 features.append(dict(name=label(name), x=x / SIDE, y=y / SIDE))
-            if len({m["name"].casefold() for m in features}) != len(features):
+            if len({label_key(m["name"]) for m in features}) != len(features):
                 raise ValueError("Ambiguous view")
             img = member(book, "assets/" + key + ".webp", 1024 * 1024)
             if dimensions(img) != (SIDE, SIDE):
                 raise ValueError("Unexpected image")
             views.append(dict(key=key, title=label(title), features=features))
             images[key] = img
+        # Area labels are illustrative. Never promote an approximate area to a point.
+        boxes = manifest.get("reviewAreas", [])
+        if not isinstance(boxes, list) or len(boxes) > 32:
+            raise ValueError("Unexpected area count")
+        areas = []
+        names = {label_key(f["name"]) for v in views for f in v["features"]}
+        for name, x, y, width, height in boxes:
+            key = label_key(label(name))
+            if (
+                not key
+                or key in names
+                or any(type(v) is not int for v in (x, y, width, height))
+                or not (0 <= x < x + width <= SIDE and 0 <= y < y + height <= SIDE)
+            ):
+                raise ValueError("Invalid review area")
+            names.add(key)
+            areas.append(
+                dict(
+                    name=name,
+                    x=x / SIDE,
+                    y=y / SIDE,
+                    width=width / SIDE,
+                    height=height / SIDE,
+                )
+            )
+        if areas:
+            next(v for v in views if v["key"] == "wireframe")["reviewAreas"] = areas
     return sorted(views, key=lambda row: VIEWS.index(row["key"])), images
 
 

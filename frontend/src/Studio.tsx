@@ -1,3 +1,4 @@
+import {useWatch} from "./ShiftWatch";
 import { Startup } from "./Startup";
 import { AgentHome } from "./AgentHome";
 import { useEffect, useState, useRef } from "react";
@@ -34,7 +35,7 @@ import { requestTopic, describe } from "./command";
 import { ShiftLab, AgentBar, type Section } from "./ShiftLab";
 import { decisionQuery } from "./shiftQuery";
 import { type Discussion, explainDecision } from "./ShiftReview";
-import { TeamBoard, useTeam, agentAnswer, handover } from "./Team";
+import { TeamBoard, agentAnswer, handover } from "./Team";
 const tabs = [
   "Briefing",
   "Planner",
@@ -60,7 +61,7 @@ type Props = {
 };
 export function Studio(p: Props) {
   // Shift data and the line report window are independent reads.
-  const team = useTeam(p.role);
+  const {team} = useWatch();
   const [rows, set] = useState<Row[]>([]),
     [pending, offer] = useState<Row[]>(),
     [error, fail] = useState(""),
@@ -138,9 +139,13 @@ function Console({
   liveRows,
   refresh,
   warning,
-}: Props & { team: ReturnType<typeof useTeam>; rows: Row[]; liveRows: Row[]; refresh?: () => void; warning: string }) {
+}: Props & { team: ReturnType<typeof useWatch>["team"]; rows: Row[]; liveRows: Row[]; refresh?: () => void; warning: string }) {
   const [advanced,setAdvanced]=useState(false);
   const [home, setHome] = useState(!!startFocused && !active);
+  const {request:watchRequest}=useWatch();
+  useEffect(()=>{
+    if(watchRequest){setHome(true);setAdvanced(false)}
+  },[watchRequest]);
   const intro = opening(rows, range);
   const [row, focus] = useState(
     active ? rows.find((r) => r.machine.id === current.id) || intro.row : intro.row,
@@ -952,18 +957,18 @@ function Console({
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, [full]);
-  if (home && (!team.data || team.error || warning)) {
+  if (home && (!team.data || warning)) {
     return <Startup
       failure={warning || (team.error ? "Couldn’t load shift reports." : undefined)}
       retry={warning ? refresh : team.error ? team.reload : undefined}
     />;
   }
-  if (home && !warning && !team.error && team.data) {
+  if (home && !warning && team.data) {
     const currentTeam = team.data;
     return (
       <div className="studio st-wide ah-shell" role="region" aria-label="Operator console">
         <AgentHome advanced={advanced} setAdvanced={setAdvanced}
-          key={JSON.stringify([latestLine, role, range, row.machine.id])}
+          key={JSON.stringify([advanced ? latestLine : null, role, range, row.machine.id])}
           ctx={{ current: row.machine, items, range, canDraft: false, shiftRole: enabled ? role : undefined }}
           team={currentTeam}
           rows={liveRows}
