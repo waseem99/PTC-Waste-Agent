@@ -1,3 +1,4 @@
+import {Conversation} from "./Conversation";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   AudioLines,
@@ -107,7 +108,11 @@ function Core({ active }: { active: boolean }) {
     </svg>
   );
 }
-export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh, azure, scopeRole }: Props) {
+export function AgentHome(props:Props&{advanced:boolean;setAdvanced:(v:boolean)=>void}){
+ if(!props.advanced)return <Conversation {...props} tools={()=>props.setAdvanced(true)}/>;
+ return <><button className="uc-back" onClick={()=>props.setAdvanced(false)}>← Conversation</button><Workbench {...props}/></>
+}
+function Workbench({ ctx, team, select, leave, rows, openCase, refresh, azure, scopeRole }: Props) {
   const library = useReference();
   const atlas=useEquipmentViews();
   const [tab, scene] = useState<Tab>("Home"),

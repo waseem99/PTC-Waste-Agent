@@ -4,8 +4,10 @@ test("continuous | case retention, quality comparisons and decisions", async ({ 
   await page.goto("/#/studio");
   const home = page.getByRole("region", { name: "Agent home" });
   const entry = page.getByRole("button", { name: "Agent home", exact: true });
-  await expect(home.or(entry)).toBeVisible();
+  const tools = page.getByRole("button", { name: "All tools", exact: true });
+  await expect(entry.or(tools)).toBeVisible();
   if (await entry.isVisible()) await entry.click();
+  await tools.click();
   const b = (name: string) => home.getByRole("button", { name, exact: true });
   const ask = async (q: string) => {
     await home.getByLabel("Ask an agent").fill(q);
@@ -43,8 +45,9 @@ test("continuous | case retention, quality comparisons and decisions", async ({ 
   await home.getByLabel("Case heat map", { exact: true }).scrollIntoViewIfNeeded();
   await snap("repair");
   await page.reload();
-  await expect(home.or(entry)).toBeVisible();
+  await expect(tools.or(entry)).toBeVisible();
   if (await entry.isVisible()) await entry.click();
+  await tools.click();
   await b("Repair").click();
   await expect(checks).toContainText("Awaiting evidence");
   await expect(checks).toContainText(id);

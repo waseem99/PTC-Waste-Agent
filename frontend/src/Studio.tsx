@@ -129,6 +129,7 @@ function Console({
   refresh,
   warning,
 }: Props & { rows: Row[]; liveRows: Row[]; refresh?: () => void; warning: string }) {
+  const [advanced,setAdvanced]=useState(false);
   const [home, setHome] = useState(!!startFocused && !active);
   const intro = opening(rows, range);
   const [row, focus] = useState(
@@ -947,7 +948,7 @@ function Console({
     const currentTeam = team.data;
     return (
       <div className="studio st-wide ah-shell" role="region" aria-label="Operator console">
-        <AgentHome
+        <AgentHome advanced={advanced} setAdvanced={setAdvanced}
           key={JSON.stringify([latestLine, role, range, row.machine.id])}
           ctx={{ current: row.machine, items, range, canDraft: false, shiftRole: enabled ? role : undefined }}
           team={currentTeam}

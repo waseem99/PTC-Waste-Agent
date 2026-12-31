@@ -37,6 +37,9 @@ with sqlite3.connect(path) as db:
 
 
 async def gateway(scope, receive, send):
+    if scope["type"] == "lifespan":
+        async with isolated.router.lifespan_context(isolated):
+            return await public(scope, receive, send)
     if scope["type"] == "http" and scope["path"].startswith("/api/v1/reference/"):
         request_headers = dict(scope["headers"])
         request_headers[b"x-review-identity"] = request_headers.get(

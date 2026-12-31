@@ -4,8 +4,10 @@ async function landing(page: Page) {
   await page.goto("/#/studio");
   const entry = page.getByRole("button", { name: "Agent home", exact: true });
   const home = page.getByRole("region", { name: "Agent home" });
-  await expect(entry.or(home)).toBeVisible();
+  const tools = page.getByRole("button", { name: "All tools", exact: true });
+  await expect(entry.or(tools)).toBeVisible();
   if (await entry.isVisible()) await entry.click();
+  await tools.click();
   await expect(home).toBeVisible();
   return home;
 }

@@ -21,7 +21,8 @@ type Row = {
   rule: { kind: string; unit?: string; event?: string };
 };
 type Book = { rev: string; rows: Row[] };
-type Case = {
+export type Case = {
+ focus?:string; missing?:boolean; journal?:{op:string;stamp:string;row:number;status:string;value?:string;unit?:string;result?:string;point?:Case['points'][number]}[];
   id: string;
   machine: string;
   channel: number;
@@ -38,7 +39,7 @@ type Case = {
   simulated?: boolean;
   history: { row: number; value: string; unit: string; result: string }[];
   points: {
-    hour: number;
+    hour: number; minute?: number;
     report: string;
     production: number;
     waste: number;
@@ -46,7 +47,7 @@ type Case = {
     sample: number;
   }[];
 };
-type State = {
+export type State = {
   version: number;
   book: Book;
   cases: Case[];
@@ -54,7 +55,7 @@ type State = {
   draft?: { book: Book; rev: string; canReview: boolean; diff: Record<string, number[]> };
 };
 const api = "/api/v1/reference/";
-async function exchange<T>(path: string, body?: object): Promise<T> {
+export async function exchange<T>(path: string, body?: object): Promise<T> {
   const res = await fetch(api + path, {
     cache: "no-store",
     redirect: "error",
@@ -264,7 +265,7 @@ function Flow({
               : c.alternative
                 ? "Review another possible cause under action " + c.alternative + "."
                 : c.status === "Deviation"
-                  ? "Deviation recorded. Simulate the outcome below."
+                  ? c.focus?"Continue in the conversation for automatic reports.":"Deviation recorded. Simulate the outcome below."
                   : "Check the evidence with a reviewer."}
           </p>
         </div>
@@ -314,7 +315,7 @@ function Flow({
             <button onClick={() => check("unknown")}>Unable to verify</button>
           </>
         )}
-        {c.mine && ["Deviation", "Awaiting evidence"].includes(c.status) && (
+        {c.mine && !c.focus && ["Deviation", "Awaiting evidence"].includes(c.status) && (
           <>
             {c.status === "Deviation" && <Samples send={send} />}
             <p>Simulate an action and two follow-up hours using training data only.</p>
@@ -335,7 +336,7 @@ function Flow({
           <div className="rf-points">
             {c.points.map((p) => (
               <div key={p.report}>
-                <small>{p.hour ? "After " + p.hour + " h" : "Baseline"}</small>
+                <small>{p.hour ? "After " + (c.focus?p.minute+" min":p.hour+" h") : "Baseline"}</small>
                 <strong>{((p.waste * 100) / p.production).toFixed(2)}%</strong>waste
                 <br />
                 {p.defects} / {p.sample} defects

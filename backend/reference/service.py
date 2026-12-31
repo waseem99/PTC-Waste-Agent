@@ -1,5 +1,7 @@
 """Private simulation service. No demo DB, external model, production write or role switch."""
 
+import asyncio
+import time
 import base64
 import hashlib
 import json
@@ -7,7 +9,7 @@ import os
 import re
 import secrets
 import sqlite3
-from contextlib import closing
+from contextlib import closing, asynccontextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -48,12 +50,16 @@ class Change(BaseModel):
         "begin",
         "check",
         "observe",
+        "complete",
+        "recover",
         "verify",
         "return",
         "escalate",
     ]
     version: int = Field(ge=0)
     token: str = Field(pattern=r"^[a-zA-Z0-9-]{16,64}$")
+    focus: Literal["", "waste", "quality"] = ""
+    stream: Literal["normal", "late", "persistent"] = "normal"
     machine: str = Field("", max_length=40)
     channel: int = Field(0, ge=0, le=2)
     family: str = Field("", max_length=500)
@@ -202,9 +208,15 @@ def move(db, state, actor, t, policy):
             status="Inspect",
             row=0,
         )
+        if t.focus:
+            require(not t.row, "automatic_order_required")
+            case.update(
+                focus=t.focus, stream=t.stream, simulated=True, journal=[], interval=15
+            )
         options = recommendations(book, state, case)
         require(not t.row or any(r["id"] == t.row for r in options), "wrong_scope")
         case["row"] = t.row or options[0]["id"]
+        record(case, "begin", actor, case["row"])
         state["cases"].insert(0, case)
         return case["rev"]
     c = find(state, t.case)
@@ -226,6 +238,7 @@ def move(db, state, actor, t, policy):
             "invalid_step",
         )
         c["status"] = "Escalated"
+        c.pop("due", None)
     elif t.op == "check":
         require(c["status"] == "Inspect", "invalid_step")
         v = evaluate(r["rule"], t.value, t.unit)
@@ -252,7 +265,19 @@ def move(db, state, actor, t, policy):
             c["status"] = "Deviation"
         else:
             c["status"] = "Escalated"
+    elif t.op == "complete":
+        require(c.get("focus") and c["status"] == "Deviation", "invalid_step")
+        c.update(
+            status="Awaiting evidence",
+            points=[report(c, 0)],
+            due=time.time() + STEP,
+            missing=False,
+        )
+    elif t.op == "recover":
+        require(c["status"] == "Awaiting evidence" and c.get("missing"), "invalid_step")
+        c.update(missing=False, due=time.time() + STEP)
     elif t.op == "observe":
+        require(not c.get("focus"), "automatic_evidence_only")
         require(
             c["status"] in ("Deviation", "Awaiting evidence")
             and t.value in ("missing", "improved", "failed", "custom"),
@@ -289,9 +314,99 @@ def move(db, state, actor, t, policy):
     elif t.op == "return":
         require(c["status"] == "Verified in rehearsal", "invalid_step")
         c.update(status=verdict(c["points"], returned=True), recurring=True)
+    if t.op == "return" and c.get("focus"):
+        advance(c, options)
+    record(c, t.op, actor, t.row, c["points"][0] if t.op == "complete" else None)
     if c["status"] == "Reinvestigate":
         c["alternative"] = next((x["id"] for x in options if x["id"] != c["row"]), None)
     return c["rev"]
+
+
+# Only guided training cases use this compressed clock. No operational input.
+STEP = 8
+
+
+def record(c, op, actor, row, point=None):
+    if "journal" in c:
+        entry = dict(
+            stamp=now(), actor=actor, op=op, row=row, status=c["status"], point=point
+        )
+        if op == "check":
+            entry.update(c["history"][-1])
+        c["journal"].append(entry)
+
+
+def report(c, index):
+    key = f"{c['id']}-{c['row']}"
+    p = scenario(key, "improved")[index]
+    if index and c["stream"] == "persistent":
+        p.update(waste=14, defects=9)
+    return dict(p, minute=15 * index)
+
+
+def advance(c, options):
+    c["excluded"].append(c["row"])
+    other = next((r for r in options if r["id"] not in c["excluded"]), None)
+    if other:
+        c.update(row=other["id"], status="Inspect", points=[])
+    else:
+        c.update(status="Reinvestigate")
+
+
+def tick(path, instant):
+    with closing(sqlite3.connect(path, timeout=10)) as db, db:
+        # Re-read under a writer lock, so two workers cannot deliver the same interval.
+        if not any(c.get("due", float("inf")) <= instant for c in read(db)["cases"]):
+            return
+        db.execute("BEGIN IMMEDIATE")
+        state = read(db)
+        for c in state["cases"]:
+            if (
+                c["status"] != "Awaiting evidence"
+                or c.get("due", float("inf")) > instant
+            ):
+                continue
+            del c["due"]
+            row = c["row"]
+            point = None
+            if c["stream"] == "late" and not any(
+                e["op"] == "missing" and e["row"] == row for e in c["journal"]
+            ):
+                c["missing"] = True
+                op = "missing"
+            else:
+                point = report(c, len(c["points"]))
+                c["points"].append(point)
+                before = c["points"][0]
+                failed = any(
+                    point[n] * before[d] >= before[n] * point[d]
+                    for n, d in (("waste", "production"), ("defects", "sample"))
+                )
+                op = "persistent" if failed else "report"
+                if failed:
+                    advance(c, recommendations(load(db, c["rev"]), state, c))
+                else:
+                    c["status"] = verdict(c["points"])
+                    if c["status"] == "Awaiting evidence":
+                        c["due"] = instant + STEP
+            record(c, op, "simulation", row, point)
+            state["version"] += 1
+            db.execute(
+                "INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (
+                    state["version"],
+                    "simulation",
+                    secrets.token_hex(16),
+                    "automatic",
+                    now(),
+                    op,
+                    c["rev"],
+                    c["id"],
+                    row,
+                    json.dumps(point),
+                ),
+            )
+        db.execute("UPDATE current SET data=?", (json.dumps(state),))
 
 
 def snapshot(db, state, actor):
@@ -334,7 +449,24 @@ def create(path, policy, gate, origin, people):
         and all(people.values()),
         "invalid_identity",
     )
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    async def monitor():
+        while True:
+            await asyncio.sleep(1)
+            with suppress(sqlite3.OperationalError):
+                await asyncio.to_thread(tick, path, time.time())
+
+    @asynccontextmanager
+    async def lifespan(app):
+        task = asyncio.create_task(monitor())
+        try:
+            yield
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(SecurityMiddleware)
     prefix = "/api/v1/reference"
 
@@ -441,8 +573,12 @@ def create(path, policy, gate, origin, people):
                         (r["inspection"] for r in rows if r["id"] == c["row"]),
                         "Ask a reviewer.",
                     ),
-                    "Deviation": "Review the deviation with a supervisor and simulate follow-up reports.",
-                    "Awaiting evidence": "Wait for two complete matching reports.",
+                    "Deviation": "Confirm completion in rehearsal to start automatic checks."
+                    if c.get("focus")
+                    else "Review the deviation with a supervisor and simulate follow-up reports.",
+                    "Awaiting evidence": "The report is missing. Replay the delayed training report."
+                    if c.get("missing")
+                    else "Wait for two complete matching reports.",
                     "Independent review required": "Ask a different reviewer to confirm both reports.",
                     "Verified in rehearsal": "Monitor the next report for recurrence.",
                     "Reinvestigate": "Escalate the recurrence or failed improvement. "
@@ -469,7 +605,11 @@ def create(path, policy, gate, origin, people):
         with closing(sqlite3.connect(path, timeout=10)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             state = read(db)
-            fingerprint = hashlib.sha256(t.model_dump_json().encode()).hexdigest()
+            # Preserve idempotency for pre-upgrade clients.
+            omitted = set() if t.focus or t.stream != "normal" else {"focus", "stream"}
+            fingerprint = hashlib.sha256(
+                t.model_dump_json(exclude=omitted).encode()
+            ).hexdigest()
             seen = db.execute(
                 "SELECT actor,fingerprint FROM events WHERE token=?", (t.token,)
             ).fetchone()
