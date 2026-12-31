@@ -61,3 +61,45 @@ The two post-action windows require independent review. Try Missing report and
 Invalid file, then Late arrival. Check the collection log. No improvement must reopen
 investigation. Sparse history must withhold the forecast. Review the action library
 only from a named account and select a defect explicitly.
+
+## Check stop and quality alerts before the onsite session
+
+1. Open Studio, select the third line and choose Intake. Complete delivery
+   should show four hourly alerts with the example limits. Quality starts at
+   16 / 230 (6.96%). The 10:55–11:10 UTC interruption appears in two hours
+   but counts once across the combined interval.
+2. Acknowledge the 10:00 quality alert and simulate follow-up. The next
+   readings improve, but the first still exceeds 4%. Expect reinvestigation.
+   Raising the example warning limit to 5.5% leaves both readings inside
+   the limit and requires independent review. No shared case changes.
+3. Switch to 15 min. Look for 12 intervals and one combined stop. Change
+   the scenario to missing and then recovered. Missing evidence must stay
+   unknown and a retry must not duplicate a notification.
+4. Choose Inspect layout, then Explore 3D layout. Rotate and select the knife
+   unit. Check the associated reading changes. The dimensions and readings
+   are illustrative. Record differences against the approved site layout.
+
+Run these synthetic checks in a clean environment without DATABASE_URL.
+
+```sh
+APP_MODE=synthetic python -m worker --mode validate --feed states --state-minutes 15
+APP_MODE=synthetic python -m worker --mode synthetic --feed states --state-minutes 15
+python -m pytest -q tests/test_operational_alerts.py tests/test_worker.py
+```
+
+State collection requires an explicit rehearsal interval (15, 30 or 60 minutes).
+Private state collection is disabled. Keep the real frequency unconfigured
+until verified. In a separately seeded local synthetic database, managers
+can use the intelligence CLI with publish-target --metric stop_count or
+quality_defect_percent, --threshold and --critical. Use review-sample with
+--start, --end, --inspected and --affected only for a reviewed training
+sample. Run evaluate with that exact interval and a valid as-of time.
+The review command never derives a denominator from defect occurrences.
+
+For live reconciliation, capture one approved export per feed for the same
+machine and time range, the local timezone, evidence of planned versus
+unplanned stops, and how repeat defects on one unit are counted. Compare
+an overlapping stop across two intervals and one whole shift. Confirm
+warning and critical limits with the process owner before publishing.
+Stop if permissions, report scope, data destination or transfer approval
+are unclear. Record discrepancies without copying client data into Git.

@@ -68,7 +68,18 @@ def finish(engine,key,run,status,reason,checkpoint=None):
         conn.execute(s.update().where(s.c.id==key).values(**fields))
         return dict(conn.execute(select(r).where(r.c.id==run)).mappings().one())
 
-def apply_item(engine,key,run,reader,row,spec,revision,payload):
+def check_states(parsed,a,b):
+    from backend.ingestion.stop_windows import summarize
+    from backend.ingestion.fleet import PROFILES
+    if {v["equipment_code"] for v in parsed} != set(PROFILES):
+        raise GraphError("incomplete_state_fleet")
+    for eq in PROFILES:
+        spans=sorted((f["starts_at"],f["ends_at"],{"RUN":"RUN","STOP":"PLANNED","FAIL":"UNPLANNED"}.get(f["state"]))
+                    for f in parsed if f["equipment_code"]==eq)
+        if not summarize(spans,a,b)["coverage_complete"]:
+            raise GraphError("invalid_state_coverage")
+
+def apply_item(engine,key,run,reader,row,spec,revision,payload,*,state_worker=False):
     from hashlib import sha256
     kind=spec["kind"]
     external="graph:"+digest([reader.source.drive_id,row["id"]])
@@ -83,6 +94,8 @@ def apply_item(engine,key,run,reader,row,spec,revision,payload):
         a,b=window(stamp(spec["start"]),stamp(spec["end"]))
         try:
             parsed=parse(kind,payload,spec["fmt"],mapping,[])
+            if state_worker:
+                check_states(parsed,a,b)
             for fact in parsed:
                 if kind=="quality":
                     valid=a<=fact["observed_at"]<b
@@ -118,7 +131,9 @@ def sync(engine,reader,*,backfill=None,reset=False,due_since=None,worker_feed=No
     if worker_feed is not None:
         from backend.intelligence.common import guard_write
         guard_write(engine,"ingestion")
-        if (worker_feed not in {"quality","waste"} or due_since is None or reset or backfill
+        import os
+        training_states=worker_feed=="states" and engine.dialect.name=="sqlite" and os.getenv("APP_MODE")=="synthetic"
+        if ((worker_feed not in {"quality","waste"} and not training_states) or due_since is None or reset or backfill
                 or not callable(check) or {spec["kind"] for spec in reader.source.items.values()}!={worker_feed}):
             raise GraphError("invalid_worker_schedule")
     elif due_since is not None:
@@ -163,7 +178,7 @@ def sync(engine,reader,*,backfill=None,reset=False,due_since=None,worker_feed=No
             revision,payload=reader.download(row)
             if worker_feed:
                 check()
-            status=apply_item(engine,key,run,reader,row,reader.source.items[row["id"]],revision,payload)
+            status=apply_item(engine,key,run,reader,row,reader.source.items[row["id"]],revision,payload,state_worker=worker_feed=="states")
             if status=="rejected":
                 raise GraphError("adapter_rejected")
         if worker_feed:

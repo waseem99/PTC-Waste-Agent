@@ -16,7 +16,7 @@ from worker.runner import Deadline, execute, select_feed
 
 
 def run(feed, now):
-    if (Path(__file__).with_name("REVIEW_ONLY").exists()
+    if (feed not in ("waste","quality") or Path(__file__).with_name("REVIEW_ONLY").exists()
             or os.getenv("WORKER_FEED") != feed or os.getenv("CONNECTOR_MODE") != "private-dev"
             or os.getenv("PRIVATE_DEV_BACKFILL_ENABLED", "0") != "0"
             or os.getenv("WORKER_MAPPING") != "canonical-v1"

@@ -126,6 +126,7 @@ def poll(engine, verifier, authorization, eq, now):
     with write_tx(engine) as conn:
         t = reflected(
             conn,
+            "target_versions",
             "waste_reports",
             "source_heads",
             "configuration_versions",
@@ -133,6 +134,8 @@ def poll(engine, verifier, authorization, eq, now):
             "cases",
             "corrective_actions",
         )
+        version = t["target_versions"]
+        metrics = dict(conn.execute(select(version.c.id,version.c.metric).where(version.c.equipment_id==eq)).all())
         w = t["waste_reports"]
         closed = (
             active_facts(t, "waste")
@@ -153,15 +156,16 @@ def poll(engine, verifier, authorization, eq, now):
             checks = targets.evaluate_locked(conn, actor, eq, a, b, clock, LOOKBACK)
             facts = quality_metrics_in_tx(conn, eq, a, b)
             machine, quality = facts["machine"], facts["quality"]
+            held_metrics = {metrics[e["target_id"]] for e in checks if e["status"] == "suppressed"}
             gaps = [
                 k
                 for k, ok in (
                     ("target", bool(checks)),
-                    ("waste", all(e["status"] != "suppressed" for e in checks)),
-                    ("states", machine["coverage_complete"]),
+                    ("waste", not held_metrics.intersection({"waste_percent", "defect_tag_percent"})),
+                    ("states", machine["coverage_complete"] and "stop_count" not in held_metrics),
                     (
                         "quality",
-                        quality["observations"] is not None
+                        "quality_defect_percent" not in held_metrics and quality["observations"] is not None
                         and quality["compliance_percent"] is not None,
                     ),
                 )

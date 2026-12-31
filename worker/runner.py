@@ -11,7 +11,7 @@ from backend.intelligence.common import begin_read, digest, guard_write
 from backend.microsoft.graph import GraphError
 from backend.microsoft.pipeline import configuration, sync
 
-FEEDS = ("quality", "waste")
+FEEDS = ("quality", "waste", "states")
 
 
 def select_feed(readers, feed):
@@ -44,6 +44,9 @@ def validate(readers, feed):
             spec = reader.source.items[row["id"]]
             _, payload = reader.download(row)
             facts = parse(feed, payload, spec["fmt"], Mapping(), [])
+            if feed=="states":
+                from backend.microsoft.pipeline import check_states, stamp, window
+                check_states(facts, *window(stamp(spec["start"]),stamp(spec["end"])))
             machines.update(fact["equipment_code"] for fact in facts)
     return dict(status="success", machines=len(machines), accepted=0)
 
@@ -79,10 +82,15 @@ class Deadline:
         sleep(delay)
 
 
-def execute(engine, readers, feed, now, budget=None):
+def execute(engine, readers, feed, now, budget=None, *, state_minutes=None):
     guard_write(engine, "ingestion")
     selected = select_feed(readers, feed)
-    minutes = SourceCadences().minutes(feed)
+    if feed=="states":
+        if engine.dialect.name!="sqlite" or type(state_minutes) is not int or state_minutes not in (15,30,60):
+            raise ValueError("state_cadence_unconfirmed")
+        minutes=state_minutes
+    else:
+        minutes=SourceCadences().minutes(feed)
     cutoff = due_since(now, minutes)
     budget = budget or Deadline()
     counts = dict(accepted=0, duplicates=0, rejected=0, busy=0, failed=0, skipped=0)

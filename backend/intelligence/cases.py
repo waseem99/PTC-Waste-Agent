@@ -141,9 +141,14 @@ def command(engine, principal, case_id, expected_version, command_key, operation
             review_id=uid()
             conn.execute(t["case_reviews"].insert().values(id=review_id,case_id=case_id,reviewer=actor,
                 decision=decision,idempotency_key=command_key,created_at=timestamp()))
-            v=reflected(conn,"action_verifications")["action_verifications"]
-            conn.execute(v.insert().values(id=uid(),case_id=case_id,action_id=action["id"],review_id=review_id,
-                created_at=timestamp(),**{k:measured[k] for k in ("report_id","source_id","target_id","numerator","denominator","value","threshold","passed")}))
+            if "evaluations" in measured:
+                # Schema 0008 action_verifications references waste reports only.
+                audit(conn,t,case_id,actor,"operational_verification",
+                      dict(action=action["id"],review=review_id,decision=decision,**measured))
+            else:
+                v=reflected(conn,"action_verifications")["action_verifications"]
+                conn.execute(v.insert().values(id=uid(),case_id=case_id,action_id=action["id"],review_id=review_id,
+                    created_at=timestamp(),**{k:measured[k] for k in ("report_id","source_id","target_id","numerator","denominator","value","threshold","passed")}))
             new = "closed" if decision == "approve" else "investigating"
         elif operation == "escalate" and old not in {"closed","escalated"}:
             if principal.role=="operator" and actor!=row["owner"]:

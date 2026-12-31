@@ -221,9 +221,13 @@ export default function AdminPanel({
           <div className="fields">
             {kind === "target" && (
               <>
-                {pick("metric", "Metric", ["waste_percent", "defect_tag_percent"])}
+                {pick("metric", "Metric", ["waste_percent", "defect_tag_percent", "stop_count", "quality_defect_percent"])}
                 {payload.metric === "defect_tag_percent" && pick("defect_id", "Defect", defects)}
-                {field("threshold", "Limit (%)", "number")}
+                {payload.metric === "stop_count" || payload.metric === "quality_defect_percent" ? <>
+                  {field("threshold", payload.metric === "stop_count" ? "Warning above (stops)" : "Warning above (%)", "number")}
+                  {field("critical", payload.metric === "stop_count" ? "Critical above (stops)" : "Critical above (%)", "number")}
+                  <p>Training only. Missing evidence suppresses alerts. Quality requires reviewed distinct and inspected counts for the exact window.</p>
+                </> : field("threshold", "Limit (%)", "number")}
                 {field("effective_from", "Effective from (UTC)", "datetime-local")}
                 {field("effective_to", "Effective to (optional UTC)", "datetime-local")}
               </>
@@ -331,7 +335,7 @@ export default function AdminPanel({
                   {String(row.name ?? row.title ?? row.metric ?? row.kind)} ·{" "}
                   {String(row.code ?? row.defect_id ?? row.id)}{" "}
                   {row.version != null ? " · v" + row.version : ""}{" "}
-                  {row.threshold != null ? " · " + row.threshold + "%" : ""}{" "}
+                  {row.threshold != null ? " · " + row.threshold + (row.metric === "stop_count" ? " stops" : "%") + (row.critical != null ? " · critical above " + row.critical : "") : ""}{" "}
                   {row.status != null ? " · " + row.status : ""}{" "}
                   {row.starts_at != null ? " · " + row.starts_at : ""}
                 </p>

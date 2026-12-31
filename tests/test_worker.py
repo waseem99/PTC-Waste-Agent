@@ -342,3 +342,26 @@ def test_jobs_pair_excludes_legacy_and_rejects_changed_archives(tmp_path):
         bad = {**scans[role], "severity_matches": dict(high=0, critical=0, unknown=1)}
         with pytest.raises(ValueError):
             selection(revision, private, worker, {**scans, role: bad})
+
+
+def test_explicit_state_cadence():
+    args = ("--feed", "states", "--state-minutes", "15", "--mode")
+    for mode in ("validate", "synthetic"):
+        result = cli(*args, mode, APP_MODE="synthetic")
+        assert result.returncode == 0
+        assert json.loads(result.stdout)["machines"] == 4
+    assert cli(*args, "private-dev", APP_MODE="private-dev").returncode != 0
+
+
+def test_missing_state_span_is_not_accepted(monkeypatch):
+    from worker.runner import validate
+    from backend.microsoft.graph import GraphError
+    monkeypatch.setenv("APP_MODE", "synthetic")
+    readers = fixtures(NOW, 15)
+    state = readers[-1]
+    state.payload = json.dumps(json.loads(state.payload)[:-1]).encode()
+    with pytest.raises(GraphError):
+        validate(readers, "states")
+    with sandbox() as engine:
+        outcome = execute(engine, readers, "states", NOW, state_minutes=15)
+        assert outcome["status"] == "failed" and outcome["accepted"] == 0

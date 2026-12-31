@@ -137,10 +137,16 @@ def read(engine,principal,case_id):
 def explain(conn,t,s,case):
     row=latest_evaluation(conn,t,case)
     if evidence_current(conn,row):
-        emit(conn,t,s,"waste","Recorded synthetic "+row["metric"].replace("_"," ")+" breach: "+str(row["value"])+"% against "+str(row["threshold"])+"%.",
+        unit="" if row["metric"]=="stop_count" else "%"
+        emit(conn,t,s,"waste","Recorded synthetic "+row["metric"].replace("_"," ")+" breach: "+str(row["value"])+unit+" against "+str(row["threshold"])+unit+".",
             {"evaluation_id":row["id"],"target_id":row["target_id"],"target_version":row["target_version"],
              "source_ids":json.loads(row["source_ids"]),"report_ids":json.loads(row["report_ids"]),
              "numerator":row["numerator"],"denominator":row["denominator"],"severity":row["severity"]})
+        from backend.intelligence import operational
+        if row["metric"] in operational.METRICS:
+            lead=operational.specialist(row["metric"])
+            emit(conn,t,s,"technical",lead["hypothesis"]+" "+lead["action"],
+                 {"specialist":lead["agent"],"evaluation_id":row["id"]})
         return True
     if case["origin"]=="automatic":
         emit(conn,t,s,"waste","The latest recorded evaluation does not establish a current breach. Review the existing evidence with a human.",

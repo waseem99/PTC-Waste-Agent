@@ -366,7 +366,7 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh, a
       select(other.id);
       return;
     }
-    if (/^(?:open |show )?(?:report intake|intake|report delivery)$/.test(command)) return navigate("Intake");
+    if (/^(?:open |show )?(?:report intake|intake|report delivery|specialist alerts|quality alerts|stop alerts)$/.test(command)) return navigate("Intake");
     if (library && /^(?:show |view |open )?(?:action library|private review|library)$/.test(command))
       return navigate("Action library", 2);
     if (/^(?:show |view |open )?(?:status|all lines|lines and forecast)$/.test(command))
@@ -699,6 +699,7 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh, a
         )}
         {tab === "Intake" && (
           <IntakeReview
+            inspect={() => navigate("Repair")}
             id={machine.id}
             label={machine.name}
             open={library ? () => navigate("Action library", 2) : undefined}
