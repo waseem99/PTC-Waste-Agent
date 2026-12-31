@@ -604,6 +604,11 @@ test("adaptive fleet | active reports, revised source, missing line and recovery
   phase="original";
   await panel.getByRole("button",{name:"Check now"}).click();
   await expect(brief).toContainText("Two 8h windows");
+  // A manual scan acknowledges what was visible, not a newer recovery.
+  await expect(panel.getByLabel("Fleet follow-up")).toContainText("Evidence or case status changed");
+  await panel.getByRole("button",{name:"Check now"}).click();
+  await expect(panel.getByLabel("Fleet follow-up")).not.toContainText("Evidence or case status changed");
+  await page.unrouteAll({behavior:"wait"});
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
   await panel.getByLabel("Fleet follow-up").screenshot({path:"test-results/screenshots/adaptive-four-mobile.png"});
