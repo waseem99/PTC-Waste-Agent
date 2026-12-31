@@ -1,3 +1,4 @@
+import {EquipmentViews, type Atlas} from "./EquipmentViews";
 import { LayoutView } from "./LayoutView";
 import type { Tracked } from "./coordination";
 import type { Notes } from "./partnership";
@@ -203,8 +204,9 @@ export function Equipment({
   notes,
   edit: change,
   linked,
-  record,
+  record, atlas,library,
 }: {
+  atlas:Atlas;library?:()=>void;
   name: string;
   history: Reading[];
   notes: Notes;
@@ -214,6 +216,7 @@ export function Equipment({
 }) {
   const index = notes.station;
   const [solid,showSolid]=useState(false);
+  const [training,diagram]=useState(false);
   const [raw, set] = useState(""),
     [editing, edit] = useState(false);
   const voice = useVoice();
@@ -258,8 +261,11 @@ export function Equipment({
     <div className="ah-repair">
       <div>
         <div className="ah-kicker">{name} / Process schematic</div>
-        <div className="layout123"><button type="button" aria-pressed={solid} onClick={()=>showSolid(!solid)}>{solid ? "Show schematic" : "Explore 3D layout"}</button></div>
-        {solid ? <LayoutView stations={stations.map(s=>s.name)} selected={index} choose={reset}/> : <Schematic notes={notes} index={index} choose={reset} />}
+        <div className="layout123">
+          {atlas.current&&<><button type="button" aria-pressed={!solid&&!training} onClick={()=>{showSolid(false);diagram(false)}}>Machine views</button>
+          <button type="button" aria-pressed={!solid&&training} onClick={()=>{showSolid(false);diagram(true)}}>Training schematic</button></>}
+          <button type="button" aria-pressed={solid} onClick={()=>showSolid(!solid)}>{solid ? "Show schematic" : "Explore 3D layout"}</button></div>
+        {atlas.current&&!training&&!solid ? <EquipmentViews atlas={atlas} machine={name} library={library} stations={stations.map(s=>s.name)} index={index} choose={reset}/> : solid ? <LayoutView stations={stations.map(s=>s.name)} selected={index} choose={reset}/> : <Schematic notes={notes} index={index} choose={reset} />}
         <div className="joint-detail" data-result={stationStatus(notes, index)}>
           <svg viewBox="0 0 140 68" role="img" aria-label={s.name + " sample detail"}>
             <rect x="1" y="1" width="138" height="66" rx="9" fill="#07131f" />
@@ -323,6 +329,7 @@ export function Equipment({
       <div className="ah-instrument">
         <div className="ah-kicker">Forge / Check {index + 1} of 4</div>
         <h2>{s.label}</h2>
+        {atlas.current&&<p><b>{s.name}</b> · Training check. The inspection point on the machine is unconfirmed.</p>}
         <small>Training reference · Verify locally</small>
         <br />
         <strong className="ah-ref">{target}</strong>

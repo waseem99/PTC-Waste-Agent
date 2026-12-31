@@ -132,3 +132,7 @@ WA-014 / WA-034 · [Stop and quality alerts](adr/0051-operational-alerts.md)
 adds synthetic specialist notifications, reviewed samples, two-window
 verification, quarter-hour rehearsal and illustrative equipment selection.
 Site mapping, final thresholds, equipment geometry and live acceptance remain open.
+
+### WA-027 / WA-026 · Equipment review
+
+[ADR 0052](adr/0052-equipment-views.md) adds optional diagram navigation, draft station review and a reference handoff. Physical station positions and operating limits require site validation. Synthetic [desktop](uat/equipment-views.jpg) and [mobile](uat/equipment-views-mobile.jpg) evidence uses the disposable fixture.
