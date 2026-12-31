@@ -100,3 +100,16 @@ def test_reject_invalid_views(pack, issue):
             z.writestr(k, v)
     with app(pack) as api:
         assert api.get(URL).json() == {"views": []}
+
+
+def test_verified_gateway_excludes_equipment_pack(pack):
+    # The verified API builds its read list from flat dashboard routes.
+    # A mounted pack must never enter that list, even in a synthetic sandbox.
+    with TestClient(
+        create_app(
+            "sqlite:///" + str(pack.parent / "verified.db"), "no-ui", verifier=object()
+        ),
+        base_url="http://localhost:8000",
+    ) as api:
+        assert api.get(URL).status_code == 404
+        assert api.get(URL + "/front").status_code == 404

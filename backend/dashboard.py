@@ -222,8 +222,6 @@ def write_gate(request):
 def router(engine):
     guard(engine)
     api = APIRouter(prefix="/api/v1")
-    from backend.equipment_views import router as equipment_views
-    api.include_router(equipment_views(engine))
 
     def known(conn,equipment_id):
         e = reflected(conn,"equipment")["equipment"]

@@ -75,6 +75,8 @@ def create_app(db_url: str | None = None, static_dir: str | None = None, *, veri
             return app
     else:
         app.include_router(dashboard_router(engine))
+        from backend.equipment_views import router as equipment_views
+        app.include_router(equipment_views(engine), prefix="/api/v1")
 
     folder = Path(static_dir or os.getenv("STATIC_DIR") or "frontend/dist")
     if folder.is_dir():
