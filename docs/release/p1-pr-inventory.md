@@ -1,5 +1,7 @@
 # P1 consolidated review: PR inventory (2026-12-18)
 
+> Historical review. Preserve the evidence for the revision described below. Use the [current consolidation record](../release/consolidation.md) for branch decisions.
+
 **Review only — no merge, no deployment, no authorization.**
 
 GitHub snapshot: 32 open draft PRs; 29 continuous canonical PRs, 3 alternate drafts. All reported mergeable against individual bases; this is not approval. Main at `1c72cef9fa4a42641b4fe4d518214bcc856b3c5e`, PR #72 head `bfff5d7547414976ae1ef538cd7a1e958e4251a5`, 121 commits ahead / 0 behind main. New consolidated candidate starts from that exact head. No merge commits from alternate branches.

@@ -1,5 +1,7 @@
 # Execution roadmap
 
+Use the [consolidation review](release/consolidation.md) for the current baseline. The gates below track project scope. A passing synthetic test does not complete private integration or authorize release.
+
 | Gate | Deliverables | Exit evidence |
 |---|---|---|
 | G0 Foundation | Governance, ADRs, local boot, CI, synthetic fixtures, migrations, external dependencies | Clean clone and green tests; contracts documented |

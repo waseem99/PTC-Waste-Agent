@@ -1,5 +1,7 @@
 # Consolidated issue-by-issue audit — WA-001–040
 
+> Historical review. Preserve the evidence for the revision described below. Use the [current consolidation record](../release/consolidation.md) for branch decisions.
+
 Audited against GitHub issue bodies and acceptance criteria, 14 December 2026. All 40 issues remain open. **S** = synthetic engineering implementation and corresponding evidence present; **P** = partial / external or business acceptance blocker. These are audit classifications, not issue closures or formal acceptance. Every issue still requires human review. 22 S / 18 P; no production-complete count asserted. PR references identify the canonical stacked path, and 'consolidated' means this branch. See [release evidence](release-readiness.md) and [dependency checklist](ptc-dependencies.md).
 
 | Issue | Status | PR(s) | Implemented / evidence | Outstanding acceptance or limitation |

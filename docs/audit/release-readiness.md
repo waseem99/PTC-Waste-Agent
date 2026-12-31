@@ -1,4 +1,7 @@
 # Consolidated release-readiness assessment
+
+> Historical review. Preserve the evidence for the revision described below. Use the [current consolidation record](../release/consolidation.md) for branch decisions.
+
 **Decision: NO-GO for production; synthetic review candidate only.**
 
 ## Repository/PR audit

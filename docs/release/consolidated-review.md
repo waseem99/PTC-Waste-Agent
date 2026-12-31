@@ -1,5 +1,7 @@
 # Chunk 16 — consolidated engineering review candidate
 
+> Historical review. Preserve the evidence for the revision described below. Use the [current consolidation record](../release/consolidation.md) for branch decisions.
+
 Decision: **NO-GO for production.** All information below is generic engineering evidence. No client data, credentials, tenant identifiers, approvals or configuration values may be committed.
 
 ## PR ancestry and review strategy

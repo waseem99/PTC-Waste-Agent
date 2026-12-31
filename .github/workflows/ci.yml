@@ -117,6 +117,9 @@ jobs:
         working-directory: frontend
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
+      - name: Exercise disposable download, retry and replay
+        if: matrix.suite == 'intake'
+        run: python -m qa.intake_drill
       - name: Run a fresh synthetic fixture on loopback
         env:
           SUITE: ${{ matrix.suite }}

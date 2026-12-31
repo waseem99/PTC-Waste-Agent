@@ -1,5 +1,7 @@
 # Generic data and API contracts
 
+Keep shared, versioned contracts here and in the linked architecture decisions. Introduce a shared code package only when multiple adapters need it.
+
 Source adapters normalize observation records, periodic waste reports and machine state intervals. Confirm field mappings, source identity, time zone, report grain, replacement policy and business formulas with authorized source owners before live integration.
 
 Preserve source ID, version/hash, ingestion run, parser version and validation status. Quarantine invalid records; retain last valid state. Use transactional replacement and duplicate-safe imports.

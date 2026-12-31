@@ -1,5 +1,7 @@
 # Operator workspace • WA-020, WA-021, WA-022, WA-023, WA-024
 
+This page covers workspace tools. Open the [focused Home](adr/0054-operator-command-center.md) for the current operator flow. See [local profiles](local-development.md).
+
 Plan: separate the long report into navigable workspaces, expose comparison and drill-down, add form-based configuration, then connect contextual conversation to scoped evidence and the existing human-controlled workflows. Exercise desktop, mobile, read-only, interactive and verified boundaries on disposable synthetic fixtures.
 
 ## QA and demonstration

@@ -1,4 +1,7 @@
 # WA-040 — Handover index and ownership
+
+For report collection, begin with the [onsite rehearsal](report-setup.md). The [consolidation record](../release/consolidation.md) describes the current development baseline. The release handoffs below require separate approval.
+
 Synthetic draft material; actual training and handover acceptance have not occurred. Start with the [managed release handoff](../release/managed-review-handoff.md) and [reconciliation templates](../uat/reconciliation/README.md). Do not use earlier custom Functions deployment steps as authorization.
 
 | Deliverable | Reference | Acceptance owner |

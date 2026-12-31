@@ -1,4 +1,7 @@
 # Simulated Waste and Technical Agents (WA-024, WA-026)
+
+This page covers the original case adapter. For the current operator conversation see [specialist handover](adr/0054-operator-command-center.md), [monitoring](adr/0055-continuous-shift-watch.md) and [general questions](adr/0045-general-assistant.md).
+
 This is a deterministic mock adapter, not a connected Copilot Studio agent or an LLM. It uses no external model, makes no new calculations, and issues no equipment instructions. Demo procedures are invented and approved only for synthetic workflow tests. No operational library is included.
 
 ## Topics and tool boundaries
