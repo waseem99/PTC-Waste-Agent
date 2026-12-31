@@ -11,8 +11,10 @@ test("Equipment views | agent to reference to measurement, local only", async ({
   const b = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/#/studio");
   const entry = b("Agent home");
-  await expect(entry.or(b("Repair"))).toBeVisible();
+  const tools = page.getByRole("button", { name: "All tools", exact: true });
+  await expect(entry.or(tools)).toBeVisible();
   if (await entry.isVisible()) await entry.click();
+  await tools.click();
   await b("Repair").click();
   const view = page.getByRole("region", { name: "Machine views" });
   await expect(view).toBeVisible();

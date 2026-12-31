@@ -1,3 +1,4 @@
+import json
 from io import BytesIO
 from openpyxl import Workbook
 import pytest
@@ -236,3 +237,82 @@ def test_two_readings_and_training_rates(tmp_path):
     points = scenario("fake", "improved")
     points[1]["hour"] = 2
     assert verdict(points, True) == "Awaiting evidence"
+
+
+@pytest.mark.parametrize("stream", ["normal", "persistent", "late"])
+def test_guided_reports(tmp_path, stream):
+    import sqlite3
+    from contextlib import closing
+    from backend.reference.service import Change, initial, init, move, read, tick, find
+
+    path = tmp_path / "guided.db"
+    with closing(sqlite3.connect(path)) as db, db:
+        init(db)
+        initial(db, POLICY, sample())
+        state = read(db)
+
+        def send(op, actor="A", **data):
+            move(
+                db,
+                state,
+                actor,
+                Change(
+                    op=op,
+                    token="test-guided-change",
+                    version=state["version"],
+                    revision=state["rev"],
+                    **data,
+                ),
+                POLICY,
+            )
+
+        send(
+            "begin",
+            machine="Line1",
+            channel=1,
+            family="Sample issue",
+            focus="waste",
+            stream=stream,
+        )
+        case = state["cases"][0]
+        key = dict(case=case["id"], row=1)
+        with pytest.raises(ReviewError):
+            send("complete", **key)
+        send("check", value="5", unit="mm", **key)
+        with pytest.raises(ReviewError):
+            send("observe", value="improved", **key)
+        send("complete", **key)
+        assert case["status"] == "Awaiting evidence" and len(case["points"]) == 1
+        due = case["due"]
+        db.execute("update current set data=?", (json.dumps(state),))
+        db.commit()
+        for instant in [due - 1, due, due]:
+            tick(path, instant)
+        state = read(db)
+        c = find(state, case["id"])
+        if stream == "persistent":
+            assert c["row"] == 2 and c["status"] == "Inspect" and c["excluded"] == [1]
+            assert c["journal"][-1]["point"]["minute"] == 15
+            return
+        if stream == "late":
+            assert c["missing"] and len(c["points"]) == 1
+            tick(path, due + 99)
+            assert read(db) == state
+            send("recover", **key)
+            db.execute("update current set data=?", (json.dumps(state),))
+            db.commit()
+            tick(path, c["due"])
+            state = read(db)
+            c = find(state, case["id"])
+        assert len(c["points"]) == 2 and c["status"] == "Awaiting evidence"
+        tick(path, c["due"])
+        state = read(db)
+        c = find(state, case["id"])
+        assert c["status"] == "Independent review required"
+        assert [p["minute"] for p in c["points"]] == [0, 15, 30]
+        with pytest.raises(ReviewError):
+            send("verify", **key)
+        send("verify", "B", **key)
+        assert c["status"] == "Verified in rehearsal"
+        send("return", **key)
+        assert c["status"] == "Inspect" and c["row"] == 2

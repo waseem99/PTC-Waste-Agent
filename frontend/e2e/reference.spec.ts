@@ -6,8 +6,10 @@ test("Named review on disposable fixture only", async ({ page }) => {
     await page.goto("/#/studio");
     const b = page.getByRole("button", { name: "Action library", exact: true });
     const home = page.getByRole("button", { name: "Agent home", exact: true });
-    await expect(home.or(b)).toBeVisible();
+    const tools = page.getByRole("button", { name: "All tools", exact: true });
+  await expect(home.or(tools)).toBeVisible();
     if (await home.isVisible()) await home.click();
+    await tools.click();
     await b.click();
   };
   await go();
@@ -49,6 +51,7 @@ test("Named review on disposable fixture only", async ({ page }) => {
   await snap("mobile");
   await page.setExtraHTTPHeaders({ "X-Test-Principal": "shared" });
   await page.reload();
+  await page.getByRole("button", { name: "All tools", exact: true }).click();
   await expect(page.getByRole("button", { name: "Repair", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Action library", exact: true })).toHaveCount(0);
 });

@@ -10,8 +10,10 @@ test("coordinator | shift triage, root-cause branching, forecast and consolidate
   await page.goto("/#/studio");
   const home = page.getByRole("region", { name: "Agent home" });
   const entry = page.getByRole("button", { name: "Agent home", exact: true });
-  await expect(home.or(entry)).toBeVisible();
+  const tools = page.getByRole("button", { name: "All tools", exact: true });
+  await expect(entry.or(tools)).toBeVisible();
   if (await entry.isVisible()) await entry.click();
+  await tools.click();
   const b = (name: string) => home.getByRole("button", { name, exact: true });
   const ask = async (q: string) => {
     await home.getByLabel("Ask an agent").fill(q);

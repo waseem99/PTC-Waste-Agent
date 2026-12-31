@@ -7,8 +7,10 @@ test("Intake | four machines, late and failed evidence, independent review and s
   await page.goto("/#/studio");
   const intake = page.getByRole("button", { name: "Intake", exact: true });
   const home = page.getByRole("button", { name: "Agent home", exact: true });
-  await expect(home.or(intake)).toBeVisible();
+  const tools = page.getByRole("button", { name: "All tools", exact: true });
+  await expect(home.or(tools)).toBeVisible();
   if (await home.isVisible()) await home.click();
+  await tools.click();
   const section = page.getByRole("region", { name: "Report intake" });
   for (const i of [1, 2, 4, 3]) {
     await page.getByRole("button", { name: "Home", exact: true }).click();
