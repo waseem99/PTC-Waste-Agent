@@ -127,3 +127,8 @@ WA-034 · [Scheduled intake rehearsal](adr/0050-scheduled-report-rehearsal.md)
 connects the synthetic browser download, workbook checks, source recovery,
 history and agent follow-up. Live export controls, mappings, identity, operational
 clocks and independent business reconciliation remain subject to site review.
+
+WA-014 / WA-034 · [Stop and quality alerts](adr/0051-operational-alerts.md)
+adds synthetic specialist notifications, reviewed samples, two-window
+verification, quarter-hour rehearsal and illustrative equipment selection.
+Site mapping, final thresholds, equipment geometry and live acceptance remain open.

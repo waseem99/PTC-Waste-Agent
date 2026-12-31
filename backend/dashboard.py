@@ -245,11 +245,25 @@ def router(engine):
         return d
 
     @api.get("/studio/intake")
-    def intake(scenario: Literal["complete","missing","recovered","invalid","persistent","sparse"]="complete"):
+    def intake(scenario: Literal["complete","missing","recovered","invalid","persistent","sparse"]="complete",
+               minutes: Literal["15","60"]="60", machine: str="DEMO-03",
+               quality_warning: Decimal=Decimal("4"), quality_critical: Decimal=Decimal("6"),
+               stop_warning: int=0, stop_critical: int=1):
         if engine.dialect.name!="sqlite" or os.getenv("APP_MODE","synthetic")!="synthetic":
             raise HTTPException(404)
         from backend.intake.replay import rehearsal
-        return rehearsal(scenario)
+        from backend.intelligence.targets import review_signals
+        if machine not in PROFILES:
+            raise HTTPException(422, "Unknown training machine")
+        result=rehearsal(scenario,int(minutes))
+        line=result["lines"][machine]
+        periods=line["quarters"] if minutes=="15" else line["hours"]
+        windows=[dict(**w,end=w["start"]+timedelta(minutes=int(minutes))) for w in periods]
+        try:
+            signals=review_signals(machine,windows,quality_warning,quality_critical,stop_warning,stop_critical)
+        except RuleError:
+            raise HTTPException(422, "Check warning and critical limits") from None
+        return dict(**result,signals=signals,machine=machine,minutes=int(minutes))
 
     # Only the isolated service can opt an authenticated session in.
     @api.get("/reference/available")
@@ -372,8 +386,13 @@ def router(engine):
             a=t["corrective_actions"]
             latest=conn.execute(select(a).where(a.c.case_id==case_id).order_by(a.c.created_at.desc(),a.c.id.desc()).limit(1)).mappings().first()
             candidates=[serialize(x) for x in evidence_candidates(conn,row,latest)] if row["status"]=="awaiting_verification" else []
-            return dict(case=serialize(row),evidence=evidence,audit=history("audit_events"),actions=actions,
-                verifications=history("action_verifications"),verification_candidates=candidates,
+            events=history("audit_events")
+            measured=history("action_verifications")
+            for event in events:
+                if event["event_type"]=="operational_verification":
+                    measured.append(dict(**json.loads(event["detail"]),created_at=event["created_at"]))
+            return dict(case=serialize(row),evidence=evidence,audit=events,actions=actions,
+                verifications=measured,verification_candidates=candidates,
                 reviews=history("case_reviews"),evaluations=[evrow(x) for x in conn.execute(q.where(ev.c.case_id==case_id).order_by(ev.c.evaluated_at,ev.c.id)).mappings()])
 
     @api.post("/demo/scan")

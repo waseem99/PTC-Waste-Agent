@@ -4,7 +4,8 @@ from datetime import datetime
 from sqlalchemy import select,func
 from backend.intelligence.common import reflected,guard,write_tx,uid,timestamp,encoded,RuleError,identifier,utc
 from backend.intelligence.cases import authorize,audit
-from backend.intelligence.targets import publish_target_in_tx,threshold_value
+from backend.intelligence.targets import METRICS, publish_target_in_tx,threshold_value
+from backend.intelligence import operational
 from backend.agents.library import DEMO_STEPS,graph
 from backend.ingestion.adapters import Mapping
 
@@ -29,13 +30,17 @@ def clean(kind,payload):
         if kind=="target":
             metric=payload["metric"]
             defect=payload.get("defect_id")
-            if metric not in {"waste_percent","defect_tag_percent"} or (metric=="defect_tag_percent")!=(defect is not None):
+            if metric not in METRICS or (metric=="defect_tag_percent")!=(defect is not None):
                 raise RuleError("invalid_metric_scope")
+            extra={}
+            if metric in operational.METRICS:
+                _,high=operational.limits(metric,payload["threshold"],payload.get("critical"))
+                extra["critical"]=str(high)
             start=dt(payload["effective_from"])
             end=dt(payload["effective_to"]) if payload.get("effective_to") else None
             if end and utc(end)<=utc(start):
                 raise RuleError("invalid_effective_window")
-            return metric+":"+(defect or "*"),dict(metric=metric,defect_id=defect,threshold=str(threshold_value(payload["threshold"])),effective_from=start.isoformat(),effective_to=end.isoformat() if end else None)
+            return metric+":"+(defect or "*"),dict(**extra,metric=metric,defect_id=defect,threshold=str(threshold_value(payload["threshold"])),effective_from=start.isoformat(),effective_to=end.isoformat() if end else None)
         if kind=="defect":
             code=identifier(payload["code"],64)
             if not code.startswith("DEMO-"):
@@ -99,7 +104,7 @@ def publish(engine,principal,equipment_id,config_id):
         kind=row["kind"]
         _,payload=clean(kind,json.loads(row["payload"]))
         if kind=="target":
-            publish_target_in_tx(conn,principal,equipment_id,payload["metric"],payload["threshold"],dt(payload["effective_from"]),dt(payload["effective_to"]) if payload["effective_to"] else None,payload["defect_id"])
+            publish_target_in_tx(conn,principal,equipment_id,payload["metric"],payload["threshold"],dt(payload["effective_from"]),dt(payload["effective_to"]) if payload["effective_to"] else None,payload["defect_id"],critical=payload.get("critical"))
         elif kind=="defect":
             d=t["defects"]
             if conn.execute(select(d.c.id).where(d.c.id==payload["code"])).first():
@@ -153,6 +158,10 @@ def listing(engine,principal,equipment_id):
         for key,table in (("targets","target_versions"),("procedures","procedure_versions"),("schedules","schedules")):
             x=t[table]
             out[key]=[dict(row) for row in conn.execute(select(x).where(x.c.equipment_id==equipment_id)).mappings()]
+        for row in out["targets"]:
+            if row["metric"] in operational.METRICS:
+                cfg=operational.load(conn,equipment_id,"critical_limit",row["id"])
+                row["critical"]=cfg["critical"] if cfg else None
         return out
 
 def published_mapping(conn,source):

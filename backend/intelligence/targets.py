@@ -8,7 +8,10 @@ from backend.intelligence.kpis import summarize
 from backend.ingestion.runtime import source_is_rejected
 from backend.intelligence.cases import authorize, audit, case_tables, create_case, by_key
 
-METRICS = {"waste_percent","defect_tag_percent"}
+from backend.intelligence import operational
+from backend.intelligence.operational import review_sample as review_sample
+
+METRICS = {"waste_percent","defect_tag_percent"} | operational.METRICS
 MAX_COUNT = 9_223_372_036_854_775_807
 
 def threshold_value(value):
@@ -22,15 +25,20 @@ def threshold_value(value):
     except (InvalidOperation,ValueError):
         raise RuleError("invalid_threshold") from None
 
-def publish_target(engine, principal, equipment_id, metric, threshold, effective_from, effective_to=None, defect_id=None):
+def publish_target(engine, principal, equipment_id, metric, threshold, effective_from, effective_to=None, defect_id=None, *, critical=None):
     with write_tx(engine) as conn:
-        return publish_target_in_tx(conn, principal, equipment_id, metric, threshold, effective_from, effective_to, defect_id)
+        return publish_target_in_tx(conn, principal, equipment_id, metric, threshold, effective_from, effective_to, defect_id,critical=critical)
 
-def publish_target_in_tx(conn, principal, equipment_id, metric, threshold, effective_from, effective_to=None, defect_id=None):
+def publish_target_in_tx(conn, principal, equipment_id, metric, threshold, effective_from, effective_to=None, defect_id=None, *, critical=None):
     actor = authorize(principal,equipment_id,{"manager"})
     if metric not in METRICS or (metric == "defect_tag_percent") != (defect_id is not None):
         raise RuleError("invalid_metric_scope")
     value = threshold_value(threshold)
+    if metric in operational.METRICS:
+        value,critical = operational.limits(metric,value,critical)
+        operational.training(conn)
+    elif critical is not None:
+        raise RuleError("invalid_metric_scope")
     start = utc(effective_from)
     end = utc(effective_to) if effective_to is not None else None
     if end is not None and end <= start:
@@ -56,6 +64,8 @@ def publish_target_in_tx(conn, principal, equipment_id, metric, threshold, effec
     version = 1 if last is None else last["version"] + 1
     conn.execute(target.insert().values(id=target_id,equipment_id=equipment_id,defect_id=defect_id,
         metric=metric,version=version,threshold=value,effective_from=start,effective_to=end))
+    if critical is not None:
+        operational.store(conn,equipment_id,actor,"critical_limit",target_id,{"critical":str(critical)})
     audit(conn,t,None,actor,"target_published",dict(target_id=target_id,version=version,threshold=str(value),
         effective_from=start,effective_to=end,predecessor=None if last is None else last["id"]))
     return target_id
@@ -110,11 +120,20 @@ def evaluate_locked(conn,actor,equipment_id,a,b,clock,max_age):
     targets = reflected(conn,"target_versions")["target_versions"]
     selected = list(conn.execute(select(targets).where(targets.c.equipment_id == equipment_id,
         targets.c.effective_from <= a,or_(targets.c.effective_to.is_(None),targets.c.effective_to >= b))).mappings())
-    summary = summarize(conn,equipment_id,a,b)
+    waste_summary = None
     output = []
     ev = t["target_evaluations"]
     for target in selected:
-        status,reason,severity,value,num,den = decision(summary,target,a,b,clock,max_age,conn)
+        special=target["metric"] in operational.METRICS
+        if special:
+            ids,result=operational.measurement(conn,target,a,b,clock,max_age)
+            summary=dict(source_ids=ids,report_ids=[],raw_reports=[])
+        else:
+            if waste_summary is None:
+                waste_summary = summarize(conn,equipment_id,a,b)
+            summary=waste_summary
+            result=decision(summary,target,a,b,clock,max_age,conn)
+        status,reason,severity,value,num,den=result
         key = "breach:" + digest([equipment_id,target["metric"],target["defect_id"],a,b])
         fingerprint = digest([target["id"],a,b,status,reason,severity,summary["source_ids"],summary["report_ids"],value,num,den])
         old = conn.execute(select(ev).where(ev.c.fingerprint == fingerprint)).mappings().first()
@@ -124,9 +143,12 @@ def evaluate_locked(conn,actor,equipment_id,a,b,clock,max_age):
         case = by_key(conn,t,key)
         case_id = None if case is None else case["id"]
         if status == "breach":
-            case_id,_ = create_case(conn,t,equipment_id=equipment_id,key=key,actor=actor,origin="automatic",
+            case_id,created = create_case(conn,t,equipment_id=equipment_id,key=key,actor=actor,origin="automatic",
                 summary="Synthetic threshold breach",target_id=target["id"],metric=target["metric"],
                 defect_id=target["defect_id"],start=a,end=b,severity=severity)
+            if special and created:
+                audit(conn,t,case_id,actor,"specialist_alert",dict(metric=target["metric"],severity=severity,
+                    sources=summary["source_ids"], **operational.specialist(target["metric"])))
         evaluation_id = uid()
         row = dict(id=evaluation_id,fingerprint=fingerprint,target_id=target["id"],case_id=case_id,
             starts_at=a,ends_at=b,evaluated_at=clock,status=status,reason=reason,severity=severity,value=value,
@@ -167,3 +189,44 @@ def scan_report_windows(engine, principal, equipment_id, *, as_of,max_age):
     for a,b in windows:
         result.extend(evaluate_window(engine,principal,equipment_id,a.replace(tzinfo=timezone.utc),b.replace(tzinfo=timezone.utc),as_of=as_of,max_age=max_age))
     return result
+
+
+def review_signals(machine, windows, warning, critical, stop_warning, stop_critical):
+    """Use the main threshold rules on generated, closed intake windows without writes."""
+    rules = {
+        operational.STOP: operational.limits(operational.STOP,stop_warning,stop_critical),
+        operational.QUALITY: operational.limits(operational.QUALITY,warning,critical),
+    }
+    rows = []
+    notices = {}
+    for w in windows:
+        q=w["quality"]
+        tests=[]
+        for metric,(lo,hi) in rules.items():
+            n,d=((w["stop"]["stops"],1) if metric==operational.STOP else
+                 (q["defects"],q["sample"]) if q else (None,None))
+            test=operational.classify(metric,n,d,lo,hi)
+            test.update(metric=metric, numerator=n,denominator=d,warning=lo,critical=hi)
+            tests.append(test)
+            if test["status"]=="breach":
+                key=digest([machine,w["start"],w["end"],metric])
+                lead=operational.specialist(metric)
+                if metric==operational.QUALITY and q:
+                    category="A" if q["a"]>q["b"] else "B" if q["b"]>q["a"] else "A and B"
+                    lead["action"]=f"Review category {category} first. Reconcile {n} affected units out of {d} inspected with the quality log."
+                elif metric==operational.STOP and w["stop"].get("left_unplanned"):
+                    lead["hypothesis"]="The window opened in an unplanned stop. Check the preceding state before counting a new event."
+                notices[key]=dict(**test,key=key,start=w["start"],end=w["end"],**lead)
+        rows.append(dict(**w,checks=tests))
+    for alert in notices.values():
+        idx=next(i for i,w in enumerate(rows) if w["start"]==alert["start"])
+        later=rows[idx+1:idx+3]
+        compare=[t for w in later for t in w["checks"] if t["metric"]==alert["metric"]]
+        if len(compare)!=2 or any(t["status"]=="suppressed" for t in compare):
+            result="Awaiting evidence"
+        elif any(t["status"]=="breach" for t in compare):
+            result="Reinvestigate"
+        else:
+            result="Independent review required"
+        alert.update(followup=result,after=[t["value"] for t in compare])
+    return dict(windows=rows,notifications=sorted(notices.values(),key=lambda n:(n["severity"]!="critical",n["start"])))

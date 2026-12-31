@@ -11,6 +11,7 @@ def evidence_candidates(conn,case,action):
     t=reflected(conn,"waste_reports","waste_tags","source_heads","target_versions","case_context","target_evaluations")
     w,tag,tar=t["waste_reports"],t["waste_tags"],t["target_versions"]
     target=conn.execute(select(tar).where(tar.c.id==case["target_id"])).mappings().first()
+    # Waste evidence cannot verify a state or sampled-quality intervention.
     if not target:
         return []
     ctx=t["case_context"]
@@ -25,6 +26,9 @@ def evidence_candidates(conn,case,action):
     h=t["source_heads"]
     if not ids or set(conn.execute(select(h.c.source_id).where(h.c.source_id.in_(ids))).scalars())!=set(ids) or any(source_is_rejected(conn,x) for x in ids):
         return []
+    from backend.intelligence import operational
+    if target["metric"] in operational.METRICS:
+        return operational.followup(conn,case,action,target,scope,baseline)
     output=[]
     # First full report after action; never cherry-pick a later favorable outcome.
     for row in conn.execute(active_facts(t,"waste").where(w.c.equipment_id==case["equipment_id"],w.c.starts_at>=action["effective_at"]).order_by(w.c.starts_at).limit(1)).mappings():

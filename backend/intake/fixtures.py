@@ -19,11 +19,11 @@ SCENARIOS = ("complete", "missing", "recovered", "invalid", "persistent", "spars
 DAY = timedelta(days=1)
 
 
-def jobs(short=False):
+def jobs(short=False, minutes=60):
     horizon = END
     return [
         Job("history", horizon - (3 if short else 30) * DAY, horizon),
-        *schedule(START, END, CLOCK),
+        *schedule(START, END, {**CLOCK, "waste": minutes, "states": minutes}),
     ]
 
 
@@ -47,12 +47,21 @@ def rows(job, persistent=False):
                 if left < right:
                     yield m, left, right, k
         elif job.feed == "waste":
+            # Invent quarter-level readings first. Never split an imported hourly total.
+            made = ((44, 50, 51, 55), (60, 52, 68, 60), (50, 45, 40, 45))[h]
+            rejects = (
+                (3, 4, 5, i),
+                (2, 3, 3, i),
+                (6, 6, 5, i) if persistent else (1, 1, 2, i),
+            )[h]
+            slot = job.start.minute // 15
+            width = (job.end - job.start) // (15 * MINUTE)
             yield (
                 m,
                 job.start,
                 job.end,
-                (200, 240, 180)[h],
-                (12 + i, 8 + i, 17 + i if persistent else 4 + i)[h],
+                sum(made[slot : slot + width]),
+                sum(rejects[slot : slot + width]),
             )
         else:
             yield (

@@ -33,7 +33,7 @@ class Fixture:
         return row["eTag"], self.payload
 
 
-def fixtures(now):
+def fixtures(now, state_minutes=None):
     def period(kind):
         minutes = SourceCadences().minutes(kind)
         end = due_since(now, minutes).replace(tzinfo=timezone.utc)
@@ -47,7 +47,18 @@ def fixtures(now):
     waste = waste_workbook([dict(id=f"w{i}", equipment=eq, start=x.isoformat(), end=y.isoformat(),
                                  production=100, waste=i, reported_rate=i, tags={"D-A": i})
                             for i, eq in enumerate(MACHINES, 1)])
-    return [Fixture("quality", a, b, "json", quality), Fixture("waste", x, y, "xlsx", waste)]
+    sources = [Fixture("quality", a, b, "json", quality), Fixture("waste", x, y, "xlsx", waste)]
+    if state_minutes is not None:
+        if state_minutes not in (15,30,60):
+            raise ValueError("state_cadence")
+        end=due_since(now,state_minutes).replace(tzinfo=timezone.utc)
+        start=end-timedelta(minutes=state_minutes)
+        states=json_bytes([dict(id=f"s{i}-{k}",equipment=eq,start=left.isoformat(),end=right.isoformat(),state=state)
+               for i,eq in enumerate(MACHINES,1)
+               for k,(left,right,state) in enumerate([(start,start+timedelta(minutes=5),"RUN"),
+                  (start+timedelta(minutes=5),end,"FAIL" if i%2 else "STOP")])])
+        sources.append(Fixture("states",start,end,"json",states))
+    return sources
 
 
 def seed(engine):

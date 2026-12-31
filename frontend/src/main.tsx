@@ -1094,8 +1094,8 @@ function App() {
                                   <tr key={e.id}>
                                     <td>{date(e.starts_at)}</td>
                                     <td>{words(e.metric)}</td>
-                                    <td>{fmt(e.threshold, true)}</td>
-                                    <td>{fmt(e.value, true)}</td>
+                                    <td>{fmt(e.threshold, e.metric !== "stop_count")}</td>
+                                    <td>{fmt(e.value, e.metric !== "stop_count")}</td>
                                     <td>
                                       {words(e.status)} · {words(e.reason)}
                                     </td>
@@ -1313,8 +1313,8 @@ function App() {
                     {!verified() && detail?.evaluations.length === 1 && (
                       <p>
                         Recorded {words(detail.evaluations[0].metric)} ·{" "}
-                        {fmt(detail.evaluations[0].value, true)} against a{" "}
-                        {fmt(detail.evaluations[0].threshold, true)} sample limit
+                        {fmt(detail.evaluations[0].value, c.metric !== "stop_count")} against a{" "}
+                        {fmt(detail.evaluations[0].threshold, c.metric !== "stop_count")} sample limit
                       </p>
                     )}
                     <p>
@@ -1352,7 +1352,7 @@ function App() {
                       )}
                     {allowed.includes("approve") && !detail!.verification_candidates.length && (
                       <p className="coverage-warning" role="status">
-                        No eligible post-action report. Add a note and escalate for human review.
+                        {c.metric==="quality_defect_percent" || c.metric==="stop_count" ? "Waiting for two consecutive, verified windows after the action. Escalate if evidence is missing." : "No eligible post-action report. Add a note and escalate for human review."}
                       </p>
                     )}
                     {!!allowed.length && (
@@ -1392,7 +1392,7 @@ function App() {
                               <option value="">Select verified report</option>
                               {detail!.verification_candidates.map((v) => (
                                 <option key={v.report_id} value={v.report_id}>
-                                  {date(v.starts_at)} · {fmt(v.value, true)} / {fmt(v.threshold, true)} ·{" "}
+                                  {date(v.starts_at)} · {fmt(v.value, c.metric !== "stop_count")} / {fmt(v.threshold, c.metric !== "stop_count")} ·{" "}
                                   {v.passed ? "passes" : "fails"}
                                 </option>
                               ))}
@@ -1459,8 +1459,8 @@ function App() {
                     {detail!.verifications.length ? (
                       detail!.verifications.map((v, i) => (
                         <p key={i} className="event">
-                          {fmt(v.value as Num, true)} versus {fmt(v.threshold as Num, true)} ·{" "}
-                          {v.passed ? "passed" : "failed"} · report {String(v.report_id)}
+                          {fmt(v.value as Num, c.metric !== "stop_count")} versus {fmt(v.threshold as Num, c.metric !== "stop_count")} ·{" "}
+                          {v.passed ? "passed" : "failed"} · {v.evaluations ? "two windows, last shown" : "report"} {String(v.report_id)}
                         </p>
                       ))
                     ) : (

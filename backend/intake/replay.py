@@ -5,7 +5,7 @@ from datetime import timedelta
 import sqlite3
 from statistics import mean
 from contextlib import closing
-from backend.ingestion.stop_windows import stop_windows
+from backend.ingestion.stop_windows import stop_windows, summarize
 from backend.ingestion.fleet import PROFILES
 from backend.reference.catalog import verdict
 from .fixtures import START, END, SCENARIOS, export, jobs, source
@@ -120,6 +120,19 @@ def analyse(machine, batches):
                     defects=quality["defects"],
                 )
             )
+    quarters = []
+    if any(j.feed == "waste" and j.end - j.start == 15 * MINUTE for j, _ in batches):
+        for i in range(12):
+            a = START + 15 * i * MINUTE
+            b = a + 15 * MINUTE
+            quarters.append(
+                dict(
+                    start=a,
+                    waste=metric(collect("waste", a, b), "waste"),
+                    quality=metric(collect("quality", a, b), "quality"),
+                    stop=summarize(sorted(spans), a, b),
+                )
+            )
     outcome = (
         verdict(points)
         if stops["overall"]["coverage_complete"]
@@ -159,6 +172,7 @@ def analyse(machine, batches):
         )
     return dict(
         hours=hours,
+        quarters=quarters,
         quality=q,
         waste=w,
         stops=stops,
@@ -216,10 +230,11 @@ def report(db, plan):
     )
 
 
-@lru_cache(maxsize=6)
-def rehearsal(scenario):
+@lru_cache(maxsize=12)
+def rehearsal(scenario, minutes=60):
+    require(minutes in (15, 60), "unsupported_interval")
     require(scenario in SCENARIOS, "scenario")
-    plan = jobs(scenario == "sparse")
+    plan = jobs(scenario == "sparse", minutes)
     payloads = {j.key: export(j, scenario == "persistent") for j in plan}
     late = next(j for j in plan if j.feed == "quality" and j.end == END)
     if scenario in ("missing", "recovered"):

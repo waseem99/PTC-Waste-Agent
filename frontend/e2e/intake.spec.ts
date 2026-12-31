@@ -12,7 +12,9 @@ test("Intake | four machines, late and failed evidence, independent review and s
   const section = page.getByRole("region", { name: "Report intake" });
   for (const i of [1, 2, 4, 3]) {
     await page.getByRole("button", { name: "Home", exact: true }).click();
-    await page.getByRole("button", { name: new RegExp("^LINE" + i + " ") }).click();
+    await page
+      .getByRole("button", { name: new RegExp("^LINE" + i + " ") })
+      .click();
     await intake.click();
     await expect(section).toContainText("LINE" + i + " / Report intake");
     await expect(section).toContainText("Independent review required");
@@ -22,6 +24,37 @@ test("Intake | four machines, late and failed evidence, independent review and s
   await expect(section).toContainText("30 simulated days");
   mkdirSync("test-results/screenshots", { recursive: true });
   await page.screenshot({ path: "test-results/screenshots/intake.png" });
+  const inbox = section.getByRole("article", { name: "Specialist alerts" });
+  await inbox.getByRole("button", { name: "Acknowledge alert" }).click();
+  await expect(
+    inbox.getByRole("button", { name: "Acknowledged", exact: true }),
+  ).toBeDisabled();
+  await inbox.getByRole("button", { name: "Simulate follow-up" }).click();
+  await expect(inbox).toContainText("Next two windows");
+  await inbox.getByRole("button", { name: "Inspect layout" }).click();
+  await page.getByRole("button", { name: "Explore 3D layout" }).click();
+  const layout = page.getByRole("region", {
+    name: "Illustrative equipment layout",
+  });
+  const knife = layout.getByRole("button", { name: /Knife unit/ });
+  await knife.click();
+  await expect(knife).toHaveAttribute("aria-pressed", "true");
+  await page.screenshot({ path: "test-results/screenshots/equipment123.png" });
+  await intake.click();
+  await section.getByRole("button", { name: "15 min", exact: true }).click();
+  await expect(section).toContainText("Quarter-hour detail");
+  await expect(section.getByRole("row")).toHaveCount(14);
+  await inbox.getByText("Adjust training limits").click();
+  for (const [label, value] of [
+    ["Quality warning (%)", "10"],
+    ["Quality critical (%)", "15"],
+    ["Stop warning", "2"],
+    ["Stop critical", "3"],
+  ]) {
+    await inbox.getByLabel(label, { exact: true }).fill(value);
+  }
+  await inbox.getByRole("button", { name: "Apply to LINE3" }).click();
+  await expect(inbox).toContainText("All monitored windows");
   const select = section.getByRole("combobox");
   for (const [key, check] of [
     ["missing", "Awaiting evidence"],
@@ -38,13 +71,23 @@ test("Intake | four machines, late and failed evidence, independent review and s
   expect(
     await page
       .locator(".ah-tabs button")
-      .evaluateAll((ns) => new Set(ns.map((n) => n.getBoundingClientRect().top)).size),
+      .evaluateAll(
+        (ns) => new Set(ns.map((n) => n.getBoundingClientRect().top)).size,
+      ),
   ).toBe(2);
   await expect(section).toContainText("Late report recovered");
   await section.getByText(/Collection log/).click();
   await expect(section).toContainText("duplicate");
   await expect(section).toContainText("retry");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
-  await section.getByRole("button", { name: "Review checks in Action library" }).click();
-  await expect(page.getByRole("region", { name: "Private action library" })).toContainText("LINE3");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBeTruthy();
+  await section
+    .getByRole("button", { name: "Review checks in Action library" })
+    .click();
+  await expect(
+    page.getByRole("region", { name: "Private action library" }),
+  ).toContainText("LINE3");
 });

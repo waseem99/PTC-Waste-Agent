@@ -137,7 +137,7 @@ export default function AgentPanel({
             {view.messages.length ? (
               view.messages.map((m) => (
                 <div key={m.sequence} className={"agent-message " + m.speaker}>
-                  <b>{speaker[m.speaker]}</b>
+                  <b>{m.metadata.specialist === "Sentinel" ? "Sentinel · Quality Agent" : speaker[m.speaker]}</b>
                   <p>{m.text}</p>
                   {m.metadata.evaluation_id != null && (
                     <small>Evaluation: {String(m.metadata.evaluation_id)}</small>

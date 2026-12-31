@@ -1,3 +1,4 @@
+import { LayoutView } from "./LayoutView";
 import type { Tracked } from "./coordination";
 import type { Notes } from "./partnership";
 import { StandardCheck, stationStatus } from "./ReviewFlow";
@@ -212,6 +213,7 @@ export function Equipment({
   record: (r: Reading) => void;
 }) {
   const index = notes.station;
+  const [solid,showSolid]=useState(false);
   const [raw, set] = useState(""),
     [editing, edit] = useState(false);
   const voice = useVoice();
@@ -256,7 +258,8 @@ export function Equipment({
     <div className="ah-repair">
       <div>
         <div className="ah-kicker">{name} / Process schematic</div>
-        <Schematic notes={notes} index={index} choose={reset} />
+        <div className="layout123"><button type="button" aria-pressed={solid} onClick={()=>showSolid(!solid)}>{solid ? "Show schematic" : "Explore 3D layout"}</button></div>
+        {solid ? <LayoutView stations={stations.map(s=>s.name)} selected={index} choose={reset}/> : <Schematic notes={notes} index={index} choose={reset} />}
         <div className="joint-detail" data-result={stationStatus(notes, index)}>
           <svg viewBox="0 0 140 68" role="img" aria-label={s.name + " sample detail"}>
             <rect x="1" y="1" width="138" height="66" rx="9" fill="#07131f" />
