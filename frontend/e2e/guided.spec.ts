@@ -26,8 +26,8 @@ test("Unified investigation | trend, scope, automatic verification and recurrenc
   const home = page.getByRole("region", { name: "Operator conversation" });
   await expect(home).toContainText("training target");
   await shot("home");
-  await b("24h forecast").click();
-  await expect(home.getByText(/unresolved →/)).toHaveCount(4);
+  await ask("Show 24h forecast for all lines");
+  await expect(home.getByLabel("Waste cycle chart")).toHaveCount(4);
   await page.setViewportSize({ width: 1280, height: 1200 });
   await shot("forecast");
   await ask("Show the last 24 hour defect trend for LINE1");

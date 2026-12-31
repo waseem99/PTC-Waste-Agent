@@ -12,6 +12,7 @@ type Listener = {
 type Support = { SpeechRecognition?: new () => Listener; webkitSpeechRecognition?: new () => Listener };
 export function useVoice() {
   const [language, selectLanguage] = useState("en-US");
+  const [caption, subtitle] = useState("");
   const [notice, warn] = useState(""),
     [listening, listen] = useState(false),
     [playing, play] = useState(false);
@@ -39,9 +40,10 @@ export function useVoice() {
     window.speechSynthesis?.getVoices();
     return stop;
   }, []);
-  function speak(text: string, technical: boolean, next?: () => void) {
+  function speak(text: string, technical: boolean, next?: () => void, quality = false) {
     stop();
     warn("");
+    subtitle(text.slice(0, 540));
     const synth = window.speechSynthesis;
     function unavailable() {
       play(false);
@@ -64,7 +66,14 @@ export function useVoice() {
         const speech = new SpeechSynthesisUtterance(text.slice(0, 540));
         speech.voice = voices[index];
         speech.lang = speech.voice.lang;
-        speech.pitch = technical ? 0.86 : 1.04;
+        speech.pitch = technical ? 0.86 : quality ? 1.13 : 1.04;
+        speech.onboundary = (e) => {
+          if (speaking.current !== speech || e.charIndex == null) return;
+          const excerpt = text.slice(0, 540);
+          const start = excerpt.lastIndexOf(" ", Math.max(0, e.charIndex - 34)) + 1;
+          const end = excerpt.indexOf(" ", e.charIndex + 60);
+          subtitle(excerpt.slice(e.charIndex < 34 ? 0 : start, end < 0 ? undefined : end));
+        };
         speech.rate = technical ? 0.93 : 1;
         speech.onend = () => {
           if (speaking.current !== speech) return;
@@ -133,7 +142,7 @@ export function useVoice() {
       warn("On-device recognition unavailable. Type your question instead.");
     }
   }
-  return { language, selectLanguage, speak, stop, dictate, notice, listening, playing };
+  return { caption, language, selectLanguage, speak, stop, dictate, notice, listening, playing };
 }
 export function Voice({
   voice,

@@ -142,3 +142,10 @@ Site mapping, final thresholds, equipment geometry and live acceptance remain op
 [ADR 0053](adr/0053-unified-investigation.md) covers a single operator conversation,
 on-demand projections and automatic training checks with independent verification.
 Actual operational feeds and forecast calibration remain outside synthetic acceptance.
+
+### WA-024 / WA-026 / WA-027 · Operator command center
+
+[ADR 0054](adr/0054-operator-command-center.md) defines the 24 synthetic checks.
+[Home](uat/command-home.jpg), [forecast](uat/command-cycle.jpg),
+[guided check](uat/command-guide.jpg) and [phone](uat/command-mobile.jpg)
+use invented data and geometry. Operational calibration remains separate.
