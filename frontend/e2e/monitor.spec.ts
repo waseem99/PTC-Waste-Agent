@@ -18,16 +18,27 @@ test("An idle breach hands off once without starting a case", async ({
     if (r.method() !== "GET") writes.push(r.url());
   });
   await show(page);
-  await expect(page.getByText(/Technical in \d+s/)).toBeVisible({
+  await expect(page.getByText(/Quality in \d+s/)).toBeVisible({
     timeout: 15000,
   });
   if (process.env.LOCAL_VIEW_REVIEW !== "1") {
     mkdirSync("test-results/screenshots", { recursive: true });
     await page.screenshot({ path: "test-results/screenshots/shift-auto.png" });
   }
+  await expect(page.getByLabel("Defect diagnosis")).toBeVisible({
+    timeout: 16000,
+  });
+  await expect(page.locator(".uc.command")).toHaveAttribute(
+    "data-agent",
+    "Quality",
+  );
+  await expect(page.getByLabel("Defect diagnosis")).toContainText(
+    "2 above target",
+  );
+  await button(page, "Review manually").click();
   await expect(
     page.getByRole("dialog", { name: "Technical check" }),
-  ).toBeVisible({ timeout: 16000 });
+  ).toBeVisible();
   await expect(page.getByLabel("Machine", { exact: true })).toHaveValue(
     "DEMO-03",
   );
@@ -36,7 +47,7 @@ test("An idle breach hands off once without starting a case", async ({
   ).toHaveAttribute("data-agent", "Technical");
   await expect(page.getByText(/checked the Action Library/)).toBeVisible();
   await button(page, "← Back").click();
-  await expect(page.getByText(/Technical in \d+s/)).toHaveCount(0);
+  await expect(page.getByText(/Quality in \d+s/)).toHaveCount(0);
   expect(writes).toEqual([]);
 });
 test("Monitoring follows the operator without taking over a comparison or draft", async ({
@@ -49,7 +60,7 @@ test("Monitoring follows the operator without taking over a comparison or draft"
   await expect(watch).toContainText("D-A");
   await page.getByLabel("Ask the assistant").fill("Keep this draft");
   await expect(page.getByLabel("Line waste comparison")).toBeVisible();
-  await expect(page.getByText(/Technical in \d+s/)).toHaveCount(0);
+  await expect(page.getByText(/Quality in \d+s/)).toHaveCount(0);
   await expect(page.getByLabel("Ask the assistant")).toHaveValue(
     "Keep this draft",
   );
@@ -65,6 +76,8 @@ test("Monitoring follows the operator without taking over a comparison or draft"
   await button(page, "Workspace").click();
   await expect(global).toBeVisible();
   await global.click();
+  await expect(page.getByLabel("Defect diagnosis")).toBeVisible();
+  await button(page, "Review manually").click();
   await expect(
     page.getByRole("dialog", { name: "Technical check" }),
   ).toBeVisible();
@@ -241,6 +254,10 @@ test("Quality can lead a handover, preselect a supported route and recover with 
   await show(page);
   const home = page.getByRole("region", { name: "Operator conversation" });
   await expect(home.getByRole("alert")).toContainText("Quality · LINE2");
+  await expect(home).toHaveAttribute("data-panel", "quality", {
+    timeout: 21000,
+  });
+  await button(page, "Investigate quality").click();
   await expect(
     home.getByRole("dialog", { name: "Technical check" }),
   ).toBeVisible({ timeout: 21000 });
@@ -272,5 +289,5 @@ test("Quality can lead a handover, preselect a supported route and recover with 
   await expect(home.getByRole("alert")).toContainText("Quality · LINE2");
   await expect(home).toHaveAttribute("data-state", "calm");
   await button(page, "Dismiss alert").click();
-  await expect(page.getByText(/Technical in \d+s/)).toHaveCount(0);
+  await expect(page.getByText(/Quality in \d+s/)).toHaveCount(0);
 });

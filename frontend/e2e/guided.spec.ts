@@ -24,7 +24,7 @@ test("Unified investigation | trend, scope, automatic verification and recurrenc
   };
   await start();
   const home = page.getByRole("region", { name: "Operator conversation" });
-  await expect(home).toContainText("training target");
+  await expect(home.locator(".locator")).toContainText("LINE3");
   await shot("home");
   await ask("Show 24h forecast for all lines");
   await expect(home.getByLabel("Waste cycle chart")).toHaveCount(4);
@@ -33,7 +33,8 @@ test("Unified investigation | trend, scope, automatic verification and recurrenc
   await ask("Show the last 24 hour defect trend for LINE1");
   await expect(home).toContainText("16 of 24 hours observed");
   await b("← Back").click();
-  await b("Investigate LINE1").click();
+  await b("Technical Agent").click();
+  await b("Inspect").click();
   await b("Check it with me").click();
   await b("Channel 1").click();
   await b("Sample issue").click();
@@ -42,6 +43,10 @@ test("Unified investigation | trend, scope, automatic verification and recurrenc
   await expect(home).toContainText("Source standard");
   await home.getByLabel("Reading").fill("5");
   await b("Check reading").click();
+  await expect(b("Action completed in rehearsal")).toBeDisabled();
+  await page.getByLabel("New reading").fill("4");
+  await expect(b("Action completed in rehearsal")).toBeDisabled();
+  await page.getByLabel("New reading").fill("2");
   await b("Action completed in rehearsal").click();
   await expect(home).toContainText("Awaiting evidence");
   await expect(home.getByLabel("Rehearsal progress")).toContainText(
@@ -69,7 +74,8 @@ test("Unified investigation | trend, scope, automatic verification and recurrenc
   await home
     .getByLabel("Machine", { exact: true })
     .selectOption({ label: "LINE1" });
-  await b("Investigate LINE1").click();
+  await b("Technical Agent").click();
+  await b("Inspect").click();
   await home.getByText(/Resume a rehearsal/).click();
   await home
     .getByRole("button", {
@@ -116,7 +122,8 @@ test("Persistence routes to the next check without model calls", async ({
   await page.goto("/#/studio");
   await expect(b("Agent home").or(b("All tools"))).toBeVisible();
   if (await b("Agent home").isVisible()) await b("Agent home").click();
-  await b("Investigate LINE3").click();
+  await b("Technical Agent").click();
+  await b("Inspect").click();
   await b("Check it with me").click();
   await page.getByLabel("Ask the assistant").fill("Channel 2 Sample issue");
   await b("Send").click();
@@ -126,6 +133,10 @@ test("Persistence routes to the next check without model calls", async ({
   await b("Sample issue").click();
   await page.getByLabel("Reading", { exact: false }).fill("6");
   await b("Check reading").click();
+  await expect(b("Action completed in rehearsal")).toBeDisabled();
+  await page.getByLabel("New reading").fill("4");
+  await expect(b("Action completed in rehearsal")).toBeDisabled();
+  await page.getByLabel("New reading").fill("2");
   await b("Action completed in rehearsal").click();
   await expect(page.getByText("Dial · Inspect")).toBeVisible({
     timeout: 20000,
@@ -154,6 +165,7 @@ test("Conversation and planner use the visible six-hour shift", async ({
   await expect(b("Agent home").or(b("All tools"))).toBeVisible();
   if (await b("Agent home").isVisible()) await b("Agent home").click();
   const home = page.getByRole("region", { name: "Operator conversation" });
+  await b("Status").click();
   await expect(home).toContainText("10:00 – 2020-01-01 16:00 UTC");
   const ask = async (text: string) => {
     await home.getByLabel("Ask the assistant").fill(text);

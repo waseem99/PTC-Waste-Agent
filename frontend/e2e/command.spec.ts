@@ -57,16 +57,16 @@ test("command center | isolated requests, presence, alerts, trend and handoff", 
   await page.goto("/#/studio");
   await expect(b("Agent home").or(b("All tools"))).toBeVisible();
   if (await b("Agent home").isVisible()) await b("Agent home").click();
-  await expect(home.getByLabel("Floor waste")).toContainText("%");
-  await expect(home.getByLabel("24h closing forecast")).toContainText("%");
+  await expect(home.getByLabel("Floor waste")).toHaveCount(0);
+  await expect(home.getByLabel("Waste cycle chart")).toHaveCount(0);
   await expect(home).toHaveAttribute("data-state", "alert");
   await expect(home.getByRole("alert")).toContainText("LINE3");
   await expect(home.locator(".uc-response")).toHaveCount(0);
+  await shot("home");
+  await ask("Show status of all lines");
   await expect(home.getByLabel("Floor waste")).toContainText("3.54%");
   await expect(home.getByLabel("24h closing forecast")).toContainText("3.68%");
   await expect(home.getByLabel("Stops vs target")).toContainText("1 / 4");
-  await expect(home.getByRole("alert")).toContainText("D-A");
-  await shot("home");
   await ask("Show me current waste of all LINE lines");
   await expect(
     home.getByLabel("Line waste comparison").getByRole("listitem"),
@@ -81,6 +81,8 @@ test("command center | isolated requests, presence, alerts, trend and handoff", 
   await ask("Bring up Quality Agent");
   await expect(home).toHaveAttribute("data-agent", "Quality");
   await expect(home.getByRole("alert")).toContainText("D-A");
+  await b("Investigate quality").click();
+  await expect(home).toHaveAttribute("data-panel", "quality");
   await b("Investigate quality").click();
   await expect(home).toHaveAttribute("data-agent", "Technical");
   await expect(home.getByLabel("Inspection zone")).toBeVisible();
@@ -98,11 +100,11 @@ test("command center | isolated requests, presence, alerts, trend and handoff", 
   await ask("Send Waste Agent");
   await expect(home).toHaveAttribute("data-agent", "Waste");
   await b("Dismiss alert").click();
-  await expect(home.getByRole("alert")).not.toContainText("Waste · LINE3");
+  await expect(home.getByRole("alert")).toHaveCount(0);
   await ask("What is the current floor waste?");
   await expect(home.locator(".uc-response")).toContainText("3.54%");
   await ask("Send Waste Agent");
-  await expect(home.getByRole("alert")).not.toContainText("Waste · LINE3");
+  await expect(home.getByRole("alert")).toHaveCount(0);
   await ask("Send Technical Agent");
   await expect(home).toHaveAttribute("data-agent", "Technical");
   await b("Resume investigation").click();
@@ -158,7 +160,8 @@ test("local voice confirms the transcript before switching and captions the acti
   await expect(b("Agent home").or(b("All tools"))).toBeVisible();
   if (await b("Agent home").isVisible()) await b("Agent home").click();
   const home = page.getByRole("region", { name: "Operator conversation" });
-  await expect(home.getByLabel("Stops vs target")).toContainText("1 / 4");
+  await expect(home.locator(".locator")).toContainText("LINE3");
+  await expect(home.getByRole("alert")).toContainText("LINE3");
   await b("Start voice").click();
   await expect(home.getByLabel("Ask the assistant")).toHaveValue(
     "Bring up Quality Agent",

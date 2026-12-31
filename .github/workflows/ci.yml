@@ -130,6 +130,13 @@ jobs:
             npm --prefix frontend run build
             bash "qa/run_${SUITE}.sh"
           fi
+      - name: Attach the synthetic operator walkthrough
+        if: success() && matrix.suite == 'equipment_views'
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-operator-walkthrough
+          path: frontend/test-results/screenshots/journey-*.png
+          retention-days: 7
   # Keep the existing release receipt key. All independent browser jobs must pass.
   browser:
     runs-on: ubuntu-24.04

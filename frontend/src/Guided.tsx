@@ -97,7 +97,16 @@ export function useGuidance(enabled: boolean, machine: string) {
   return { state, busy, err, c, cases, send, pick, ask, refresh, machine };
 }
 type Guide = ReturnType<typeof useGuidance>;
-function Reading({ g, r }: { g: Guide; r: Case["current"] }) {
+function Reading({
+  g,
+  r,
+  drafts,
+}: {
+  g: Guide;
+  r: Case["current"];
+  drafts: Map<string, string>;
+}) {
+  const prefix = g.c!.id + "/" + g.c!.rev + "/" + r.id + "/";
   const unit = r.rule.unit || "";
   const check = (value: string, outer = "") =>
     g.send("check", { value, unit, outer });
@@ -129,6 +138,8 @@ function Reading({ g, r }: { g: Guide; r: Case["current"] }) {
               {r.paired ? (n === "reading" ? "Inner" : "Outer") : "Reading"}{" "}
               <input
                 name={n}
+                defaultValue={drafts.get(prefix + n) || ""}
+                onChange={(e) => drafts.set(prefix + n, e.currentTarget.value)}
                 inputMode="decimal"
                 required
                 pattern="[0-9]{1,7}([.][0-9]{1,6})?"
@@ -151,8 +162,16 @@ const rate = (p: Case["points"][number]) =>
   pct((100 * p.waste) / p.production) +
   " · defects " +
   pct((100 * p.defects) / p.sample);
-function Zone({ atlas, part }: { atlas: Atlas; part?: string }) {
-  const [zoom, set] = useState(true),
+function Zone({
+  atlas,
+  part,
+  parts,
+}: {
+  atlas: Atlas;
+  part?: string;
+  parts: string[];
+}) {
+  const [zoom, set] = useState(false),
     [failed, fail] = useState(false);
   const matches = (f: { name: string }) =>
     part && cleanName(f.name) === cleanName(part);
@@ -167,6 +186,12 @@ function Zone({ atlas, part }: { atlas: Atlas; part?: string }) {
   const point = candidates.length === 1 ? candidates[0] : null;
   const area =
     part && !point && view === schematic ? atlas.areaFor(part) : undefined;
+  useEffect(() => {
+    if (!point || window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+      return;
+    const h = window.setTimeout(() => set(true), 650);
+    return () => window.clearTimeout(h);
+  }, [point?.name, part]);
   const left = (point?.x ?? (area ? area.x + area.width / 2 : 0.5)) * 100 + "%",
     top = (point?.y ?? (area ? area.y + area.height / 2 : 0.5)) * 100 + "%";
   return (
@@ -182,14 +207,15 @@ function Zone({ atlas, part }: { atlas: Atlas; part?: string }) {
                 : "Machine overview"
           }
           aria-pressed={zoom}
-          onClick={() => set(!zoom)}
+          disabled={!point}
+          onClick={() => {
+            if (point) set(!zoom);
+          }}
         >
           <span
             style={{
               transformOrigin: left + " " + top,
-              transform: zoom
-                ? "scale(" + (point || area ? 1.8 : 1.1) + ")"
-                : "none",
+              transform: zoom ? "scale(1.8)" : "none",
             }}
           >
             <img
@@ -197,6 +223,40 @@ function Zone({ atlas, part }: { atlas: Atlas; part?: string }) {
               src={"/api/v1/studio/equipment-views/" + view.key}
               onError={() => fail(true)}
             />
+            {view === schematic &&
+              parts
+                .filter((n) => n !== part)
+                .map((n) => {
+                  const points = view.features.filter(
+                    (f) => cleanName(f.name) === cleanName(n),
+                  );
+                  const area = atlas.areaFor(n);
+                  if (points.length === 1)
+                    return (
+                      <i
+                        key={n}
+                        className="other-point"
+                        title={n}
+                        style={{
+                          left: points[0].x * 100 + "%",
+                          top: points[0].y * 100 + "%",
+                        }}
+                      />
+                    );
+                  return area ? (
+                    <span
+                      key={n}
+                      className="other-area"
+                      title={n + " · approximate"}
+                      style={{
+                        left: area.x * 100 + "%",
+                        top: area.y * 100 + "%",
+                        width: area.width * 100 + "%",
+                        height: area.height * 100 + "%",
+                      }}
+                    />
+                  ) : null;
+                })}
             {point && <i style={{ left, top }} />}
             {area && <AreaBox area={area} />}
           </span>
@@ -204,6 +264,13 @@ function Zone({ atlas, part }: { atlas: Atlas; part?: string }) {
       ) : (
         <small>View unavailable</small>
       )}
+      <div className="parts">
+        {parts.map((n) => (
+          <small data-active={part === n} key={n}>
+            {n}
+          </small>
+        ))}
+      </div>
       <figcaption>
         {!view || failed
           ? "No location shown"
@@ -214,12 +281,94 @@ function Zone({ atlas, part }: { atlas: Atlas; part?: string }) {
               : part
                 ? "Location unconfirmed · overview"
                 : "Machine overview"}
-        {view && !failed && " · " + (zoom ? "Full view" : "Zoom in")}
+        {view && !failed && point && " · " + (zoom ? "Full view" : "Zoom in")}
       </figcaption>
     </figure>
   );
 }
+function Recheck({
+  r,
+  complete,
+  drafts,
+  prefix,
+}: {
+  r: Case["current"];
+  complete: () => void;
+  drafts: Map<string, string>;
+  prefix: string;
+}) {
+  const [ok, confirm] = useState(false);
+  const [values, record] = useState<string[]>(() =>
+    [0, 1].map((i) => drafts.get(prefix + i) || ""),
+  );
+  const rule = r.rule as typeof r.rule & {
+    low?: string;
+    high?: string;
+    due?: string;
+  };
+  const pair = r.paired ? ["Inner", "Outer"] : ["Reading"];
+  const numeric = !!rule.unit && ["range", "interval"].includes(rule.kind);
+  if (!r.action.trim() || (!numeric && rule.kind !== "check"))
+    return <p>Missing action or limit. Request a technical review.</p>;
+  const ready = numeric
+    ? pair.every((_, i) => /^\d{1,7}(?:\.\d{1,6})?$/.test(values[i] || ""))
+    : ok;
+  const pass =
+    ready &&
+    (!numeric ||
+      pair.every((_, i) =>
+        rule.kind === "range"
+          ? Number(rule.low) <= Number(values[i]) &&
+            Number(values[i]) <= Number(rule.high)
+          : Number(values[i]) < Number(rule.due),
+      ));
+  return (
+    <div className="repeat">
+      <strong>Recheck · {r.reference}</strong>
+      {numeric ? (
+        pair.map((v, i) => (
+          <label key={v}>
+            New {v.toLowerCase()}{" "}
+            <input
+              inputMode="decimal"
+              value={values[i] || ""}
+              onChange={(e) => {
+                const next = values.slice();
+                next[i] = e.target.value;
+                drafts.set(prefix + i, next[i]);
+                record(next);
+              }}
+            />{" "}
+            {rule.unit}
+          </label>
+        ))
+      ) : (
+        <label>
+          <input
+            type="checkbox"
+            checked={ok}
+            onChange={(e) => confirm(e.target.checked)}
+          />{" "}
+          Rechecked on standard
+        </label>
+      )}
+      {ready && (
+        <small>
+          {pass
+            ? "Recheck OK · verify with new reports"
+            : "Still outside standard · recheck or escalate"}
+        </small>
+      )}
+      <button disabled={!pass} className="uc-primary" onClick={complete}>
+        Action completed in rehearsal
+      </button>
+    </div>
+  );
+}
 export function Guided({
+  drafts,
+  dictated,
+  linked,
   route,
   suggestion,
   g,
@@ -227,6 +376,9 @@ export function Guided({
   atlas,
   tag,
 }: {
+  drafts: Map<string, string>;
+  dictated: number;
+  linked: boolean;
   route: { channel: number; family: string };
   suggestion?: import("./incidents").Route;
   g: Guide;
@@ -235,7 +387,7 @@ export function Guided({
   tag: string;
 }) {
   const { state, c, send, machine } = g;
-  const [checked, confirm] = useState(!!c);
+  const [checked, confirm] = useState(!!c || linked);
   const [hint, setHint] = useState(route.family);
   const [channel, ch] = useState(route.channel),
     [stream, choose] = useState("normal");
@@ -247,6 +399,15 @@ export function Guided({
     ...new Set(rows.filter((r) => r.channel === channel).map((r) => r.family)),
   ];
   const r = c?.current;
+  const [located, confirmLocation] = useState("");
+  const locationKey = c ? JSON.stringify([c.id, c.rev, c.row]) : "";
+  const precise =
+    r &&
+    atlas
+      .matching(r.part)
+      ?.features.filter((p) => cleanName(p.name) === cleanName(r.part))
+      .length === 1;
+  const needsConfirmation = !!r && !precise && located !== locationKey;
   useEffect(() => {
     if (r && !atlas.locate(r.part)) atlas.select("");
   }, [c?.id, r?.id, atlas.views]);
@@ -255,8 +416,28 @@ export function Guided({
   const result = last?.op === "check" ? c?.history.at(-1)?.result : undefined;
   return (
     <div className="technical">
-      <Zone atlas={atlas} part={r?.part} key={r?.id} />
+      <div className="diagram">
+        <small>{machine} · Transformation points</small>
+        <Zone
+          atlas={atlas}
+          part={r?.part}
+          key={r?.id}
+          parts={[
+            ...new Set(
+              rows
+                .filter(
+                  (a) =>
+                    a.channel ===
+                      (c?.channel || proposed?.channel || channel) &&
+                    a.family === (c?.family || proposed?.family || hint),
+                )
+                .map((a) => a.part),
+            ),
+          ]}
+        />
+      </div>
       <fieldset
+        key={c ? c.id + c.row + c.status : "select"}
         role="dialog"
         aria-label="Technical check"
         disabled={g.busy}
@@ -286,7 +467,9 @@ export function Guided({
                   {proposed.channel ? " · Channel " + proposed.channel : ""}
                 </b>
                 <small>
-                  Report and library match · Confirm against your sample
+                  {linked
+                    ? "Selected for this rehearsal · Confirm your observation"
+                    : "Report and library match · Confirm against your sample"}
                 </small>
                 <button
                   onClick={() => {
@@ -422,7 +605,9 @@ export function Guided({
               </h3>
               {c.status === "Inspect" && (
                 <>
-                  <p>Possible cause · {r.cause}</p>
+                  <small>
+                    Step {c.history.length + 1} · Possible cause · {r.cause}
+                  </small>
                   <p>{r.inspection}</p>
                   <strong>Standard · {r.reference}</strong>
                   {r.flags.length > 0 && (
@@ -431,19 +616,36 @@ export function Guided({
                       use.
                     </p>
                   )}
-                  {c.mine && <Reading key={r.id} g={g} r={r} />}
+                  {c.mine && needsConfirmation && (
+                    <div className="uc-row">
+                      <button onClick={() => confirmLocation(locationKey)}>
+                        Confirm component location
+                      </button>
+                      <button onClick={() => send("escalate")}>
+                        Location unclear · Request review
+                      </button>
+                    </div>
+                  )}
+                  {c.mine && !needsConfirmation && (
+                    <Reading
+                      key={r.id + "/" + dictated}
+                      drafts={drafts}
+                      g={g}
+                      r={r}
+                    />
+                  )}
                 </>
               )}
               {c.status === "Deviation" && (
                 <>
                   <p>Next action for review · {r.action}</p>
                   {c.mine && (
-                    <button
-                      className="uc-primary"
-                      onClick={() => send("complete")}
-                    >
-                      Action completed in rehearsal
-                    </button>
+                    <Recheck
+                      r={r}
+                      drafts={drafts}
+                      prefix={locationKey + "/recheck/"}
+                      complete={() => send("complete")}
+                    />
                   )}
                 </>
               )}
@@ -513,7 +715,11 @@ export function Guided({
                     "Awaiting evidence",
                     "Independent review required",
                   ].includes(c.status) && (
-                    <button onClick={() => send("escalate")}>Escalate</button>
+                    <button onClick={() => send("escalate")}>
+                      {c.status === "Deviation"
+                        ? "Still persists · Escalate"
+                        : "Escalate"}
+                    </button>
                   )}
               </div>
             </>
