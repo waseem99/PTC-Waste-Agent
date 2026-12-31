@@ -1,3 +1,4 @@
+import { Startup } from "./Startup";
 import { BookReview } from "./BookReview";
 import Factory from "./Factory";
 import { Drilldown, Review } from "./Review";
@@ -203,8 +204,8 @@ function App() {
     return () => window.removeEventListener("hashchange", back);
   }, []);
   useEffect(() => {
-    document.title = screens[tab][1] + " · Waste Agent";
-  }, [tab]);
+    if (workspace) document.title = screens[tab][1] + " · Waste Agent";
+  }, [tab, workspace]);
   const [caseId, setCaseId] = useState(""),
     [detail, setDetail] = useState<Detail | null>(null),
     [role, setRole] = useState<Role>("manager");
@@ -593,6 +594,13 @@ function App() {
     tab === "analytics" ||
     tab === "studio" ||
     tab === "assistant";
+  if (!workspace) {
+    return <Startup failure={error || undefined} retry={() => {
+      setError("");
+      setBoot((n) => n + 1);
+    }} />;
+  }
+  const focused = !!workspace.operator_home && c?.origin !== "automatic";
   return (
     <div className="shell">
       <Sidebar
@@ -668,8 +676,7 @@ function App() {
               className="secondary refresh"
               disabled={busy}
               onClick={() => {
-                if (!workspace) setBoot((n) => n + 1);
-                else setRefresh((n) => n + 1);
+                setRefresh((n) => n + 1);
               }}
             >
               <RefreshCw size={14} /> Refresh
@@ -747,7 +754,6 @@ function App() {
             </p>
           )}
 
-          {!workspace && !error && <p role="status">Connecting…</p>}
           {workspace && !equipment.length && <p>No equipment configured.</p>}
           {nativeSelected && (
             <NativeEvidencePanel
@@ -775,7 +781,7 @@ function App() {
             </Suspense>
           )}
           {tab === "studio" && chat && current && range && !verified() && (
-            <Suspense fallback={<p>Opening operator console…</p>}>
+            <Suspense fallback={focused ? <Startup /> : <p>Opening operator console…</p>}>
               <Studio
                 azure={workspace?.assistant_azure===true && canWrite}
                 startFocused={workspace?.operator_home}
@@ -1564,6 +1570,7 @@ function Gate() {
     };
   }, []);
   if (ready) return <App />;
+  if (loading && !verified()) return <Startup />;
   async function login() {
     setLoading(true);
     setError("");

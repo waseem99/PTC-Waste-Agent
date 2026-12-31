@@ -1,3 +1,4 @@
+import { Startup } from "./Startup";
 import { AgentHome } from "./AgentHome";
 import { useEffect, useState, useRef } from "react";
 import { Activity as ActivityIcon, AudioLines, Expand, Minimize } from "lucide-react";
@@ -58,6 +59,8 @@ type Props = {
   open: (eq: string, id: string) => void;
 };
 export function Studio(p: Props) {
+  // Shift data and the line report window are independent reads.
+  const team = useTeam(p.role);
   const [rows, set] = useState<Row[]>([]),
     [pending, offer] = useState<Row[]>(),
     [error, fail] = useState(""),
@@ -97,6 +100,7 @@ export function Studio(p: Props) {
     <Console
       key={p.role + "/" + version}
       {...p}
+      team={team}
       liveRows={pending || rows}
       rows={rows}
       refresh={
@@ -110,11 +114,17 @@ export function Studio(p: Props) {
       }
       warning={error}
     />
+  ) : p.startFocused && !p.active ? (
+    <Startup failure={error || undefined} retry={() => {
+      fail("");
+      restart((n) => n + 1);
+    }} />
   ) : (
     <p>{error || "Reconciling line evidence…"}</p>
   );
 }
 function Console({
+  team,
   items,
   current,
   range,
@@ -128,7 +138,7 @@ function Console({
   liveRows,
   refresh,
   warning,
-}: Props & { rows: Row[]; liveRows: Row[]; refresh?: () => void; warning: string }) {
+}: Props & { team: ReturnType<typeof useTeam>; rows: Row[]; liveRows: Row[]; refresh?: () => void; warning: string }) {
   const [advanced,setAdvanced]=useState(false);
   const [home, setHome] = useState(!!startFocused && !active);
   const intro = opening(rows, range);
@@ -176,7 +186,6 @@ function Console({
     technical = view === "Diagnose",
     lib = useBook(row.machine.id, role);
   const fleet = useFleet(items, role);
-  const team = useTeam(role);
   const discussion = useRef<Discussion>(null);
   const agentDialog = useRef<import("./Inquiry").Dialog>(null);
   function inspectShift(packet: Packet) {
@@ -943,7 +952,12 @@ function Console({
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, [full]);
-  if (home && !team.data && !team.error && !refresh) return <p role="status">Checking shift reports…</p>;
+  if (home && (!team.data || team.error || warning)) {
+    return <Startup
+      failure={warning || (team.error ? "Couldn’t load shift reports." : undefined)}
+      retry={warning ? refresh : team.error ? team.reload : undefined}
+    />;
+  }
   if (home && !warning && !team.error && team.data) {
     const currentTeam = team.data;
     return (
