@@ -1,0 +1,57 @@
+import { test, expect } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+
+test("Named review on disposable fixture only", async ({ page }) => {
+  const go = async () => {
+    await page.goto("/#/studio");
+    const b = page.getByRole("button", { name: "Action library", exact: true });
+    const home = page.getByRole("button", { name: "Agent home", exact: true });
+    const tools = page.getByRole("button", { name: "All tools", exact: true });
+  await expect(home.or(tools)).toBeVisible();
+    if (await home.isVisible()) await home.click();
+    await tools.click();
+    await b.click();
+  };
+  await go();
+  const section = page.getByRole("region", { name: "Private action library" });
+  const click = async (name: string) => section.getByRole("button", { name, exact: true }).click();
+  const family = section.getByLabel("Defect family");
+  await family.selectOption({ index: 1 });
+  await expect(section).toContainText("Indicator");
+  mkdirSync("test-results/screenshots", { recursive: true });
+  const snap = async (v: string) =>
+    page.screenshot({ path: "test-results/screenshots/private-synthetic-" + v + ".png" });
+  await snap("map");
+  await click("Start investigation");
+  await click("Which standard?");
+  await expect(section).toContainText("Source standard · 1 - 3 mm");
+  await section.getByLabel("Observed reading").fill("4");
+  await click("Evaluate");
+  await click("Missing report");
+  await expect(section).toContainText("Awaiting evidence");
+  await click("Improvement");
+  await expect(section).toContainText("Another named reviewer");
+  await snap("case");
+  await page.setExtraHTTPHeaders({ "X-Test-Principal": "two" });
+  await page.reload();
+  await go();
+  await click("Cases (1)");
+  await section.getByLabel("Library case").selectOption({ index: 1 });
+  await click("Verify rehearsal outcome");
+  await expect(section).toContainText("Verified in rehearsal");
+  await click("Simulate recurrence");
+  await click("Outcomes");
+  await expect(section).toContainText("1 recurrences");
+  await click("Versions");
+  await expect(section).toContainText("16 machine paths");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await click("Investigate");
+  await family.selectOption({ index: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  await snap("mobile");
+  await page.setExtraHTTPHeaders({ "X-Test-Principal": "shared" });
+  await page.reload();
+  await page.getByRole("button", { name: "All tools", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Repair", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Action library", exact: true })).toHaveCount(0);
+});

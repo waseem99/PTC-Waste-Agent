@@ -1,0 +1,1 @@
+equipment_id,interval_start,interval_end,time_zone,source_revision,defect_code,selected_scope,delivery_status,expected_defect_count,actual_defect_count,delta_count,expected_inspected_count,actual_inspected_count,result,evidence_private,notes

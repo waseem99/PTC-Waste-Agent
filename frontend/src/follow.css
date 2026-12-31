@@ -1,0 +1,146 @@
+.studio .fp,
+.studio .fp-board {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.studio .fp {
+  padding: 14px 16px;
+  background: #102f40;
+  border: 1px solid #365862;
+  border-radius: 12px;
+  margin: 12px 0;
+}
+.fp-board {
+  margin: 24px 0;
+}
+.fp-lines,
+.fp-entry,
+.fp-report {
+  display: grid;
+  gap: 12px;
+  align-items: center;
+}
+.fp-report {
+  grid-template-columns: 65px minmax(0, 1fr) auto;
+  margin: 13px 0;
+  font-size: 13px;
+}
+.fp-bar {
+  height: 9px;
+  background: var(--tone);
+  border-radius: 4px;
+  margin-bottom: 4px;
+}
+.fp-report:first-of-type .fp-bar {
+  background: #ffc66e;
+}
+.fp-lines {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.fp-lines {
+  align-items: stretch;
+}
+.fp-lines b,
+.fp-lines span {
+  display: block;
+  margin-bottom: 5px;
+}
+.fp-lines strong {
+  font-size: clamp(16px, 1.6vw, 21px);
+  color: var(--tone);
+  display: block;
+}
+.fp-entry {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  border-top: 1px solid var(--edge);
+  padding: 12px 0;
+}
+.fp-entry .st-actions {
+  margin-top: 14px;
+}
+.fp-path {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.fp-path span {
+  display: block;
+  color: #c3dce5;
+}
+.fp-path:first-of-type b {
+  color: var(--tone);
+}
+.fp b {
+  line-height: 1.5;
+}
+.studio .fp small {
+  display: block;
+  margin-top: 4px;
+}
+@media (max-width: 800px) {
+  .fp-lines {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .fp-entry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fp-report {
+    grid-template-columns: 58px minmax(0, 1fr);
+  }
+  .fp-report strong {
+    grid-column: 2;
+  }
+}
+.ad-reply {
+  margin: 0 0 14px;
+}
+.ad-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.ad-values div,
+.ad-branch {
+  background: #123441;
+  border-left: 3px solid #6ee4c4;
+  border-radius: 6px;
+  padding: 12px 14px;
+  overflow-wrap: anywhere;
+}
+.ad-values strong,
+.ad-timeline strong {
+  display: block;
+  margin-top: 4px;
+}
+.ad-branch {
+  margin-bottom: 16px;
+}
+.ad-branch p {
+  margin: 6px 0;
+  line-height: 1.45;
+}
+.ad-timeline {
+  padding: 0 0 0 14px;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.ad-timeline li {
+  position: relative;
+  border-left: 1px solid #407080;
+  padding: 3px 0 14px 17px;
+}
+.ad-timeline li:before {
+  content: "";
+  position: absolute;
+  background: #6ee4c4;
+  left: -5px;
+  top: 12px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.ad-timeline strong {
+  color: #6ee4c4;
+  text-transform: capitalize;
+}

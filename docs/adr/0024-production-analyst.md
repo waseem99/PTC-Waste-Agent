@@ -1,0 +1,17 @@
+# 0024 · Synthetic production analysis
+
+Extends [0023](0023-decision-review.md) within the scoped synthetic workspace. The service owns state windows, reviewed observations and source currency. The assistant and Factory share deterministic functions. All operations added here are reads. The user must still name a machine and use the authorized workflow to act.
+
+## Interpretation
+
+- Compare the longest consecutive run across the full requested group. Withhold a winner when any required evaluation is incomplete. A change in plant waste rate is the sum of changes in each machine’s waste divided by the corresponding period’s plant production. This differs from the change in each machine’s own rate.
+- Review priority is a weighted average of within-group ordinal ranks. A machine earns one point for each peer with lower measured burden, half for ties. Divide by the number of other machines and express the result on a 0–100 scale. Lower MTBF means higher burden. Require coverage for every objective. Default to equal weights when multiple objectives are requested. Explicit chat weights must total 100%. UI weights are positive ratios with zero excluded. Scores are relative and do not estimate financial impact or causal probability.
+- Bind each percentage to a unique inventory entry in its own clause. Maintain affected machines separately from the denominator. A group-only question uses that displayed group. A plant scenario keeps every included machine in production. Unmentioned machines keep their waste. Preserve assumptions for explicit follow-ups. Refresh, role, date and machine changes clear the conversation.
+- Compute the largest permitted integer waste count at the requested basis-point goal. For a strict bound, subtract one from the product before integer division by 10,000. Round a required relative percentage up to two decimal places. For the fewest-machine illustration, exhaust the largest waste counts first until the target is reached. The sum of the largest k counts is an upper bound for any k machines, which makes this allocation minimal under the stated full-capacity assumption. This is a feasibility bound. The service cannot determine preventable waste.
+- Separate report hours by presence of unplanned downtime. Use the full incremental counts and aggregate tag occurrences within each group. Require current, matching report IDs, sources, counts and complete aligned hourly state coverage. Never infer root cause from a group difference.
+- Track observed changes on reviewed actions with comparable periods, original baseline evidence and both source versions current. Show recurrences independently across all recorded dates. A review is evidence about a recorded action. It does not establish that a particular chat recommendation was adopted.
+- Cases have no agreed due dates. Decline implicit overdue counts. A user-specified age uses the browser clock and UTC creation timestamps, all dates, strictly older than the cutoff. Open means the open status. Unresolved excludes closed. Suppress ranking on incomplete or unstable pagination and on histories above 1,000 cases per machine.
+
+## Boundaries and reversal
+
+Synthetic only. No model calls, case mutations, procedure changes, production data, new routes, permissions or infrastructure. No schema migration. The read response adds one boolean. Earlier clients ignore it. Restore the preceding application revision to reverse the changes. Live source acceptance, organization-specific prioritization, real due-date policy and release approval remain independent.

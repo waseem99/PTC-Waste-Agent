@@ -1,0 +1,9 @@
+# ADR 0016 — Enforce the custom Functions hold in the image
+
+Proposed for WA-037. Historical evidence from run 51058300611 showed 272 blocking matches on the custom image. Of those, 263 were Debian matches and nine belonged to the vendor Python runtime, host or extension bundles. The seven matches with reported fix versions were vendor components. The scanner reported a match count, which can include several locations for one advisory.
+
+Retain the entire host, application and dependency inventory for repeatable scans. Keep the vendor base and signed OS refresh. Build the existing application with a fixed custom-image hold. The disabled status is checked before connector selection, even with altered mode settings. Packaging exercises both override paths with networking disabled. A missing smoke receipt blocks paired validation. This guard limits application behavior and cannot patch the vendor host. Do not run the image outside the isolated security rehearsal.
+
+Use a disposable internal Docker network with Azurite and no published host ports. Probe health inside the container after startup and replacement. Keep key validation and anonymous denial. Require installed Debian package names and versions in the SBOM and evidence of the Debian scan feed for managed engineering review. Include unknown severity in the triage and human worklist alongside critical and high. Keep every existing image and package policy, including the failing custom gate.
+
+A clean vendor refresh, exact rebuild and security review are required before reconsidering the custom runtime. The managed code package remains disabled and separate. No runtime or live clearance is implied. No infrastructure or schema changes. For rollback discard the review bundles and revert the draft together. Preserve all existing holds. No change to the synthetic UI.

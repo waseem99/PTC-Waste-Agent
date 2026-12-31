@@ -1,0 +1,65 @@
+name: Approved synthetic release rehearsal
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Successful Foundation CI run ID
+        required: true
+        type: string
+      source_commit:
+        description: Exact candidate 40-character commit
+        required: true
+        type: string
+      approval_record:
+        description: Synthetic rehearsal record JSON (invented role names and evidence IDs only; no private data)
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  rehearse:
+    if: github.ref == 'refs/heads/main'
+    environment: synthetic-release-review
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify candidate CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.source_run }}
+          SHA: ${{ inputs.source_commit }}
+        run: |
+          [[ "$RUN" =~ ^[0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" > run.json
+          python -c 'import json,os; r=json.load(open("run.json")); assert r["name"]=="Foundation CI" and r["conclusion"]=="success" and r["event"]=="push" and r["head_branch"]=="main" and r["head_sha"]==os.environ["SHA"]'
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-release-candidate
+          run-id: ${{ inputs.source_run }}
+          github-token: ${{ github.token }}
+          path: release-bundle
+      - name: Verify approval record and package
+        env:
+          APPROVAL: ${{ inputs.approval_record }}
+          SHA: ${{ inputs.source_commit }}
+        run: |
+          umask 077
+          printf '%s' "$APPROVAL" > /tmp/approval.json
+          python -m release.promotion_gate release-bundle /tmp/approval.json "$SHA" > /tmp/verified.json
+          rm /tmp/approval.json
+      - name: Run exact candidate on disposable loopback
+        env:
+          SHA: ${{ inputs.source_commit }}
+        run: |
+          set -euo pipefail
+          docker load -i release-bundle/application-image.tar.gz
+          image="waste-release:rc-${SHA:0:12}"
+          expected="$(python -c 'import json; print(json.load(open("release-bundle/manifest.json"))["image_id"])')"
+          test "$(docker image inspect "$image" --format '{{.Id}}')" = "$expected"
+          docker run -d --name approved-rehearsal -p 127.0.0.1:8000:8000 "$image"
+          trap 'docker rm -f approved-rehearsal' EXIT
+          curl --fail --retry 20 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/api/v1/health
+          curl --fail http://127.0.0.1:8000/api/v1/demo-summary
+          curl --fail http://127.0.0.1:8000/
+          echo "Synthetic rehearsal only; production deployment remains disabled."

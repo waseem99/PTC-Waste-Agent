@@ -1,0 +1,1 @@
+equipment_id,window_start,window_end,time_zone,uptime_unit,expected_uptime,actual_uptime,expected_updt_stops,actual_updt_stops,expected_mtbf,actual_mtbf,delta_mtbf,tolerance,coverage_status,result,evidence_private,notes

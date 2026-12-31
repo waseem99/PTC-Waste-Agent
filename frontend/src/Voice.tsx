@@ -1,0 +1,286 @@
+import { useEffect, useRef, useState } from "react";
+import { Mic, Volume2, VolumeX, Send } from "lucide-react";
+type Listener = {
+  processLocally: boolean;
+  lang: string;
+  start: () => void;
+  abort: () => void;
+  onresult: (e: { results: { transcript: string }[][] }) => void;
+  onerror: (event?: { error?: string }) => void;
+  onend: () => void;
+};
+type Support = { SpeechRecognition?: new () => Listener; webkitSpeechRecognition?: new () => Listener };
+export function useVoice() {
+  const [language, selectLanguage] = useState("en-US");
+  const [caption, subtitle] = useState("");
+  const [notice, warn] = useState(""),
+    [listening, listen] = useState(false),
+    [playing, play] = useState(false);
+  const ref = useRef<Listener | null>(null),
+    speaking = useRef<SpeechSynthesisUtterance | null>(null);
+  const waiting = useRef<number | undefined>(undefined);
+  function stop() {
+    if (waiting.current !== undefined) {
+      window.clearTimeout(waiting.current);
+      waiting.current = undefined;
+      play(false);
+    }
+    const old = ref.current;
+    ref.current = null;
+    old?.abort();
+    listen(false);
+    if (speaking.current) {
+      speaking.current = null;
+      window.speechSynthesis?.cancel();
+      play(false);
+    }
+  }
+  useEffect(() => {
+    // Chromium populates its local voice list asynchronously on the first read.
+    window.speechSynthesis?.getVoices();
+    return stop;
+  }, []);
+  function speak(text: string, technical: boolean, next?: () => void, quality = false) {
+    stop();
+    warn("");
+    subtitle(text.slice(0, 540));
+    const synth = window.speechSynthesis;
+    function unavailable() {
+      play(false);
+      warn("Local playback unavailable. Check the device voice and sound settings or use text.");
+    }
+    if (!synth || !window.SpeechSynthesisUtterance) return unavailable();
+    const language = /[\u0600-\u06ff]/.test(text) ? /^ur/i : /^en/i;
+    play(true);
+    function load(attempt: number) {
+      waiting.current = undefined;
+      const voices = synth.getVoices().filter((v) => v.localService && language.test(v.lang));
+      if (!voices.length) {
+        if (attempt >= 12) return unavailable();
+        waiting.current = window.setTimeout(() => load(attempt + 1), 125);
+        return;
+      }
+      if (technical && voices.length > 1) [voices[0], voices[1]] = [voices[1], voices[0]];
+      function speakWith(index: number) {
+        if (index >= Math.min(voices.length, 3)) return unavailable();
+        const speech = new SpeechSynthesisUtterance(text.slice(0, 540));
+        speech.voice = voices[index];
+        speech.lang = speech.voice.lang;
+        speech.pitch = technical ? 0.86 : quality ? 1.13 : 1.04;
+        speech.onboundary = (e) => {
+          if (speaking.current !== speech || e.charIndex == null) return;
+          const excerpt = text.slice(0, 540);
+          const start = excerpt.lastIndexOf(" ", Math.max(0, e.charIndex - 34)) + 1;
+          const end = excerpt.indexOf(" ", e.charIndex + 60);
+          subtitle(excerpt.slice(e.charIndex < 34 ? 0 : start, end < 0 ? undefined : end));
+        };
+        speech.rate = technical ? 0.93 : 1;
+        speech.onend = () => {
+          if (speaking.current !== speech) return;
+          play(false);
+          speaking.current = null;
+          next?.();
+        };
+        speech.onerror = (event) => {
+          if (speaking.current !== speech) return;
+          speaking.current = null;
+          if (["interrupted", "canceled", "not-allowed"].includes(event.error)) return unavailable();
+          speakWith(index + 1);
+        };
+        speaking.current = speech;
+        try {
+          synth.speak(speech);
+        } catch {
+          speaking.current = null;
+          speakWith(index + 1);
+        }
+      }
+      speakWith(0);
+    }
+    load(0);
+  }
+  function dictate(set: (v: string) => void) {
+    stop();
+    warn("");
+    const win = window as Support,
+      C = win.SpeechRecognition || win.webkitSpeechRecognition;
+    try {
+      if (!C) throw Error();
+      const mic = new C();
+      if (!("processLocally" in mic)) throw Error();
+      mic.processLocally = true;
+      mic.lang = language;
+      if (!mic.processLocally) throw Error();
+      ref.current = mic;
+      mic.onresult = (e) => {
+        if (ref.current === mic) {
+          set(e.results[0][0].transcript);
+          warn("Review the transcript, then press Send.");
+        }
+      };
+      mic.onerror = (event) => {
+        if (ref.current !== mic) return;
+        ref.current = null;
+        listen(false);
+        warn(
+          event?.error === "language-not-supported"
+            ? "Install the selected on-device speech language in your browser or type instead."
+            : "Could not hear local speech. Check permission or type instead.",
+        );
+      };
+      mic.onend = () => {
+        if (ref.current === mic) {
+          ref.current = null;
+          listen(false);
+        }
+      };
+      listen(true);
+      mic.start();
+    } catch {
+      ref.current = null;
+      listen(false);
+      warn("On-device recognition unavailable. Type your question instead.");
+    }
+  }
+  return { caption, language, selectLanguage, speak, stop, dictate, notice, listening, playing };
+}
+export function Voice({
+  voice,
+  ask,
+  busy,
+  text,
+  technical,
+  assisted,
+  turn,
+  line,
+}: {
+  assisted?: boolean;
+  turn: number;
+  line: string;
+  voice: ReturnType<typeof useVoice>;
+  ask: (s: string) => void;
+  busy: boolean;
+  text: string;
+  technical: boolean;
+}) {
+  const [value, set] = useState("");
+  const [loop, enable] = useState(false);
+  const previous = useRef(turn);
+  const scope = useRef(line);
+  function cancel() {
+    enable(false);
+    voice.stop();
+  }
+  useEffect(() => {
+    const hide = () => {
+      if (document.hidden) cancel();
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") cancel();
+    };
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("keydown", escape);
+    };
+  }, []);
+  useEffect(() => {
+    if (scope.current !== line) {
+      scope.current = line;
+      cancel();
+      set("");
+      previous.current = turn;
+      return;
+    }
+    if (turn === previous.current) return;
+    previous.current = turn;
+    if (loop && turn && !document.hidden)
+      voice.speak(text, technical, () => {
+        if (!document.hidden) voice.dictate(set);
+      });
+  }, [turn, line]);
+  return (
+    <>
+      <form
+        className="st-voice"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy && value.trim()) {
+            voice.stop();
+            ask(value);
+            set("");
+          }
+        }}
+      >
+        <button
+          type="button"
+          disabled={busy}
+          aria-label={voice.listening ? "Stop listening" : "Dictate locally"}
+          onClick={() => (voice.listening ? cancel() : voice.dictate(set))}
+        >
+          <Mic size={18} />
+          {voice.listening ? "Stop" : "Talk"}
+        </button>
+        <input
+          aria-label="Operator question"
+          disabled={assisted && busy}
+          maxLength={assisted ? 320 : 350}
+          value={value}
+          onChange={(e) => {
+            if (voice.listening || voice.playing) voice.stop();
+            set(e.target.value);
+          }}
+          placeholder={
+            assisted ? "Ask about the selected shift…" : "Ask about a line, a loss or an investigation…"
+          }
+        />
+        <button aria-label="Send question" disabled={busy || !value.trim()}>
+          <Send size={17} />
+        </button>
+        <button
+          type="button"
+          aria-label={voice.playing ? "Stop voice" : "Read briefing aloud"}
+          onClick={() => (voice.playing ? cancel() : voice.speak(text, technical))}
+        >
+          {voice.playing ? <VolumeX size={18} /> : <Volume2 size={18} />}
+        </button>
+      </form>
+      <div className="st-voice-status">
+        <label>
+          <input
+            type="checkbox"
+            checked={loop}
+            disabled={busy}
+            onChange={(e) => {
+              if (e.target.checked) {
+                enable(true);
+                if (!value) voice.dictate(set);
+              } else cancel();
+            }}
+          />{" "}
+          Voice follow-ups
+        </label>
+        <select
+          aria-label="Local dictation language"
+          value={voice.language}
+          onChange={(e) => {
+            cancel();
+            voice.selectLanguage(e.target.value);
+          }}
+        >
+          <option value="en-US">English</option>
+          <option value="ur-PK">اردو</option>
+        </select>
+        <small role="status">
+          {voice.listening
+            ? "Listening locally…"
+            : voice.notice ||
+              (loop
+                ? "Local speech after Send. Check each transcript."
+                : "Speech is optional and local only. Check the text before sending.")}
+        </small>
+      </div>
+    </>
+  );
+}

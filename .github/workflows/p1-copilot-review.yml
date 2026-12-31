@@ -1,0 +1,30 @@
+name: P1 Copilot synthetic contract review
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  contract:
+    if: github.head_ref == 'test/p1-copilot-consolidation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - name: Synthetic API tool contract and safety regressions
+        run: |
+          mkdir -p "$RUNNER_TEMP/copilot-review"
+          python -m pytest -q tests/test_p1_copilot_bundle.py tests/test_microsoft.py tests/test_private_activation.py tests/test_p1_integrity.py tests/test_native_operational.py --junitxml="$RUNNER_TEMP/copilot-review/junit.xml"
+          python -m backend.microsoft.copilot_bundle --profile synthetic --output "$RUNNER_TEMP/copilot-review/synthetic"
+          python -m backend.microsoft.copilot_bundle --profile private-dev --output "$RUNNER_TEMP/copilot-review/private-dev"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-copilot-review
+          path: ${{ runner.temp }}/copilot-review/

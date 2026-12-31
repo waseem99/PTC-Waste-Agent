@@ -1,0 +1,65 @@
+name: Azure Linux security study (not a release)
+on:
+  pull_request:
+    paths:
+      - 'qa/Dockerfile.azurelinux-trial'
+      - 'qa/azurelinux_trial.sh'
+      - 'qa/rehearse_trial_odbc.sh'
+      - '.github/workflows/azurelinux-security-study.yml'
+permissions:
+  contents: read
+jobs:
+  exact-image-study:
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [synthetic-api, private-api]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and smoke exact trial image
+        env:
+          ROLE: ${{ matrix.role }}
+        run: |
+          bash -n qa/azurelinux_trial.sh && bash -n qa/rehearse_trial_odbc.sh
+          bash qa/azurelinux_trial.sh "$ROLE"
+      - name: SBOM of exact trial image
+        uses: anchore/sbom-action@v0
+        with:
+          image: azurelinux-trial:local
+          format: cyclonedx-json
+          output-file: trial-evidence/sbom.cdx.json
+          upload-artifact: false
+      - name: Scan exact trial image
+        uses: anchore/scan-action@v7
+        id: scan
+        with:
+          image: azurelinux-trial:local
+          output-format: json
+          fail-build: false
+      - name: Apply unchanged release-policy thresholds (study only)
+        if: always() && steps.scan.outcome == 'success'
+        env:
+          SCAN: ${{ steps.scan.outputs.json }}
+          ROLE: ${{ matrix.role }}
+        run: |
+          cp "$SCAN" trial-evidence/findings.json
+          python qa/security_triage.py trial-evidence/findings.json trial-evidence/triage.json
+          python -m release.image_security trial-evidence/findings.json trial-evidence/sbom.cdx.json "$(git rev-parse HEAD)" "$(cat trial-evidence/image-id.txt)" "$ROLE" trial-evidence/gate.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: azurelinux-study-${{ matrix.role }}
+          path: trial-evidence/
+          if-no-files-found: error
+          retention-days: 14

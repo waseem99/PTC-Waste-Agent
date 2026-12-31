@@ -1,0 +1,170 @@
+.studio .iq .oc-strip {
+  margin: 9px 0;
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 16px minmax(0, 1fr);
+  gap: 8px;
+  color: #80bfd8;
+}
+.oc-strip > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #102c40;
+  border: 1px solid #25495b;
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+.oc-strip > div svg {
+  flex: none;
+}
+.oc-strip > div:nth-child(3) {
+  color: #c7b5fe;
+}
+.oc-strip > div:nth-child(5) {
+  color: #ffc684;
+}
+.oc-strip b {
+  display: block;
+  color: #e1f5ff;
+  font-size: 13px;
+}
+.oc-strip div[data-hold="true"] {
+  border-color: #926639;
+}
+.studio .iq :is(.oc-past, .oc-outcome, .oc-change) {
+  font-size: 13px;
+  padding: 10px 13px;
+  border: 1px solid #395769;
+  border-radius: 10px;
+  margin: 9px 0;
+  background: #0c1f2d;
+  color: #cfdfeb;
+}
+.studio .iq :is(.oc-past, .oc-outcome) summary {
+  cursor: pointer;
+  color: #8be4df;
+  font-weight: 600;
+}
+.studio .iq .oc-event {
+  display: flex;
+  gap: 8px;
+  color: #92ceff;
+}
+.studio .iq .oc-event > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.studio .iq .oc-event[data-state="verified"] {
+  color: #7fe4b0;
+}
+.studio .iq .oc-event:is([data-state="pending"], [data-state="review"]) {
+  color: #ffd28a;
+}
+.studio .iq .oc-case {
+  padding: 12px 0;
+  border-top: 1px solid #315066;
+  margin-top: 10px;
+}
+.oc-case small {
+  display: block;
+  margin-bottom: 8px;
+}
+.studio .iq .oc-start {
+  display: flex;
+  margin-top: 10px;
+  color: #99edde;
+  border-color: #358b87;
+}
+.studio .iq .oc-guide {
+  margin: auto;
+  border: 1px solid #447185;
+  border-radius: 19px;
+  width: min(490px, 94vw);
+  padding: clamp(15px, 3vw, 25px);
+  max-height: 89dvh;
+  background: #0c2335;
+  color: #eaf6ff;
+  overflow: auto;
+  box-shadow: 0 24px 88px #0007;
+}
+.oc-guide::backdrop {
+  background: #020b15b5;
+  backdrop-filter: blur(3px);
+}
+.studio .iq .oc-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.oc-guide ol {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 0;
+  list-style: none;
+  margin: 20px 0;
+}
+.oc-guide li {
+  font-size: 12px;
+  color: #98b2c6;
+  border-top: 3px solid #33576c;
+  padding-top: 6px;
+}
+.oc-guide li[aria-current] {
+  border-color: #64e5d5;
+  color: #83f3e5;
+}
+.oc-guide li[data-done="true"] {
+  border-color: #54a595;
+}
+.studio .iq .oc-guide h3 {
+  outline: 0;
+  font-size: 21px;
+  line-height: 1.36;
+  margin: 10px 0 13px;
+}
+.oc-answers,
+.oc-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+.studio .iq .oc-answers button {
+  padding: 14px 12px;
+  flex: 1;
+  justify-content: center;
+  background: #143b50;
+  border-color: #4e859e;
+  font-size: 15px;
+}
+.studio .iq .oc-answers button:hover {
+  background: #205269;
+}
+.studio .iq .oc-nav {
+  border-top: 1px solid #345468;
+  padding-top: 12px;
+}
+.studio .iq .oc-guide button {
+  min-height: 40px;
+}
+@container (max-width:600px) {
+  .studio .iq .oc-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .oc-strip > svg,
+  .oc-strip > div svg {
+    display: none;
+  }
+  .oc-strip > div {
+    padding: 6px;
+    align-self: stretch;
+  }
+  .oc-strip b {
+    font-size: 11px;
+  }
+}

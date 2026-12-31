@@ -9,9 +9,17 @@
 *.csv
 *.parquet
 *.sqlite*
+*.db
+*.db-*
 client-data/
 node_modules/
 __pycache__/
 .venv/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 dist/
+local.settings.json
+
+frontend/test-results/
+frontend/playwright-report/

@@ -1,0 +1,65 @@
+name: P2 isolated exact-image rollback
+on:
+  pull_request:
+    branches: [test/p1-evidence-integrity-hardening]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-image-rollback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify source run identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json, os, subprocess
+          from qa.p2_verify_images import CANDIDATES
+          for commit, image, run in CANDIDATES.values():
+              d = json.loads(subprocess.check_output(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run}"]))
+              assert d["head_sha"] == commit and d["name"] == "Foundation CI" and d["event"] == "pull_request"
+              assert d["status"] == "completed"
+              jobs = json.loads(subprocess.check_output(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run}/jobs?per_page=100"]))["jobs"]
+              assert any("synthetic-api" in j["name"] and j["conclusion"] == "success" for j in jobs)
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-release-candidate
+          run-id: 50226871279
+          github-token: ${{ github.token }}
+          path: frozen/prior/bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-security-synthetic-api
+          run-id: 50226871279
+          github-token: ${{ github.token }}
+          path: frozen/prior/security
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-release-candidate
+          run-id: 50231289217
+          github-token: ${{ github.token }}
+          path: frozen/candidate/bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-security-synthetic-api
+          run-id: 50231289217
+          github-token: ${{ github.token }}
+          path: frozen/candidate/security
+      - name: Rehearse isolated rollback
+        run: bash qa/p2_rollback.sh frozen p2-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p2-synthetic-rollback
+          path: p2-evidence/*.json
+          if-no-files-found: error

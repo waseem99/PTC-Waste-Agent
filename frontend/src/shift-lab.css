@@ -1,0 +1,432 @@
+.studio .sl-nav,
+.studio .sl-alert,
+.sl-dialog header,
+.sl-dialog nav,
+.sl-dialog .sl-intro,
+.sl-dialog .sl-foot,
+.sl-current,
+.sl-controls,
+.sl-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.studio .sl-nav {
+  margin: 12px 0 5px;
+  border-top: 1px solid #345061;
+  padding-top: 12px;
+}
+.studio .sl-nav button,
+.studio .sl-alert button,
+.studio .sl-dialog button,
+.sl-dialog header b,
+.sl-nav > span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+}
+.studio .sl-nav button {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #142e41;
+}
+.sl-nav > span {
+  margin-right: auto;
+  color: #91efde;
+  font-weight: 600;
+  min-height: 30px;
+}
+.sl-orbits {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 0 5px;
+}
+.sl-orbits i {
+  background: var(--signal);
+  height: 9px;
+  width: 9px;
+  border-radius: 50%;
+  --signal: #6fd4ff;
+  box-shadow: 0 0 9px var(--signal);
+}
+.sl-orbits i:nth-child(2) {
+  --signal: #c2a9ff;
+  animation-delay: 0.25s;
+}
+.sl-orbits i:nth-child(3) {
+  --signal: #ffbd65;
+  animation-delay: 0.5s;
+}
+.studio .sl-alert {
+  background: #402832;
+  border: 1px solid #a45966;
+  border-radius: 10px;
+  padding: 9px 12px;
+  color: #ffb3bb;
+}
+.studio .sl-alert button {
+  margin-left: auto;
+}
+.studio.st-wide {
+  scroll-padding-top: 70px;
+  overscroll-behavior: contain;
+}
+.studio.st-wide .st-top {
+  position: sticky;
+  top: 0;
+  padding: 10px 0;
+  background: #0b2030;
+  z-index: 6;
+  box-shadow: 0 -35px 0 0 #0b2030;
+}
+.studio .sl-dialog {
+  box-sizing: border-box;
+  width: min(996px, 96vw);
+  max-width: 96vw;
+  max-height: 92dvh;
+  margin: auto;
+  padding: 0;
+  border-radius: 18px;
+  border: 1px solid #365466;
+  background: #0a1c2b;
+  color: #edf7fd;
+  font-size: 14px;
+  line-height: 1.5;
+  box-shadow: 0 22px 85px #0009;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.sl-dialog::backdrop {
+  background: #020911bd;
+  backdrop-filter: blur(4px);
+}
+.studio .sl-dialog header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #102a3e;
+  padding: 13px 22px;
+  justify-content: space-between;
+  border: 0;
+  box-shadow: none;
+}
+.studio .sl-dialog header b {
+  font-size: 16px;
+}
+.sl-dialog nav {
+  position: static;
+  background: #0f2536;
+  border-bottom: 1px solid #29485d;
+  padding: 11px 22px;
+  width: auto;
+  height: auto;
+}
+.sl-dialog nav select {
+  margin-left: auto;
+}
+.sl-dialog .sl-body {
+  padding: clamp(14px, 3vw, 26px);
+}
+.sl-dialog .sl-body h2 {
+  font-size: 23px;
+  letter-spacing: -0.035em;
+  margin: 4px 0;
+}
+.sl-dialog .sl-body small {
+  font-size: 11px;
+  color: #89c7d4;
+  letter-spacing: 0.04em;
+}
+.studio .sl-dialog button,
+.studio .sl-dialog select {
+  padding: 8px 12px;
+  font-size: 13px;
+  background: #142e40;
+  border: 1px solid #365469;
+  color: #eef7fe;
+  border-radius: 9px;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+}
+.studio .sl-dialog button[aria-pressed="true"],
+.studio .sl-dialog button:hover,
+.studio .sl-nav button:hover {
+  background: #153e44;
+  border-color: #64d4c3;
+  color: #a1f9e8;
+}
+.studio .sl-dialog .sl-primary {
+  background: #71e3cc;
+  color: #0a2830;
+  font-weight: 700;
+}
+.studio .sl-dialog button:focus-visible,
+.studio .sl-nav button:focus-visible,
+.sl-dialog summary:focus-visible {
+  outline: 2px solid #f6dc89;
+  outline-offset: 2px;
+}
+.sl-dialog .sl-intro,
+.sl-dialog .sl-foot,
+.sl-current {
+  justify-content: space-between;
+  font-size: 13px;
+  color: #c4d9e6;
+}
+.sl-dialog .sl-intro h2 {
+  color: white;
+}
+.sl-stories,
+.sl-feeds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 18px 0;
+}
+.sl-scene {
+  display: grid;
+  grid-template-columns: 1.12fr 1fr;
+  gap: 14px;
+}
+.sl-scene > div,
+.sl-feeds article,
+.sl-turn,
+.sl-cohort {
+  border: 1px solid #29485d;
+  background: #0e2638;
+  padding: 18px;
+  border-radius: 13px;
+  min-width: 0;
+}
+.sl-scene span {
+  font-size: 12px;
+  color: #b6cdd9;
+}
+.sl-current b {
+  color: #75e6cd;
+}
+.sl-current b:is([data-state="recurrence"], [data-state="escalate"], [data-state="challenge"]) {
+  color: #ff949d;
+}
+.sl-current b:is([data-state="investigate"], [data-state="missing"]) {
+  color: #ffcb73;
+}
+.sl-scene .sl-rate {
+  display: block;
+  font-size: 46px;
+  line-height: 1.2;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+}
+.sl-dialog .sl-bars {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 3px;
+  margin: 12px 0;
+}
+.studio .sl-bars button {
+  flex-direction: column;
+  font-size: 10px;
+  padding: 4px 0;
+  border-radius: 5px;
+}
+.sl-bars button span {
+  height: 76px;
+  width: 65%;
+  display: flex;
+  align-items: end;
+  border-radius: 4px;
+}
+.sl-bars span i {
+  width: 100%;
+  background: linear-gradient(#61e4cf, #198c91);
+  border-radius: 3px;
+}
+.sl-bars .future {
+  background: #1c3a4c;
+}
+.sl-bars .absent {
+  background: repeating-linear-gradient(45deg, #694737 0 3px, #182f40 3px 6px);
+}
+.sl-exchange article {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+  color: #7cd4ff;
+  padding: 10px 0;
+}
+.sl-exchange article:nth-child(2) {
+  color: #cdadff;
+  animation-delay: 0.12s;
+}
+.sl-exchange article:nth-child(3) {
+  color: #faca7b;
+  animation-delay: 0.24s;
+}
+.sl-exchange article + article {
+  border-top: 1px solid #2e4a5c;
+}
+.sl-exchange article svg {
+  flex-shrink: 0;
+}
+.sl-dialog .sl-body p {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 5px 0 8px;
+}
+.sl-dialog .sl-foot {
+  margin: 14px 0;
+}
+.sl-dialog .sl-foot label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.sl-dialog details {
+  background: #10293c;
+  margin: 9px 0;
+  border-radius: 9px;
+  padding: 12px;
+  font-size: 13px;
+}
+.sl-dialog details button {
+  margin: 5px;
+}
+.sl-dialog .sl-note {
+  padding: 15px;
+  background: #153541;
+  color: #82e8d7;
+  border-radius: 9px;
+  margin: 12px 0;
+}
+.sl-dialog .sl-turn,
+.sl-dialog .sl-cohort {
+  margin-top: 10px;
+}
+.sl-dialog .sl-turn b {
+  color: #83ead9;
+}
+.sl-dialog .sl-feeds b {
+  text-transform: capitalize;
+}
+.sl-dialog .sl-body [role="alert"] {
+  color: #ffbd91;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sl-orbits i {
+    animation: sl-wave 2.2s ease-in-out infinite;
+  }
+  .sl-exchange article,
+  .team .tm-agent {
+    animation: sl-in 0.36s ease-out backwards;
+  }
+  .team .tm-agent:nth-child(2) {
+    animation-delay: 0.13s;
+  }
+  .team .tm-agent:nth-child(3) {
+    animation-delay: 0.26s;
+  }
+  .team .tm-agent[aria-pressed="true"] .tm-ring {
+    animation: sl-breathe 2.8s ease-in-out infinite;
+  }
+  @keyframes sl-in {
+    from {
+      opacity: 0.25;
+      transform: translateY(5px);
+    }
+  }
+  @keyframes sl-wave {
+    0%,
+    45%,
+    100% {
+      transform: scale(0.8);
+      opacity: 0.75;
+    }
+    20% {
+      transform: scale(1.3);
+      opacity: 1;
+    }
+  }
+  @keyframes sl-breathe {
+    50% {
+      box-shadow: 0 0 12px var(--hue);
+      transform: scale(1.05);
+    }
+  }
+}
+@media (max-width: 750px) {
+  .sl-scene {
+    grid-template-columns: 1fr;
+  }
+  .sl-stories {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sl-feeds {
+    grid-template-columns: 1fr;
+  }
+  .sl-dialog nav {
+    padding: 10px;
+    gap: 6px;
+  }
+  .sl-dialog nav select {
+    margin-left: 0;
+  }
+  .sl-scene > div {
+    padding: 12px;
+  }
+  .studio.st-wide .st-top {
+    position: static;
+    box-shadow: none;
+  }
+  .studio .sl-nav {
+    gap: 6px;
+  }
+  .studio .sl-nav button {
+    font-size: 11px;
+  }
+  .sl-nav > span {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+.studio .sl-dialog header {
+  color: #f3fcff;
+}
+.studio .sl-dialog nav select,
+.studio .sl-controls select {
+  width: auto;
+}
+.studio .sl-dialog .sl-exchange article {
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.studio .sl-dialog .sl-exchange article:first-child {
+  border: none;
+}
+.studio .sl-dialog .sl-exchange article + article {
+  border-width: 1px 0 0;
+}
+.studio .sl-dialog .sl-exchange article b {
+  color: inherit;
+}
+.studio .sl-dialog .sl-exchange article p {
+  color: #dbe9f4;
+}
+@media (max-width: 600px) {
+  .studio .sl-dialog nav select {
+    margin-left: 0;
+    flex: auto;
+  }
+  .studio .sl-dialog nav button {
+    font-size: 11px;
+    padding: 8px;
+  }
+}

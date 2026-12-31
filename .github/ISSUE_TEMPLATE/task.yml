@@ -1,0 +1,16 @@
+name: Engineering task
+description: Dependency-ordered implementation task
+title: "WA-XXX — "
+body:
+  - type: textarea
+    id: scope
+    attributes:
+      label: Implementation, dependencies and owner role
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria and test evidence
+    validations:
+      required: true
