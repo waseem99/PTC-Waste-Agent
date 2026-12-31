@@ -25,6 +25,7 @@ type Props = {
   team: Team;
   azure?: boolean;
   tools: () => void;
+  refresh: () => void;
   select: (id: string) => void;
 };
 type Panel =
@@ -41,6 +42,7 @@ type Turn = {
   stamp: string;
   text: string;
   question?: string;
+  window?: string;
   source?: string;
   scope?: string;
 };
@@ -72,6 +74,7 @@ export function Conversation(props: Props) {
   );
 }
 function Session({
+  refresh,
   pending,
   ctx,
   team,
@@ -99,6 +102,12 @@ function Session({
   const m = ctx.current,
     l = team.lines[m.id],
     line = l?.state !== "unknown" ? l : undefined;
+  useEffect(() => {
+    prev.current = undefined;
+  }, [line?.start, line?.end]);
+  useEffect(() => {
+    if (panel === "status") refresh();
+  }, [panel]);
   const guide = useGuidance(access, m.name),
     c = guide.c;
   const { signals: s } = useShiftReview(line, m, training);
@@ -138,7 +147,9 @@ function Session({
       ? "I recommend a technical check."
       : "Review the evidence before assigning a cause.");
   const scope = c ? c.id + "/" + c.row + "/" + c.status : undefined;
-  const last = [...turns].reverse().find((t) => t.question);
+  const last = [...turns]
+    .reverse()
+    .find((t) => t.question && t.window === line?.end);
   const [route, routeTo] = useState({ channel: 0, family: "" });
 
   const visible =
@@ -146,7 +157,17 @@ function Session({
   const response = visible
     ? last.text
     : alert + (s.highQuality ? " Quality also needs attention." : "");
-  const showAnswer = panel === "home" || !!visible;
+  const showAnswer =
+    panel === "home" ||
+    (panel === "guide" &&
+      !!visible &&
+      (!!last.scope ||
+        [
+          "Reference check",
+          "Technical review",
+          "Review only",
+          "Evidence unavailable",
+        ].includes(last.source || "")));
   const waiting = busy || guide.busy;
   const evidence = useRef("");
   useEffect(() => {
@@ -190,6 +211,7 @@ function Session({
       append({
         stamp: new Date().toISOString(),
         question,
+        window: line?.end,
         text,
         source,
         scope: privateCase ? scope : undefined,
@@ -299,6 +321,20 @@ function Session({
       }
       if (
         c &&
+        panel === "guide" &&
+        /^(?:i |we )?(?:have )?(?:completed|done|finished|cleaned|action completed|cleaning completed)[.! ]*$/.test(
+          q,
+        )
+      )
+        return say(
+          c.status === "Deviation"
+            ? "Confirm with Action completed in rehearsal. I will then compare both follow-up reports."
+            : "I need a recorded deviation before starting verification. Check the current step below.",
+          "Action review",
+          true,
+        );
+      if (
+        c &&
         (/what next|did it work|what should (i|we) (do|check)|action status|case status|standard|inspection|cleaning|next component/.test(
           q,
         ) ||
@@ -309,6 +345,26 @@ function Session({
           await guide.ask(question),
           "Action " + c.row + " · source row " + c.current.row,
           true,
+        );
+      }
+      if (
+        /^(?:show |what is |what.s )?(?:the )?(?:current )?(?:shift )?(?:waste|waste rate|waste percentage)(?: for [a-z]+[ -]?\d+)?[?.! ]*$/i.test(
+          q,
+        )
+      ) {
+        open("home");
+        return say(
+          line
+            ? m.name +
+                " · " +
+                line.waste +
+                " / " +
+                line.production +
+                " · " +
+                pct(line.rate) +
+                " waste."
+            : alert,
+          "Shift reports",
         );
       }
       if (
@@ -330,9 +386,22 @@ function Session({
           "Select the observed channel and defect so I can check the correct reference.",
           "Technical review",
         );
+      if (!line)
+        return say("I need a complete shift before comparing these reports.");
+      // The outer workspace filter can cover multiple shifts. Keep this conversation
+      // and its follow-ups on the same UTC interval as the visible line.
       const result = await generalAnswer(
-        question,
-        cloud ? ctx : { ...ctx, shiftRole: undefined },
+        !prev.current &&
+          /^(why|why this machine|what next|what should i check next)[?.! ]*$/i.test(
+            question,
+          )
+          ? "Which machine should I focus on first?"
+          : question,
+        {
+          ...ctx,
+          range: { start: line.start, end: line.end },
+          shiftRole: cloud ? ctx.shiftRole : undefined,
+        },
         prev.current,
       );
       prev.current = result;
@@ -407,7 +476,13 @@ function Session({
           <i />
         </div>
         <small className="uc-kicker">
-          {date(l?.end)} · {line?.state || "incomplete"}
+          {line
+            ? date(line.start).slice(0, 16) +
+              " – " +
+              date(line.end).slice(0, 16) +
+              " UTC"
+            : date(l?.end)}{" "}
+          · {line?.state || "incomplete"}
         </small>
         <h1>
           {m.name} <em className={line?.state}>{pct(line?.rate ?? null)}</em>{" "}

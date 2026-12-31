@@ -112,3 +112,41 @@ test("Persistence routes to the next check without model calls", async ({
   await expect(page.getByText(/persistent.*15 min/)).toBeVisible();
   expect(planner).toEqual([]);
 });
+
+test("Conversation and planner use the visible six-hour shift", async ({
+  page,
+}) => {
+  const b = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.route("**/api/v1/workspace", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), assistant_azure: true },
+    });
+  });
+  await page.route("**/api/v1/demo/assistant", async (route) =>
+    route.fulfill({ json: { status: "unavailable" } }),
+  );
+  await page.goto("/#/studio");
+  await expect(b("Agent home").or(b("All tools"))).toBeVisible();
+  if (await b("Agent home").isVisible()) await b("Agent home").click();
+  const home = page.getByRole("region", { name: "Operator conversation" });
+  await expect(home).toContainText("10:00 – 2020-01-01 16:00 UTC");
+  const ask = async (text: string) => {
+    await home.getByLabel("Ask the assistant").fill(text);
+    await b("Send").click();
+  };
+  await ask("What is the current waste rate?");
+  await expect(home.locator(".uc-response")).toContainText("5.33%");
+  const post = page.waitForRequest("**/api/v1/demo/assistant", {
+    timeout: 12000,
+  });
+  await ask("Which machine should I focus on first?");
+  const request = (await post).postDataJSON();
+  expect(new Date(request.start).toISOString()).toEqual(
+    "2020-01-01T10:00:00.000Z",
+  );
+  expect(new Date(request.end).toISOString()).toEqual(
+    "2020-01-01T16:00:00.000Z",
+  );
+});

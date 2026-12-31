@@ -374,9 +374,16 @@ export function events(c?: Case) {
         " · " +
         e.op +
         " · " +
-        [e.value, e.unit, e.result, e.point && rate(e.point), e.status]
+        [
+          e.value &&
+            e.value !== e.result &&
+            [e.value, e.unit].filter(Boolean).join(" "),
+          e.result?.toLowerCase() !== e.status.toLowerCase() && e.result,
+          e.point && rate(e.point),
+          e.status,
+        ]
           .filter(Boolean)
-          .join(" "),
+          .join(" · "),
     })) || []
   );
 }
