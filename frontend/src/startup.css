@@ -1,0 +1,73 @@
+.agent-launch {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 20px;
+  background:
+    radial-gradient(ellipse at center, #10283b, transparent 54%), #050b14;
+  color: #d9f5ff;
+  font:
+    500 14px/1.5 system-ui,
+    sans-serif;
+  text-align: center;
+  padding: 24px;
+}
+.agent-launch > span {
+  letter-spacing: 0.32em;
+  padding-left: 0.32em;
+  font-weight: 650;
+}
+.agent-launch > span::before {
+  display: block;
+  content: "";
+  width: 68px;
+  height: 68px;
+  margin: 0 auto 24px;
+  border-radius: 50%;
+  border: 1px solid #67dcff77;
+  border-top-color: white;
+  background: radial-gradient(
+    circle,
+    #fff 1%,
+    #59d8ff 6%,
+    #11629655 33%,
+    #45bfee11 56%,
+    #73ecff 65%,
+    transparent 69%
+  );
+  box-shadow:
+    0 0 42px #33c7ff55,
+    inset 0 0 12px #36b9fd99;
+  animation: launch-turn 1.8s linear infinite;
+}
+.agent-launch button {
+  color: #071424;
+  background: #74dcff;
+  border: 0;
+  border-radius: 10px;
+  padding: 12px 20px;
+}
+@keyframes launch-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-launch > span::before {
+    animation: none;
+  }
+}
+/* Keep the background workspace out of keyboard focus and the accessibility tree.
+   The explicit Workspace command restores the same controls and state. */
+.shell:has(.agent-launch, .ah-shell) > .rail,
+.shell:has(.agent-launch, .ah-shell) > .surface > :not(main),
+.shell:has(.agent-launch, .ah-shell)
+  > .surface
+  > main
+  > :not(.agent-launch, .ah-shell) {
+  display: none;
+}

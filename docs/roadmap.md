@@ -149,3 +149,10 @@ Actual operational feeds and forecast calibration remain outside synthetic accep
 [Home](uat/command-home.jpg), [forecast](uat/command-cycle.jpg),
 [guided check](uat/command-guide.jpg) and [phone](uat/command-mobile.jpg)
 use invented data and geometry. Operational calibration remains separate.
+
+### WA-024 · Direct operator startup
+
+The [operator command center](adr/0054-operator-command-center.md) keeps one
+[loading view](uat/startup.jpg) through access checks, workspace selection and
+report loading. Verified workspaces still require sign-in. The operator can
+retry failed reads or open the full workspace explicitly from All tools.
