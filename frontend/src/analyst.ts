@@ -3,7 +3,7 @@ import type { Case, Equipment, Page } from "./main";
 import { fmt, date, query, type WindowRange } from "./presentation";
 import { format, value, type Row } from "./factory";
 import { metrics, number } from "./metrics";
-import { bounds, trend, names, objectives, type Objective, type Decision } from "./decision";
+import { bounds, trend, names, objectives, type Decision } from "./decision";
 
 export type Weights = NonNullable<Decision["weights"]>;
 export function priorityScore(rows: Row[], range: WindowRange, weights: Weights) {

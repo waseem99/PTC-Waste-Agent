@@ -15,7 +15,14 @@ stop_app(){
 }
 trap 'stop_app; rm -rf "$root"' EXIT
 (cd frontend && npm run build)
-for profile in readonly interactive history; do
+profiles=(readonly interactive history)
+# Foundation CI already tests history against the built application container.
+case "${1:-}" in
+  "") ;;
+  --fleet-only) profiles=(readonly interactive) ;;
+  *) echo "Usage: $0 [--fleet-only]" >&2; exit 2 ;;
+esac
+for profile in "${profiles[@]}"; do
   export DEMO_HISTORY_ENABLED=0 DEMO_WRITE_ENABLED=0 DATABASE_URL="sqlite:///$root/$profile.db"
   if [ "$profile" != readonly ]; then export DEMO_WRITE_ENABLED=1; fi
   if [ "$profile" = history ]; then export DEMO_HISTORY_ENABLED=1; fi

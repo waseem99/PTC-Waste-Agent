@@ -21,7 +21,7 @@ jobs:
           sh -n infra/install-odbc.sh
           sh -n infra/prepare-odbc-key.sh
           sh -n infra/security-refresh.sh
-          bash -n release/build.sh release/private-build.sh qa/rehearse_functions.sh qa/rehearse_private_odbc.sh
+          for script in release/*.sh qa/*.sh; do bash -n "$script"; done
       - run: pip install -r requirements-dev.txt
       - run: ruff check backend functions tests release worker
       - run: mypy --ignore-missing-imports backend/db.py backend/main.py worker
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npm run build
   container:
     runs-on: ubuntu-latest
@@ -63,7 +63,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
       - run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.24.3 git /repo --redact --no-banner
-  browser:
+  browser-core:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -75,7 +75,7 @@ jobs:
       - run: docker build -t foundation .
       - run: docker run -d --name demo-browser -e DEMO_WRITE_ENABLED=1 -e DEMO_HISTORY_ENABLED=1 -p 127.0.0.1:8000:8000 foundation
       - run: curl --fail --retry 20 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/api/v1/health
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
         working-directory: frontend
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
@@ -96,6 +96,50 @@ jobs:
           path: frontend/test-results/
       - if: always()
         run: docker logs demo-browser; docker rm -f demo-browser
+  browser-fixture:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [equipment_views, reference, intake, fleet_acceptance]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r requirements-dev.txt
+      - run: npm ci --no-audit --no-fund
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Run a fresh synthetic fixture on loopback
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          if [[ "$SUITE" == fleet_acceptance ]]; then
+            bash qa/run_fleet_acceptance.sh --fleet-only
+          else
+            npm --prefix frontend run build
+            bash "qa/run_${SUITE}.sh"
+          fi
+  # Keep the existing release receipt key. All independent browser jobs must pass.
+  browser:
+    runs-on: ubuntu-24.04
+    needs: [browser-core, browser-fixture]
+    if: always()
+    steps:
+      - name: Require dashboard, signed-in, partial and operator suites
+        env:
+          CORE: ${{ needs.browser-core.result }}
+          FIXTURES: ${{ needs.browser-fixture.result }}
+        run: |
+          test "$CORE" = success
+          test "$FIXTURES" = success
   infrastructure:
     runs-on: ubuntu-latest
     steps:
@@ -175,7 +219,7 @@ jobs:
         if: always()
         working-directory: frontend
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm audit --audit-level=high --json > ../node-audit.json
       - uses: actions/upload-artifact@v4
         if: always()

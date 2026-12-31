@@ -17,10 +17,11 @@ python -m venv "$root/sql"
 "$root/sql/bin/pip" install -r requirements-sql.txt -c "$out/requirements.lock" -r "$out/requirements.lock"
 "$root/sql/bin/pip" check
 "$root/sql/bin/pip" freeze > "$out/requirements-sql.lock"
-# Generate npm integrity lock and use npm ci for the image.
-(cd frontend; npm install --package-lock-only --ignore-scripts --no-audit --no-fund)
-cp frontend/package-lock.json "$out/package-lock.json"
-(cd frontend; npm audit --package-lock-only --audit-level=high --json > "$out/node-audit.json")
+# Audit and ship the same committed lock the archived Docker context uses.
+mkdir "$root/context"
+git archive HEAD | tar -x -C "$root/context"
+cp "$root/context/frontend/package-lock.json" "$out/package-lock.json"
+(cd "$root/context/frontend"; npm audit --package-lock-only --audit-level=high --json > "$out/node-audit.json")
 python -m venv "$root/audit"
 "$root/audit/bin/pip" install pip-audit==2.9.0
 "$root/audit/bin/pip-audit" -r "$out/requirements-sql.lock" --no-deps --disable-pip --format json --output "$out/python-audit.json"
@@ -30,15 +31,9 @@ docker pull mcr.microsoft.com/azurelinux/base/python:3.12
 node_base="$(docker image inspect node:22-bookworm-slim --format '{{index .RepoDigests 0}}')"
 python_base="$(docker image inspect mcr.microsoft.com/azurelinux/base/python:3.12 --format '{{index .RepoDigests 0}}')"
 printf '%s\n%s\n' "$node_base" "$python_base" > "$out/base-images.txt"
-# Use a separate build context; the release bundle never enters a Docker layer.
-mkdir "$root/context"
-git archive HEAD | tar -x -C "$root/context"
-cp "$out/package-lock.json" "$root/context/frontend/package-lock.json"
 cp "$out/requirements.lock" "$root/context/requirements.lock"
 sed -e "s|FROM node:22-bookworm-slim|FROM $node_base|" \
     -e "s|FROM mcr.microsoft.com/azurelinux/base/python:3.12|FROM $python_base|" \
-    -e 's|COPY frontend/package.json ./|COPY frontend/package.json frontend/package-lock.json ./|' \
-    -e 's|npm install --no-audit --no-fund|npm ci --no-audit --no-fund|' \
     -e 's|COPY requirements.txt .|COPY requirements.lock .|' \
     -e 's|pip install --no-cache-dir -r requirements.txt|pip install --no-cache-dir -r requirements.lock|' \
     Dockerfile > "$root/context/Dockerfile.locked"
@@ -52,7 +47,7 @@ docker run --rm --entrypoint python "$image" -m pip freeze | sort > "$root/image
 sort "$out/requirements.lock" > "$root/expected.lock"
 diff -u "$root/expected.lock" "$root/image.lock"
 docker save "$image" | gzip -n > "$out/application-image.tar.gz"
-# Capture source and contracts as reviewed; locks are separate immutable artifact contents.
+# Capture the reviewed source, including the frontend lock.
 git archive --format=tar HEAD | gzip -n > "$out/source.tar.gz"
 az bicep build --file infra/main.bicep --outfile "$out/arm.json"
 sh infra/package-functions.sh "$root/functions-bundle"

@@ -15,7 +15,7 @@ python -m venv "$root/lock"
 "$root/lock/bin/pip" check
 "$root/lock/bin/pip" freeze > "$out/requirements-sql.lock"
 cp "$out/requirements-sql.lock" "$root/context/requirements-sql.lock"
-(cd "$root/context/frontend"; npm install --package-lock-only --ignore-scripts --no-audit --no-fund; npm audit --package-lock-only --audit-level=high --json > "$out/node-audit.json")
+(cd "$root/context/frontend"; npm audit --package-lock-only --audit-level=high --json > "$out/node-audit.json")
 cp "$root/context/frontend/package-lock.json" "$out/package-lock.json"
 python -m venv "$root/audit"
 "$root/audit/bin/pip" install pip-audit==2.9.0
@@ -30,8 +30,6 @@ fn_base="$(docker image inspect "$fn" --format '{{index .RepoDigests 0}}')"
 printf '%s\n%s\n%s\n' "$node_base" "$api_base" "$fn_base" > "$out/base-images.txt"
 sed -e "s|FROM node:22-bookworm-slim|FROM $node_base|" \
     -e "s|FROM mcr.microsoft.com/azurelinux/base/python:3.12|FROM $api_base|" \
-    -e 's|COPY frontend/package.json ./|COPY frontend/package.json frontend/package-lock.json ./|' \
-    -e 's|npm install --no-audit --no-fund|npm ci --no-audit --no-fund|' \
     -e 's|COPY requirements.txt requirements-sql.txt ./|COPY requirements-sql.lock ./|' \
     -e 's|pip install --no-cache-dir -r requirements.txt -r requirements-sql.txt|pip install --no-cache-dir -r requirements-sql.lock|' \
     Dockerfile.private-dev > "$root/context/Dockerfile.api.locked"

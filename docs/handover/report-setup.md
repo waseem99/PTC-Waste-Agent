@@ -8,7 +8,7 @@ Install prerequisites on the development machine before travelling.
 
 ```sh
 python -m pip install -r requirements-dev.txt
-(cd frontend && npm install --no-audit --no-fund && npx playwright install chromium && npm run build)
+(cd frontend && npm ci --no-audit --no-fund && npx playwright install chromium && npm run build)
 python -m pytest -q tests/test_intake.py tests/test_worker.py
 python -m qa.intake_drill
 bash qa/run_intake.sh

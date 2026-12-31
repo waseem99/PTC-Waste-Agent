@@ -252,7 +252,7 @@ export function Machines({
       ) : !rows ? (
         <p role="status">Comparing machines…</p>
       ) : (
-        sorted.map(({ machine: m, value: n, detail }, i) => (
+        sorted.map(({ machine: m, value: n, detail }) => (
           <button
             key={m.id}
             className="rank-row"

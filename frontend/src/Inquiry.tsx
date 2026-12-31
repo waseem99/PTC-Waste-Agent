@@ -463,7 +463,7 @@ function Thread({
               {map.length > 0 ? (
                 <>
                   <div className="iq-map" aria-label="Station map">
-                    {map.map((s, i) => (
+                    {map.map((s) => (
                       <button
                         key={s.action}
                         aria-current={current === s ? "step" : undefined}

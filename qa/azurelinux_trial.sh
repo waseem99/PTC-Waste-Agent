@@ -18,7 +18,7 @@ python -m venv "$root/locks"
 "$root/locks/bin/pip" check
 "$root/locks/bin/pip" freeze > "$out/requirements-sql.lock"
 cp "$out"/requirements*.lock "$root/context/"
-(cd "$root/context/frontend"; npm install --package-lock-only --ignore-scripts --no-audit --no-fund; npm audit --package-lock-only --audit-level=high --json > "$out/node-audit.json")
+(cd "$root/context/frontend"; npm audit --package-lock-only --audit-level=high --json > "$out/node-audit.json")
 cp "$root/context/frontend/package-lock.json" "$out/package-lock.json"
 python -m venv "$root/audit"
 "$root/audit/bin/pip" install pip-audit==2.9.0

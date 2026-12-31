@@ -111,4 +111,3 @@ export function curve(rows: (Counts | null)[], length: number, cut: number) {
   }
   return result;
 }
-export type Curve = ReturnType<typeof curve>;
