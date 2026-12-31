@@ -156,3 +156,10 @@ The [operator command center](adr/0054-operator-command-center.md) keeps one
 [loading view](uat/startup.jpg) through access checks, workspace selection and
 report loading. Verified workspaces still require sign-in. The operator can
 retry failed reads or open the full workspace explicitly from All tools.
+
+### WA-024 · Continuous operator monitoring
+
+[Decision and boundaries](adr/0055-continuous-shift-watch.md) cover automatic
+handover, [alerts across views](uat/shift-monitor.jpg), suggested channels,
+provisional equipment areas and two-window recovery. [Idle Home](uat/shift-auto.jpg)
+uses invented lines. Site mapping, thresholds and input validation remain open.

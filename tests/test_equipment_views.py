@@ -113,3 +113,60 @@ def test_verified_gateway_excludes_equipment_pack(pack):
     ) as api:
         assert api.get(URL).status_code == 404
         assert api.get(URL + "/front").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "issue",
+    [
+        "valid",
+        "negative",
+        "overflow",
+        "boolean",
+        "duplicate",
+        "label",
+        "conflict",
+        "count",
+    ],
+)
+def test_optional_review_areas_are_bounded_and_distinct(pack, issue):
+    with zipfile.ZipFile(pack) as z:
+        files = {k: z.read(k) for k in z.namelist()}
+    manifest = json.loads(files["anchors.json"])
+    area = ["Dial", 250, 260, 360, 500]
+    areas = [area]
+    if issue == "negative":
+        area[2] = -2
+    if issue == "overflow":
+        area[3] = 1254
+    if issue == "boolean":
+        area[1] = True
+    if issue == "duplicate":
+        areas.append(["DIAL", 260, 300, 300, 250])
+    if issue == "label":
+        area[0] = "<html>"
+    if issue == "conflict":
+        area[0] = "Indicator"
+    if issue == "count":
+        areas = [["Test " + str(n), 100, 100, 200, 200] for n in range(33)]
+    manifest["reviewAreas"] = areas
+    files["anchors.json"] = json.dumps(manifest).encode()
+    with zipfile.ZipFile(pack, "w") as z:
+        for k, v in files.items():
+            z.writestr(k, v)
+    with app(pack) as api:
+        views = api.get(URL).json()["views"]
+        if issue == "valid":
+            wire = next(v for v in views if v["key"] == "wireframe")
+            assert len(wire["features"]) == 4
+            assert wire["reviewAreas"] == [
+                dict(
+                    name="Dial",
+                    x=250 / 1254,
+                    y=260 / 1254,
+                    width=360 / 1254,
+                    height=500 / 1254,
+                )
+            ]
+            assert all("reviewAreas" not in v for v in views if v is not wire)
+        else:
+            assert not views

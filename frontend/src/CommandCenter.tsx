@@ -358,8 +358,14 @@ export function Notices({
   floor,
   limit,
   act,
+  countdown,
+  defer,
+  incident,
   dismissed,
 }: {
+  countdown?: number;
+  incident?: import("./incidents").Incident;
+  defer: () => void;
   dismissed: { current: string[] };
   agent: Agent;
   floor: Floor;
@@ -389,9 +395,16 @@ export function Notices({
   }));
   const available = notices.filter((a) => !hidden.includes(a.key));
   const active =
+    (incident &&
+      notices.find(
+        (a) =>
+          a.p.machine.id === incident.profile.machine.id &&
+          a.quality === incident.quality,
+      )) ||
     (opened ? notices : available).find(
       (a) => a.quality === (agent === "Quality"),
-    ) || (opened ? notices : available)[0];
+    ) ||
+    (opened ? notices : available)[0];
   useEffect(() => {
     hide((h) => h.filter((k) => notices.some((n) => n.key === k)));
   }, [JSON.stringify(notices.map((n) => n.key))]);
@@ -451,6 +464,11 @@ export function Notices({
       <button aria-label="Dismiss alert" onClick={dismiss}>
         <X size={15} />
       </button>
+      {countdown !== undefined && (
+        <button className="defer" onClick={defer}>
+          Technical in {countdown}s · Stay here
+        </button>
+      )}
       {other && (
         <button
           className="alternate"

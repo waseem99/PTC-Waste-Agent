@@ -1,3 +1,5 @@
+import { useWatch, WatchStrip } from "./ShiftWatch";
+import { suggest } from "./incidents";
 import { useState, useEffect, useRef } from "react";
 import { ArrowUp, Mic, Volume2, Layers, History, Activity } from "lucide-react";
 import type { Team } from "./Team";
@@ -9,11 +11,11 @@ import { useReference } from "./ReferenceReview";
 import { useEquipmentViews, EquipmentViews } from "./EquipmentViews";
 
 import { pct119 as pct, training } from "./coordination";
-import { Guided, useGuidance, events } from "./Guided";
+import { Guided, useGuidance, events, CaseSignal } from "./Guided";
 import { Horizon } from "./Horizon";
 import "./conversation.css";
 import { agents, summon, signalState, type Agent } from "./cycle";
-import { highest, useFloor, type Floor, type Profile } from "./floor";
+import { highest, type Floor, type Profile } from "./floor";
 import {
   Orb,
   Wave,
@@ -61,10 +63,8 @@ export function Conversation(props: Props) {
   const pending = useRef<{ id: string; question: string } | undefined>(
     undefined,
   );
-  const [agent, activate] = useState<Agent>("Waste"),
-    [cut, reduce] = useState(20);
-  const floor = useFloor(team, ctx.items, cut);
-  const dismissed = useRef<string[]>([]);
+  const [agent, activate] = useState<Agent>("Waste");
+  const { floor, cut, reduce, dismissed } = useWatch();
   const first = highest(team, ctx.items) || ctx.current;
   const [machine, select] = useState(first);
   const [turns, save] = useState<Record<string, Turn[]>>({});
@@ -145,7 +145,7 @@ function Session({
   const lead = Object.entries(line?.quality.counts || {}).sort(
     (a, b) => b[1] - a[1],
   )[0];
-  const tag = profile?.defect || (lead?.[1] ? lead[0] : "");
+  const tag = profile.defect || "";
   const alert = line
     ? m.name +
       " waste is " +
@@ -173,7 +173,9 @@ function Session({
         tag +
         (profile.spike
           ? " increased in the latest hour."
-          : " leads with " + lead[1] + " defects.")
+          : profile.uniqueTag
+            ? " leads with " + lead[1] + " defects."
+            : " are tied. Confirm the defect.")
       : "") +
     " " +
     (s.stops == null
@@ -226,6 +228,7 @@ function Session({
     voice.stop();
     activate(a);
     open("home");
+    trace("");
     type("");
   }
   function handOver(p: Profile, quality: boolean) {
@@ -571,6 +574,12 @@ function Session({
     if (pending.current?.id === m.id) {
       const q = pending.current.question;
       pending.current = undefined;
+      if (q === "Investigate quality" || q === "Investigate waste")
+        trace(
+          (q.endsWith("quality") ? "Quality" : "Waste") +
+            " → Technical · " +
+            m.name,
+        );
       void ask(q);
     }
   }, [m.id]);
@@ -585,7 +594,92 @@ function Session({
   const mine = guide.cases.find(
     (a) => a.mine && !["Escalated", "Verified in rehearsal"].includes(a.status),
   );
-  const danger = !!floor.losses.length;
+  const watch = useWatch();
+  const danger =
+    !!floor.losses.length || !!watch.held.some((k) => k.endsWith("/waste"));
+  const priority = watch.alerts.find(
+    (a) => !watch.handled.split("|").includes(a.id),
+  );
+  const [seconds, count] = useState(10);
+  const idle =
+    panel === "home" &&
+    !text &&
+    !waiting &&
+    !voice.playing &&
+    !voice.listening &&
+    !c;
+  const automatic = !!(
+    idle &&
+    access &&
+    guide.state &&
+    floor.aligned &&
+    priority &&
+    !watch.request &&
+    !watch.team.error
+  );
+  const acknowledge = () => {
+    if (watch.identity) watch.acknowledge(watch.identity);
+  };
+  const [origin, trace] = useState("");
+  function take(a: NonNullable<typeof priority>) {
+    acknowledge();
+    const machine = a.profile.machine;
+    const reason = a.quality ? "Quality" : "Waste";
+    if (machine.id === m.id) {
+      guide.pick("");
+      trace(reason + " → Technical · " + a.label);
+      investigate(a.quality ? "quality" : "waste");
+    } else {
+      handOver(a.profile, a.quality);
+    }
+  }
+  // Only switch an idle Home. Re-reading an incident, returning from a
+  // check or selecting another specialist must not trigger the same jump.
+  useEffect(() => {
+    if (!watch.request || !floor.ready) return;
+    const hit = watch.alerts.find((a) => a.id === watch.request);
+    watch.jump("");
+    if (hit) take(hit);
+  }, [watch.request, floor.ready]);
+  useEffect(() => {
+    if (!automatic || !priority) return;
+    count(10);
+    let remaining = 10;
+    const timer = window.setInterval(() => {
+      if (
+        document.hidden ||
+        document.activeElement?.matches(
+          "input, textarea, select, [contenteditable]",
+        )
+      )
+        return;
+      count(--remaining);
+      if (remaining === 0) {
+        window.clearInterval(timer);
+        take(priority);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [automatic, watch.identity, priority?.id]);
+  const activeTag = profile.uniqueTag;
+  const suggestion =
+    !watch.team.error &&
+    guide.state &&
+    line &&
+    activeTag &&
+    s.quality !== null &&
+    floor.aligned &&
+    line.quality.matches.some(
+      (x) => x.tag === activeTag && line.reports.some((y) => y.id === x.report),
+    )
+      ? suggest(
+          guide.state.book.rows,
+          m.name,
+          activeTag,
+          line.paths,
+          !!line.decision.hold,
+        )
+      : undefined;
   const verified = c?.status === "Verified in rehearsal";
   const speaker = voice.playing
     ? "Speaking"
@@ -631,7 +725,18 @@ function Session({
       className="uc command"
       aria-label="Operator conversation"
       data-agent={agent}
-      data-state={signalState(agent, danger, verified && floor.aligned)}
+      onClickCapture={acknowledge}
+      onKeyDownCapture={acknowledge}
+      data-state={signalState(
+        agent,
+        danger,
+        !watch.missing &&
+          (watch.recovered ||
+            (verified &&
+              watch.complete &&
+              !watch.alerts.length &&
+              !watch.checking.length)),
+      )}
     >
       <header>
         <b>
@@ -682,19 +787,42 @@ function Session({
           {agent} Agent · {speaker}
         </div>
         {voice.playing && <div className="subtitle">{voice.caption}</div>}
+        {c && <CaseSignal entry={c} />}
+        <WatchStrip
+          compact={panel === "home" && agent !== "Technical"}
+          locked={
+            waiting ||
+            !!text ||
+            voice.listening ||
+            voice.playing ||
+            panel === "guide"
+          }
+          open={take}
+        />
       </div>
       <div className="uc-body" ref={content}>
         {panel === "home" ? (
           <>
             <div className="centerpiece">
               <Orb agent={agent} />
-              {agent !== "Technical" && (
+              {(agent !== "Technical" || automatic) && (
                 <Notices
                   dismissed={dismissed}
                   agent={agent}
                   floor={floor}
                   limit={team.warning}
-                  act={handOver}
+                  countdown={automatic ? seconds : undefined}
+                  defer={acknowledge}
+                  incident={automatic ? priority : undefined}
+                  act={(p, q) => {
+                    const alert = watch.alerts.find(
+                      (a) =>
+                        a.profile.machine.id === p.machine.id &&
+                        a.quality === q,
+                    );
+                    if (alert) take(alert);
+                    else handOver(p, q);
+                  }}
                 />
               )}
               <div className="resume">
@@ -862,6 +990,7 @@ function Session({
               ))}
             {panel === "guide" && (
               <>
+                {origin && <div className="handover-label">{origin}</div>}
                 <details>
                   <summary>Investigation · Waste → Quality → Technical</summary>
                   <p>{handoff}</p>
@@ -871,8 +1000,11 @@ function Session({
                 </details>
                 {access ? (
                   <Guided
-                    key={route.channel + route.family}
+                    key={JSON.stringify([route, c ? c.id : suggestion])}
                     route={route}
+                    suggestion={
+                      !route.channel && !route.family ? suggestion : undefined
+                    }
                     g={guide}
                     focus={focus}
                     tag={tag}

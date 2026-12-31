@@ -1,0 +1,106 @@
+.floor-badge {
+  position: fixed;
+  z-index: 210;
+  inset: auto 12px 12px auto;
+  max-width: calc(100vw - 24px);
+}
+body:has(.agent-launch, .uc.command, dialog[open]) .floor-badge {
+  display: none;
+}
+.floor-badge button,
+.floor-badge span {
+  background: #21151f;
+  color: #ffb0b6;
+  border: 1px solid #8b4659;
+  border-radius: 30px;
+  padding: 9px 14px;
+  box-shadow: 0 2px 15px #0002;
+  font: 600 12px/1.5 system-ui;
+  cursor: pointer;
+  display: block;
+}
+.shift-strip {
+  margin: 2px auto 0;
+  max-width: min(96vw, 840px);
+  background: #080f1a;
+  color: #ffb1ba;
+  border-radius: 12px;
+  font: 500 12px/1.4 system-ui;
+}
+.shift-strip[data-recovery="true"] {
+  color: #72edc7;
+}
+.shift-line,
+.shift-queue {
+  display: flex;
+  align-items: center;
+  gap: 5px 12px;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 2px 4px;
+}
+.studio .command .shift-strip button {
+  background: #241820;
+  color: inherit;
+  border-color: #673345;
+  padding: 5px 10px;
+  font-size: 12px;
+  min-height: 32px;
+}
+.shift-queue {
+  padding: 8px;
+  max-height: 25vh;
+  overflow-y: auto;
+}
+.studio .command .notice .defer {
+  font-size: 11px;
+  min-height: 28px;
+  padding: 3px 9px;
+}
+.command .case-progress,
+.handover-label,
+.suggested {
+  margin: 5px auto;
+  padding: 5px 10px;
+  width: fit-content;
+  max-width: 96%;
+  border-radius: 10px;
+  color: #ffc171;
+  font-size: 13px;
+  background: #181919;
+}
+.command .case-progress[data-tone="high"] {
+  color: #ff92a0;
+  background: #351522;
+}
+.command .case-progress[data-tone="progress"] {
+  color: #81daf3;
+  background: #0e2536;
+}
+.command .case-progress[data-tone="verified"] {
+  color: #73f5bf;
+  background: #11322a;
+}
+.command .suggested {
+  width: 100%;
+  padding: 14px;
+}
+.command .suggested small {
+  margin: 4px 0 10px;
+}
+@media (max-width: 920px) {
+  .command .notice {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .command .notice div {
+    max-width: 100%;
+    flex: 1 1 145px;
+  }
+  .command .notice .defer {
+    margin-inline: auto;
+  }
+}
+.command .quality-signal {
+  color: #d7b3ff;
+}

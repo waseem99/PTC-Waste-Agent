@@ -1,3 +1,4 @@
+import {ShiftWatch} from "./ShiftWatch";
 import { Startup } from "./Startup";
 import { BookReview } from "./BookReview";
 import Factory from "./Factory";
@@ -602,6 +603,9 @@ function App() {
   }
   const focused = !!workspace.operator_home && c?.origin !== "automatic";
   return (
+    <ShiftWatch key={role} role={role} items={equipment} operator={!!workspace.operator_home}
+      enabled={chat && !verified() && (!!workspace.operator_home || tab==="studio")}
+      go={()=>{setCaseId("");setDetail(null);setTab("studio");}}>
     <div className="shell">
       <Sidebar
         studio={!!chat && (!verified() || signedConsole)}
@@ -1544,6 +1548,7 @@ function App() {
         )}
       </div>
     </div>
+    </ShiftWatch>
   );
 }
 function Gate() {

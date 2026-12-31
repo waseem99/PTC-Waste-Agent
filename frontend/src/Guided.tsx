@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { cleanName, type Atlas } from "./EquipmentViews";
+import { AreaBox, cleanName, type Atlas } from "./EquipmentViews";
 import { exchange, type State, type Case } from "./ReferenceReview";
 import { pct119 as pct } from "./coordination";
 
@@ -26,10 +26,39 @@ export function useGuidance(enabled: boolean, machine: string) {
     else set(undefined);
   }, [enabled]);
   useEffect(() => {
-    if (!c || c.status !== "Awaiting evidence" || c.missing || busy) return;
-    const timer = setInterval(refresh, 2000);
-    return () => clearInterval(timer);
-  }, [c?.id, c?.status, c?.missing, busy]);
+    if (
+      !enabled ||
+      !id ||
+      busy ||
+      (c &&
+        ![
+          "Awaiting evidence",
+          "Independent review required",
+          "Verified in rehearsal",
+        ].includes(c.status))
+    )
+      return;
+    // Keep the assigned check fresh after a second operator reviews the evidence.
+    let reading = false;
+    const sync = async () => {
+      if (document.hidden || reading) return;
+      reading = true;
+      try {
+        await refresh();
+      } finally {
+        reading = false;
+      }
+    };
+    const timer = window.setInterval(
+      sync,
+      c?.status === "Awaiting evidence" && !c.missing ? 2000 : 10000,
+    );
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [enabled, id, c?.status, c?.missing, busy]);
   async function send(op: string, extra: object = {}) {
     if (!state || busy || (!c && op !== "begin")) return;
     wait(true);
@@ -136,21 +165,31 @@ function Zone({ atlas, part }: { atlas: Atlas; part?: string }) {
     atlas.current;
   const candidates = view?.features.filter(matches) || [];
   const point = candidates.length === 1 ? candidates[0] : null;
-  const left = (point?.x ?? 0.5) * 100 + "%",
-    top = (point?.y ?? 0.5) * 100 + "%";
+  const area =
+    part && !point && view === schematic ? atlas.areaFor(part) : undefined;
+  const left = (point?.x ?? (area ? area.x + area.width / 2 : 0.5)) * 100 + "%",
+    top = (point?.y ?? (area ? area.y + area.height / 2 : 0.5)) * 100 + "%";
   return (
     <figure className="zone" aria-label="Inspection zone">
       {view && !failed ? (
         <button
           type="button"
-          aria-label={point ? "Highlighted " + part : "Machine overview"}
+          aria-label={
+            point
+              ? "Highlighted " + part
+              : area
+                ? "Review area " + part
+                : "Machine overview"
+          }
           aria-pressed={zoom}
           onClick={() => set(!zoom)}
         >
           <span
             style={{
               transformOrigin: left + " " + top,
-              transform: zoom ? "scale(" + (point ? 1.8 : 1.1) + ")" : "none",
+              transform: zoom
+                ? "scale(" + (point || area ? 1.8 : 1.1) + ")"
+                : "none",
             }}
           >
             <img
@@ -159,6 +198,7 @@ function Zone({ atlas, part }: { atlas: Atlas; part?: string }) {
               onError={() => fail(true)}
             />
             {point && <i style={{ left, top }} />}
+            {area && <AreaBox area={area} />}
           </span>
         </button>
       ) : (
@@ -169,9 +209,11 @@ function Zone({ atlas, part }: { atlas: Atlas; part?: string }) {
           ? "No location shown"
           : point
             ? part
-            : part
-              ? "Location unconfirmed · overview"
-              : "Machine overview"}
+            : area
+              ? part + " · Illustrative area · Confirm on site"
+              : part
+                ? "Location unconfirmed · overview"
+                : "Machine overview"}
         {view && !failed && " · " + (zoom ? "Full view" : "Zoom in")}
       </figcaption>
     </figure>
@@ -179,12 +221,14 @@ function Zone({ atlas, part }: { atlas: Atlas; part?: string }) {
 }
 export function Guided({
   route,
+  suggestion,
   g,
   focus,
   atlas,
   tag,
 }: {
   route: { channel: number; family: string };
+  suggestion?: import("./incidents").Route;
   g: Guide;
   focus: string;
   atlas: Atlas;
@@ -195,6 +239,8 @@ export function Guided({
   const [hint, setHint] = useState(route.family);
   const [channel, ch] = useState(route.channel),
     [stream, choose] = useState("normal");
+  const [override, edit] = useState(false);
+  const proposed = override ? undefined : suggestion;
   const rows =
     state?.book.rows.filter((r) => r.machines.includes(machine)) || [];
   const families = [
@@ -233,6 +279,26 @@ export function Guided({
               </details>
             )}
             {tag && <p>Signal · {tag}</p>}
+            {proposed && (
+              <div className="suggested">
+                <b>
+                  Suggested · {proposed.family}
+                  {proposed.channel ? " · Channel " + proposed.channel : ""}
+                </b>
+                <small>
+                  Report and library match · Confirm against your sample
+                </small>
+                <button
+                  onClick={() => {
+                    edit(true);
+                    ch(0);
+                    setHint("");
+                  }}
+                >
+                  Choose manually
+                </button>
+              </div>
+            )}
             {!checked ? (
               <>
                 <h3>Have you checked the Action Library for this defect?</h3>
@@ -243,14 +309,18 @@ export function Guided({
                   </button>
                 </div>
               </>
-            ) : !channel ? (
+            ) : !channel && !proposed?.channel ? (
               <>
                 <h3>Which channel did you observe?</h3>
                 <div className="uc-row">
                   {[
                     ...new Set(
                       rows
-                        .filter((x) => !hint || x.family === hint)
+                        .filter(
+                          (x) =>
+                            !(proposed?.family || hint) ||
+                            x.family === (proposed?.family || hint),
+                        )
                         .map((x) => x.channel),
                     ),
                   ].map((n) => (
@@ -262,26 +332,38 @@ export function Guided({
               </>
             ) : (
               <>
-                <button
-                  onClick={() => {
-                    ch(0);
-                    setHint("");
-                  }}
-                >
-                  ← Channel {channel}
-                </button>
-                <h3>Which defect was observed?</h3>
+                {!proposed?.channel && (
+                  <button
+                    onClick={() => {
+                      ch(0);
+                      setHint("");
+                    }}
+                  >
+                    ← Channel {channel}
+                  </button>
+                )}
+                <h3>
+                  {proposed
+                    ? "Confirm the observed defect"
+                    : "Which defect was observed?"}
+                </h3>
                 <div className="uc-row">
-                  {[...families]
+                  {(proposed ? [proposed.family] : [...families])
                     .filter((f) => !hint || hint === f)
                     .sort((a, b) => Number(b === tag) - Number(a === tag))
                     .map((family) => (
                       <button
                         key={family}
                         onClick={() =>
-                          send("begin", { channel, family, focus, stream })
+                          send("begin", {
+                            channel: proposed?.channel || channel,
+                            family,
+                            focus,
+                            stream,
+                          })
                         }
                       >
+                        {proposed ? "Confirm · " : ""}
                         {family}
                       </button>
                     ))}
@@ -438,6 +520,38 @@ export function Guided({
           )
         )}
       </fieldset>
+    </div>
+  );
+}
+export function CaseSignal({ entry: c }: { entry: Case }) {
+  const last = c.journal?.at(-1)?.op;
+  const [tone, message] =
+    c.status === "Awaiting evidence"
+      ? c.missing
+        ? ["held", "Report delayed · Verification paused"]
+        : c.points.length === 2
+          ? ["progress", "Both rates improved · 1/2"]
+          : ["held", "Monitoring · 0/2"]
+      : c.status === "Independent review required"
+        ? ["progress", "Both rates improved · 2/2 · Review pending"]
+        : c.status === "Verified in rehearsal"
+          ? ["verified", "Recovery verified"]
+          : last === "return" ||
+              last === "persistent" ||
+              c.status === "Reinvestigate"
+            ? ["high", "Recheck required"]
+            : c.status === "Deviation"
+              ? ["high", "Deviation confirmed"]
+              : ["", ""];
+  if (!message) return null;
+  return (
+    <div
+      role="status"
+      aria-label="Rehearsal progress"
+      className="case-progress"
+      data-tone={tone}
+    >
+      {c.machine} · Rehearsal · {message}
     </div>
   );
 }

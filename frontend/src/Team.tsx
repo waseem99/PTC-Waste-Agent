@@ -1,10 +1,10 @@
+import type {useTeam} from "./teamFeed";
 import { selected as selectedRate, projectionText } from "./Prediction";
 import { Inquiry, type Dialog } from "./Inquiry";
 import { type Discussion, DecisionPanel, type DecisionReview } from "./ShiftReview";
 import { outcome } from "./outcome";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import { AudioLines, ScanEye, Wrench, ArrowRight, Radio, RefreshCw, AlertTriangle } from "lucide-react";
-import { request } from "./auth";
 import { date, fmt } from "./presentation";
 import type { Row } from "./factory";
 import type { Packet, Pulse } from "./continuity";
@@ -45,77 +45,6 @@ export type Team = {
 };
 const pc = (n: number) => n.toFixed(2) + "%";
 const clock = (iso: string) => date(iso).slice(11, 16);
-export function useTeam(role: string) {
-  const check = useRef<() => void>(() => {});
-  const initial = useRef<Promise<Team | undefined> | undefined>(undefined);
-  const [version, refresh] = useState(0),
-    [data, set] = useState<Team>(),
-    [error, fail] = useState(false),
-    [notice, alert] = useState("");
-  useEffect(() => {
-    let live = true,
-      busy = false,
-      last: Team | undefined;
-    async function run() {
-      if (!live || busy || document.hidden) return;
-      busy = true;
-      try {
-        const next = await request<Team>("/studio/team?" + new URLSearchParams({ role }));
-        if (!live) return;
-        if (Object.keys(next.lines).length !== 4) throw Error();
-        const changed =
-          last &&
-          Object.entries(next.lines).filter(
-            ([id, line]) => JSON.stringify(last?.lines[id]) !== JSON.stringify(line),
-          );
-        if (changed?.length)
-          alert(
-            "New evidence on " +
-              changed.length +
-              " " +
-              (changed.length === 1 ? "line" : "lines") +
-              ". Check the updated handoff.",
-          );
-        last = next;
-        set(next);
-        fail(false);
-        return next;
-      } catch {
-        if (live) {
-          set(undefined);
-          fail(true);
-          alert("");
-        }
-      } finally {
-        busy = false;
-      }
-    }
-    check.current = run;
-    initial.current = run();
-    const timer = setInterval(run, 30000);
-    document.addEventListener("visibilitychange", run);
-    return () => {
-      live = false;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", run);
-    };
-  }, [role, version]);
-  return {
-    data,
-    error,
-    notice,
-    initial,
-    check: () => check.current(),
-    clear: () => alert(""),
-    reload: () => {
-      alert("");
-      set(undefined);
-      fail(false);
-      refresh((v) => v + 1);
-    },
-  };
-}
-
 export function agentAnswer(l: Line, agent: string) {
   const summary = l.exchange.find((x) => x.agent === agent)?.text || "";
   const counts = l.quality.counts;

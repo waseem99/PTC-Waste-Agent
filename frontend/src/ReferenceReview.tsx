@@ -515,7 +515,7 @@ function LibraryView({atlas,machine,part,back}:{atlas:Atlas;machine:string;part?
       <button type="button" aria-expanded={open} onClick={()=>{if(!open&&part){if(!atlas.locate(part))atlas.select("")}toggle(!open)}}>{open?"Hide machine views":"View machine schematic"}</button>
       <button type="button" onClick={back}>Return to Repair</button>
     </div>
-    {part&&<p>{match?"Matching illustration label · "+part:"No confirmed location for "+part+". Use the selected source row for the inspection."}</p>}
+    {part&&<p>{match?"Matching illustration label · "+part:atlas.areaFor(part)?"Illustrative area · "+part+" · Confirm on site":"No confirmed location for "+part+". Use the selected source row for the inspection."}</p>}
     {open&&<EquipmentViews atlas={atlas} machine={machine}/>}
   </article>
 }

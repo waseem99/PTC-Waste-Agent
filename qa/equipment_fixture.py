@@ -41,7 +41,11 @@ def fixture(path):
         archive.writestr(
             "anchors.json",
             json.dumps(
-                {"views": views, "referenceOnly": [["Fake sample", "100 units"]]}
+                {
+                    "views": views,
+                    "reviewAreas": [["Dial", 485, 330, 305, 310]],
+                    "referenceOnly": [["Fake sample", "100 units"]],
+                }
             ),
         )
         archive.writestr("index.html", "Never serve me")

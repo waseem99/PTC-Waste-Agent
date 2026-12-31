@@ -180,3 +180,10 @@
     width: 100%;
   }
 }
+.eqv-area {
+ position:absolute;box-sizing:border-box;pointer-events:none;
+ border:2px dashed #ffd17e; background:#ffbc4621;
+ border-radius:12px;box-shadow:0 0 24px #ffb43d47;
+}
+.eqv-areas {display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 12px;color:#ffd17e;font-size:12px}
+.eqv-areas select{color:#ffdfaa;background:#161e2c;padding:6px;border-radius:6px;max-width:100%}
