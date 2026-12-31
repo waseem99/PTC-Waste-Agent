@@ -17,6 +17,7 @@ import type { Context } from "./tools";
 import { generalAnswer, type ChatReply } from "./generalAssistant";
 import { date } from "./presentation";
 import { useVoice } from "./Voice";
+import { useEquipmentViews, cleanName } from "./EquipmentViews";
 import { Equipment, stations } from "./Equipment";
 import "./agent-home.css";
 import { IntakeReview } from "./Intake";
@@ -108,6 +109,7 @@ function Core({ active }: { active: boolean }) {
 }
 export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh, azure, scopeRole }: Props) {
   const library = useReference();
+  const atlas=useEquipmentViews();
   const [tab, scene] = useState<Tab>("Home"),
     [agent, assign] = useState(0);
   const [messages, save] = useState<string[]>([]);
@@ -365,6 +367,13 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh, a
     if (other) {
       select(other.id);
       return;
+    }
+    // Resolve explicit visual navigation locally before any model request.
+    if(ready&&atlas.current){
+      const target=cleanName(command).replace(/^(?:please )?(?:(?:show|open|display|find|locate|view|inspect)(?: me)?|where is)(?: the)? /,"");
+      const station=stations.findIndex(s=>[cleanName(s.name),cleanName(s.label)].includes(target));
+      if(station>=0){atlas.select("");edit({station});return navigate("Repair")}
+      if(atlas.command(command))return navigate("Repair")
     }
     if (/^(?:open |show )?(?:report intake|intake|report delivery|specialist alerts|quality alerts|stop alerts)$/.test(command)) return navigate("Intake");
     if (library && /^(?:show |view |open )?(?:action library|private review|library)$/.test(command))
@@ -705,7 +714,7 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh, a
             open={library ? () => navigate("Action library", 2) : undefined}
           />
         )}
-        {library && tab === "Action library" && <ReferenceReview machine={machine.name} />}
+        {library && tab === "Action library" && <ReferenceReview machine={machine.name} atlas={atlas} back={()=>navigate("Repair")}/>}
         {tab === "Home" && (
           <>
             <div
@@ -994,6 +1003,7 @@ export function AgentHome({ ctx, team, select, leave, rows, openCase, refresh, a
             <>
               <ActionsMap tasks={tasks} chosen={outcome?.id} pick={pickCase} />
               <Equipment
+                atlas={atlas} library={library ? ()=>navigate("Action library",2) : undefined}
                 key={outcome?.id}
                 notes={notes}
                 edit={edit}

@@ -1,3 +1,4 @@
+import { EquipmentViews, cleanName,type Atlas } from "./EquipmentViews";
 import { useEffect, useState } from "react";
 import { useVoice } from "./Voice";
 import { ArrowRight, Mic, RefreshCw, LockKeyhole, Volume2 } from "lucide-react";
@@ -505,7 +506,19 @@ function Versions({ s, send }: { s: State; send: (op: string, v?: object) => voi
   );
 }
 
-export function ReferenceReview({ machine }: { machine: string }) {
+function LibraryView({atlas,machine,part,back}:{atlas:Atlas;machine:string;part?:string;back:()=>void}){
+  const [open,toggle]=useState(false)
+  const match=part&&atlas.matching(part)
+  return <article>
+    <div className="ah-controls">
+      <button type="button" aria-expanded={open} onClick={()=>{if(!open&&part){if(!atlas.locate(part))atlas.select("")}toggle(!open)}}>{open?"Hide machine views":"View machine schematic"}</button>
+      <button type="button" onClick={back}>Return to Repair</button>
+    </div>
+    {part&&<p>{match?"Matching illustration label · "+part:"No confirmed location for "+part+". Use the selected source row for the inspection."}</p>}
+    {open&&<EquipmentViews atlas={atlas} machine={machine}/>}
+  </article>
+}
+export function ReferenceReview({ machine,atlas,back }: { machine: string;atlas:Atlas;back:()=>void }) {
   const [s, set] = useState<State>(),
     [mode, go] = useState<Mode>("Investigate"),
     [channel, ch] = useState(1),
@@ -535,6 +548,7 @@ export function ReferenceReview({ machine }: { machine: string }) {
     lines = uniq(rows.map((r) => r.family));
   const parts = uniq(rows.map((r) => r.part)),
     scope = rows.filter((r) => r.channel === channel && r.family === family);
+  const featureParts=uniq(scope.filter(r=>cleanName(r.part)===cleanName(atlas.focus)).map(r=>r.part));
   const filtered = scope.filter((r) => !part || r.part === part);
   async function send(op: string, extra: object = {}) {
     if (!s || busy) return;
@@ -611,9 +625,12 @@ export function ReferenceReview({ machine }: { machine: string }) {
               </button>
             ))}
           </div>
+          {atlas.current&&(mode==="Investigate"||mode==="Cases")&&<LibraryView key={mode==="Cases"?c?.id:part} atlas={atlas} machine={machine} part={mode==="Cases"?c?.current.part:part} back={back}/>}
           {mode === "Investigate" && (
             <>
               <article>
+                {atlas.focus&&<p>Illustration · <b>{atlas.focus}</b> · {!family?"Choose a channel and defect family to compare source labels.":featureParts.length===1?
+                  <button type="button" onClick={()=>focus(featureParts[0])}>Filter by {featureParts[0]}</button>:"No unique label match in this selection. Confirm the component manually."}</p>}
                 <small>Choose a reported defect · No automatic match to synthetic tags</small>
                 <div className="ah-controls">
                   {[1, 2].map((v) => (
