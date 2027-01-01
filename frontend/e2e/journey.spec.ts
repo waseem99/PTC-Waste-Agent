@@ -15,6 +15,127 @@ async function shot(p: Page, n: string) {
     fullPage: true,
   });
 }
+
+test("Connection speaks once, captions advance by word and returning Home stays quiet", async ({
+  page: p,
+}) => {
+  await p.addInitScript(() => {
+    const recorded: SpeechSynthesisUtterance[] = [];
+    Object.defineProperty(window, "utterances", { value: recorded });
+    Object.defineProperty(window, "SpeechSynthesisUtterance", {
+      value: class {
+        constructor(public text: string) {}
+      },
+    });
+    Object.defineProperty(window, "speechSynthesis", {
+      value: {
+        getVoices: () => [{ localService: true, lang: "en-US" }],
+        cancel() {},
+        speak(u: SpeechSynthesisUtterance) {
+          recorded.push(u);
+          u.onstart?.call(u, {} as SpeechSynthesisEvent);
+        },
+      },
+    });
+  });
+  await p.goto("/#/studio");
+  const cue = p.locator(".subtitle");
+  await expect(cue).toContainText("Floor waste");
+  await expect(cue).toContainText("3.54%");
+  await expect(p.getByText(/Quality in \d+s/)).toHaveCount(0);
+  await expect(cue).not.toContainText("4.29%");
+  await p.evaluate(() => {
+    const u = (window as any).utterances[0];
+    u.onboundary({ charIndex: u.text.indexOf("4.29%") });
+  });
+  await expect(cue).toContainText("4.29%");
+  await expect(cue).not.toContainText("Floor waste");
+  await button(p, "Status").click();
+  await expect(cue).toContainText("LINE3");
+  await p.evaluate(() => {
+    const u = (window as any).utterances[0];
+    u.onboundary({ charIndex: 0 });
+    u.onend();
+  });
+  await expect(cue).toContainText("LINE3");
+  await button(p, "← Back").click();
+  await expect(button(p, "Play briefing")).toBeVisible();
+  await p.waitForTimeout(550);
+  const spoken = await p.evaluate(() =>
+    (window as any).utterances.map((s: SpeechSynthesisUtterance) => s.text),
+  );
+  expect(spoken).toHaveLength(2);
+  expect(spoken[0]).toMatch(/LINE3 at 5.33%.*LINE1 at 4.29%/);
+  await button(p, "Play briefing").click();
+  await expect(cue).toContainText("Floor waste");
+});
+test("Floor briefing lists all breaches and separates scope from the active machine", async ({
+  page: p,
+}) => {
+  await p.goto("/#/studio");
+  const breaches = p.getByRole("group", { name: "Lines above waste target" });
+  await expect(breaches).toContainText("LINE3");
+  await expect(breaches).toContainText("LINE1");
+  await expect(breaches).not.toContainText(/LINE2|LINE4/);
+  await shot(p, "floor-briefing");
+  await breaches.getByRole("button", { name: /LINE1/ }).click();
+  await expect(p.getByLabel("Selected line status")).toContainText("4.29%");
+  await ask(p, "What's the current waste?");
+  await expect(p.locator(".uc-response")).toContainText("3.54%");
+  await expect(p.locator(".uc-response")).not.toContainText("LINE1");
+  await ask(p, "Show me the floor waste forecast");
+  const floor = p.getByLabel("Waste cycle chart");
+  await expect(floor).toHaveCount(1);
+  await expect(floor).toContainText("Floor");
+  await expect(floor).toContainText("3.68%");
+  await expect(floor).toContainText("Recovery");
+  await expect(floor.locator(".target-level")).toHaveCount(1);
+  await button(p, "Shift").click();
+  await expect(floor).toContainText("Actual 3.54%");
+  await shot(p, "floor-shift");
+  await p.setViewportSize({ width: 360, height: 800 });
+  await expect(p.getByLabel("Machine", { exact: true })).toHaveValue("");
+  await expect
+    .poll(() =>
+      p.locator(".uc-body").evaluate((e) => e.scrollWidth - e.clientWidth),
+    )
+    .toBeLessThan(2);
+  await expect(floor.locator(".time-axis")).toBeInViewport({ ratio: 1 });
+  await shot(p, "floor-mobile");
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await ask(p, "Show current waste for LINE3");
+  await expect(p.getByLabel("Selected line status")).toContainText("5.33%");
+  await ask(p, "Show me current waste of all lines");
+  await expect(
+    p.getByLabel("Line waste comparison").getByRole("listitem"),
+  ).toHaveCount(4);
+});
+
+test("Missing hourly evidence holds the floor while intact lines stay available", async ({
+  page: p,
+}) => {
+  await p.route("**/api/v1/kpis?*", async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("equipment_id") !== "DEMO-04") return route.continue();
+    const response = await route.fetch();
+    const json = await response.json();
+    json.reports = json.reports.slice(1);
+    await route.fulfill({ response, json });
+  });
+  await p.goto("/#/studio");
+  await expect(p.getByLabel("Lines above waste target")).toContainText("LINE3");
+  await ask(p, "What is our current waste rate?");
+  await expect(p.getByLabel("Floor status")).toContainText(
+    "Waiting for aligned reports",
+  );
+  await button(p, "Floor forecast").click();
+  await expect(p.locator(".uc-panel")).toContainText(
+    "Waiting for complete hourly reports",
+  );
+  await expect(p.getByLabel("Waste cycle chart")).toHaveCount(0);
+  await ask(p, "Show LINE3 waste");
+  await expect(p.getByLabel("Selected line status")).toContainText("5.33%");
+});
 test("One line, one turn, confirmed library check and interrupted draft", async ({
   page: p,
 }) => {
@@ -67,6 +188,13 @@ test("One line, one turn, confirmed library check and interrupted draft", async 
   await expect(reading).toHaveValue("");
   await ask(p, "2 mm");
   await expect(reading).toHaveValue("2");
+  await expect(
+    p.getByLabel("Inspection zone").locator(".focus-part"),
+  ).toContainText("Indicator");
+  await expect(
+    p.getByLabel("Inspection zone").locator(".focus-part"),
+  ).toContainText("Standard");
+  await p.setViewportSize({ width: 1440, height: 1024 });
   await shot(p, "check");
   await ask(p, "What about LINE2?");
   await expect(button(p, "Diagnose LINE2")).toBeVisible();
@@ -75,6 +203,9 @@ test("One line, one turn, confirmed library check and interrupted draft", async 
   await button(p, "Check reading").click();
   await expect(p.getByLabel("Technical check")).toContainText("OK");
   await expect(p.getByLabel("Technical check")).toContainText("Dial");
+  await expect(
+    p.getByLabel("Inspection zone").locator(".focus-pin"),
+  ).toHaveCount(0);
   if (process.env.LOCAL_VIEW_REVIEW !== "1") {
     await expect(button(p, "Confirm component location")).toBeVisible();
     await expect(button(p, "Check reading")).toHaveCount(0);
@@ -134,6 +265,31 @@ test("Practice links require a scoped, matching pair and the pinned revision", (
   book.rows[1].family = "Different family";
   expect(practiceRoutes(rev + ":1:2", book, "LINE3")).toEqual({});
 });
+test("A unique match is editable without silently creating a case", async ({
+  page: p,
+}) => {
+  await p.route("**/studio/diagnosis?*", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.rows[0].tag = json.leader = "Channel 1 Sample issue";
+    await route.fulfill({ response, json });
+  });
+  await p.goto("/#/studio");
+  await button(p, "Status").click();
+  await button(p, "Diagnose LINE3").click();
+  await expect(p.locator(".route-match")).toContainText(
+    "Channel 1 · Sample issue",
+  );
+  await shot(p, "matched");
+  await button(p, "Change match").click();
+  const choice = p.getByLabel("Defect and channel");
+  await expect(choice).toHaveValue("");
+  await choice.selectOption({ label: "Channel 2 · Sample issue" });
+  await button(p, "Continue to Forge").click();
+  await expect(p.getByLabel("Technical check")).toContainText("Channel 2");
+  await expect(button(p, "Confirm · Sample issue")).toBeVisible();
+  await expect(p.getByLabel("Reading mm")).toHaveCount(0);
+});
 test("Finish speaking as Quality before Forge opens, without creating a case", async ({
   page: p,
 }) => {
@@ -172,6 +328,8 @@ test("Finish speaking as Quality before Forge opens, without creating a case", a
     "Quality Agent · Speaking",
   );
   await expect(p.locator(".subtitle")).toContainText("LINE3");
+  await expect(button(p, "Change match")).toBeVisible();
+  await expect(p.getByLabel("Defect and channel")).toHaveCount(0);
   await expect(p.getByLabel("Technical check")).toHaveCount(0);
   await expect(button(p, "Confirm · Sample issue")).toBeVisible();
   await expect(

@@ -18,9 +18,11 @@ test("An idle breach hands off once without starting a case", async ({
     if (r.method() !== "GET") writes.push(r.url());
   });
   await show(page);
+  // The local briefing completes before the ten seconds of idle time begin.
   await expect(page.getByText(/Quality in \d+s/)).toBeVisible({
-    timeout: 15000,
+    timeout: 40000,
   });
+  await expect(page.locator(".subtitle")).toHaveCount(0);
   if (process.env.LOCAL_VIEW_REVIEW !== "1") {
     mkdirSync("test-results/screenshots", { recursive: true });
     await page.screenshot({ path: "test-results/screenshots/shift-auto.png" });
@@ -254,8 +256,11 @@ test("Quality can lead a handover, preselect a supported route and recover with 
   await show(page);
   const home = page.getByRole("region", { name: "Operator conversation" });
   await expect(home.getByRole("alert")).toContainText("Quality · LINE2");
+  await expect(page.getByText(/Quality in \d+s/)).toBeVisible({
+    timeout: 40000,
+  });
   await expect(home).toHaveAttribute("data-panel", "quality", {
-    timeout: 21000,
+    timeout: 16000,
   });
   await button(page, "Investigate quality").click();
   await expect(

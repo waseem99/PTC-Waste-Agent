@@ -11,6 +11,18 @@ type Listener = {
   onend: () => void;
 };
 type Support = { SpeechRecognition?: new () => Listener; webkitSpeechRecognition?: new () => Listener };
+// Keep words still as an utterance plays. Native events supply a character
+// offset and local audio supplies elapsed progress, both use the same pages.
+export function captionAt(text: string, position: number) {
+  let start = 0;
+  while (start + 62 < text.length) {
+    const space = text.lastIndexOf(" ", start + 62);
+    const cut = space > start ? space + 1 : start + 62;
+    if (position < cut) return text.slice(start, cut).trim();
+    start = cut;
+  }
+  return text.slice(start).trim();
+}
 export function useVoice() {
   const [language, selectLanguage] = useState("en-US");
   const [caption, subtitle] = useState("");
@@ -21,6 +33,7 @@ export function useVoice() {
   const ref = useRef<Listener | null>(null),
     speaking = useRef<SpeechSynthesisUtterance | null>(null);
   const fallback = useRef<(() => void) | undefined>(undefined);
+  const generation = useRef(0);
   const preferBuiltIn = useRef(false);
   const waiting = useRef<number | undefined>(undefined);
   function clearTimer() {
@@ -28,6 +41,7 @@ export function useVoice() {
     waiting.current = undefined;
   }
   function stop() {
+    generation.current++;
     clearTimer();
     fallback.current?.();
     fallback.current = undefined;
@@ -51,7 +65,7 @@ export function useVoice() {
     stop();
     warn("");
     const excerpt = text.slice(0, 540);
-    subtitle(excerpt);
+    subtitle(captionAt(excerpt, 0));
     const synth = window.speechSynthesis;
     const english = !/[\u0600-\u06ff]/.test(text);
     function unavailable() {
@@ -63,6 +77,7 @@ export function useVoice() {
       if (!english || !window.AudioContext || document.hidden || navigator.userActivation?.hasBeenActive === false)
         return unavailable();
       stop();
+      const token = generation.current;
       preferBuiltIn.current = true;
       play(true);
       let previous = -1;
@@ -71,6 +86,7 @@ export function useVoice() {
           voice: technical ? "rms" : quality ? "slt" : "awb",
           text: excerpt,
           progress: (fraction) => {
+            if (token !== generation.current || document.hidden) return;
             if (previous < 0) {
               markStarted(true);
               warn("");
@@ -78,12 +94,12 @@ export function useVoice() {
             const position = Math.floor(excerpt.length * fraction);
             if (position === previous) return;
             previous = position;
-            const a = position < 36 ? 0 : excerpt.lastIndexOf(" ", position - 36) + 1;
-            const b = excerpt.indexOf(" ", position + 60);
-            subtitle(excerpt.slice(a, b < 0 ? undefined : b));
+            subtitle(captionAt(excerpt, position));
           },
           complete: (finished) => {
+            if (token !== generation.current) return;
             fallback.current = undefined;
+            if (document.hidden) return stop();
             if (!finished) return unavailable();
             play(false);
             markStarted(false);
@@ -131,15 +147,14 @@ export function useVoice() {
         speech.onboundary = (e) => {
           if (speaking.current !== speech || e.charIndex == null) return;
           mark();
-          const start = excerpt.lastIndexOf(" ", Math.max(0, e.charIndex - 34)) + 1;
-          const end = excerpt.indexOf(" ", e.charIndex + 60);
-          subtitle(excerpt.slice(e.charIndex < 34 ? 0 : start, end < 0 ? undefined : end));
+          subtitle(captionAt(excerpt, e.charIndex));
         };
         speech.rate = technical ? 0.93 : 1;
         speech.onend = () => {
           if (speaking.current !== speech) return;
           clearTimer();
           speaking.current = null;
+          if (document.hidden) return stop();
           if (!audible) return unavailable();
           play(false);
           markStarted(false);

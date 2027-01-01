@@ -28,7 +28,7 @@ import { pct119 as pct, training } from "./coordination";
 import { Guided, useGuidance, events, CaseSignal } from "./Guided";
 import { Horizon } from "./Horizon";
 import "./conversation.css";
-import { agents, summon, signalState, type Agent } from "./cycle";
+import { agents, summon, signalState, wasteRequest, type Agent } from "./cycle";
 import { highest, type Floor, type Profile } from "./floor";
 import {
   Orb,
@@ -77,6 +77,8 @@ type Panel =
   | "status"
   | "line"
   | "diagnosis"
+  | "floor"
+  | "floorChart"
   | "forecast"
   | "fleet"
   | "trend"
@@ -95,6 +97,7 @@ type Turn = {
 export function Conversation(props: Props) {
   const { ctx, team } = props;
   const [cloud, enable] = useState(!!props.azure);
+  const announced = useRef("");
   const pending = useRef<{ id: string; question: string } | undefined>(
     undefined,
   );
@@ -112,6 +115,7 @@ export function Conversation(props: Props) {
       {...{ agent, activate, cut, reduce, floor, cloud, enable }}
       {...{ mute, setMute, drafts, checkpoints, isDay, setHorizon }}
       pending={pending}
+      announced={announced}
       key={machine.id}
       {...props}
       ctx={{ ...ctx, current: machine }}
@@ -136,6 +140,7 @@ function Session({
   enable,
   refresh,
   pending,
+  announced,
   mute,
   setMute,
   drafts,
@@ -164,6 +169,7 @@ function Session({
   cut: number;
   reduce: (n: number) => void;
   floor: Floor;
+  announced: { current: string };
   pending: { current: { id: string; question: string } | undefined };
   change: (m: Context["current"]) => void;
   turns: Turn[];
@@ -221,6 +227,39 @@ function Session({
     c = guide.c;
   const profile = floor.profiles.find((p) => p.machine.id === m.id)!;
   const s = profile.signals;
+  const watch = useWatch();
+  const floorView = panel === "floor" || panel === "floorChart";
+  const floorAvailable =
+    !watch.team.error &&
+    floor.aligned &&
+    floor.waste != null &&
+    !!floor.cycle.shift.actual.length;
+  const floorAnswer = floorAvailable
+    ? "Floor waste · " +
+      pc(floor.waste) +
+      " this shift. Target " +
+      pc(team.warning) +
+      "."
+    : "Floor waste is unavailable. Waiting for aligned reports from all four lines.";
+  const forecast = day ? floor.cycle.daily : floor.cycle.shift;
+  const floorWords =
+    !floorAvailable || !forecast.actual.length
+      ? "Waiting for complete hourly reports from all four lines."
+      : (day ? "24-hour" : "Shift") +
+        " floor waste is " +
+        pc(forecast.actual.at(-1)) +
+        ". " +
+        (forecast.actual.length === forecast.length
+          ? "This period has closed."
+          : !forecast.unfixed.length
+            ? "The forecast needs three complete hours."
+            : "Projected close " +
+              pc(forecast.unfixed.at(-1)) +
+              ". With " +
+              cut +
+              "% less future waste, the estimate is " +
+              pc(forecast.fixed.at(-1)) +
+              ".");
   const lead = Object.entries(line?.quality.counts || {}).sort(
     (a, b) => b[1] - a[1],
   )[0];
@@ -467,7 +506,11 @@ function Session({
     };
     try {
       const role = summon(q);
-      if (role) return switchTo(role);
+      if (
+        role &&
+        !(role === "Waste" && wasteRequest(q, false, false) === "floor")
+      )
+        return switchTo(role);
       if (
         /^(?:go |return |back )?(?:to )?(?:the )?home(?: screen)?[.! ]*$/.test(
           q,
@@ -513,13 +556,14 @@ function Session({
         panel === "diagnosis" &&
         /^((select|show|pick|choose) )?(channel|ch) ?[12][.!?]?$/.test(q)
       ) {
-        const pick = review.flags.find(
+        const matches = review.flags.filter(
           (row) =>
-            review.exercises[row.tag]?.channel === Number(q.match(/[12]/)?.[0]),
+            review.suggested(row.tag)?.channel === Number(q.match(/[12]/)?.[0]),
         );
-        if (pick) {
+        if (matches.length === 1) {
+          const pick = matches[0];
           pause(true);
-          review.select(pick.tag, review.exercises[pick.tag]);
+          review.select(pick.tag, review.suggested(pick.tag));
           return;
         }
       }
@@ -538,7 +582,7 @@ function Session({
         );
         if (pick) {
           pause(true);
-          review.select(pick.tag, review.exercises[pick.tag]);
+          review.select(pick.tag, review.suggested(pick.tag));
           return;
         }
       }
@@ -571,6 +615,55 @@ function Session({
       ) {
         explain(panel === "line" && isDay);
         return;
+      }
+      const scopeRequest = wasteRequest(q, !!selected, all);
+      if (scopeRequest === "floor") {
+        activate("Waste");
+        open("floor");
+        prev.current = undefined;
+        return say(floorAnswer, "Floor reports");
+      }
+      if (
+        scopeRequest === "floorChart" ||
+        scopeRequest === "forecast" ||
+        scopeRequest === "fleet"
+      ) {
+        activate("Waste");
+        setDay(!/shift/.test(q));
+        open(scopeRequest);
+        prev.current = undefined;
+        return say(
+          "Showing the " +
+            (/shift/.test(q) ? "shift" : "24-hour") +
+            " outlook for " +
+            (scopeRequest === "fleet"
+              ? "each line"
+              : scopeRequest === "floorChart"
+                ? "the floor"
+                : m.name) +
+            ".",
+          "Training projection",
+        );
+      }
+      if (scopeRequest === "line") {
+        if (/show|status|what about|how about/.test(q)) {
+          setHorizon(false);
+          return status();
+        }
+        activate("Waste");
+        open("answer");
+        return say(
+          watch.team.error || !line
+            ? "The latest line report is unavailable."
+            : m.name +
+                " · " +
+                line.waste +
+                " / " +
+                line.production +
+                " · " +
+                pct(line.rate) +
+                " waste.",
+        );
       }
       if (
         !all &&
@@ -658,23 +751,6 @@ function Session({
           "Reference check",
         );
       }
-      if (
-        /forecast|predict|outlook|next 24|impact|closing waste|end of (?:the |my )?(?:day|shift)|recovery curve/.test(
-          q,
-        )
-      ) {
-        activate("Waste");
-        setDay(!/shift/.test(q));
-        open(all ? "fleet" : "forecast");
-        return say(
-          "Here is the " +
-            (/shift/.test(q) ? "shift" : "24-hour") +
-            " comparison for " +
-            (all ? "all machines" : m.name) +
-            ". Adjust the recovery assumption to compare outcomes.",
-          "Training projection",
-        );
-      }
       if (/trend|last 24|past 24|history/.test(q) && /defect|quality/.test(q)) {
         activate("Quality");
         open("trend");
@@ -685,22 +761,6 @@ function Session({
       if (/timeline|activity log/.test(q)) {
         open("timeline");
         return;
-      }
-      if (
-        /^((please )?show (me )?|what.s |what is )?(the )?(current )?floor waste( rate| percentage)?[?.! ]*$/.test(
-          q,
-        )
-      ) {
-        activate("Waste");
-        open("answer");
-        return say(
-          floor.waste == null
-            ? "Aligned reports are unavailable."
-            : "Floor waste · " +
-                pc(floor.waste) +
-                " this shift. Target " +
-                pc(team.warning),
-        );
       }
       if (
         all &&
@@ -796,27 +856,6 @@ function Session({
         );
       }
       if (
-        /^(?:show |what is |what.s )?(?:the )?(?:current )?(?:shift )?(?:waste|waste rate|waste percentage)(?: for [a-z]+[ -]?\d+)?[?.! ]*$/i.test(
-          q,
-        )
-      ) {
-        activate("Waste");
-        open("answer");
-        return say(
-          line
-            ? m.name +
-                " · " +
-                line.waste +
-                " / " +
-                line.production +
-                " · " +
-                pct(line.rate) +
-                " waste."
-            : alert,
-          "Shift reports",
-        );
-      }
-      if (
         (/quality|defect/.test(q) ||
           (agent === "Quality" &&
             /what.s high|which issue|what.s wrong|what is high/.test(q))) &&
@@ -896,7 +935,6 @@ function Session({
   ].sort((a, b) => Date.parse(a.stamp) - Date.parse(b.stamp));
   const eligible = guide.cases.filter(canResume);
   const checkpoint = checkpoints.current.get(m.id);
-  const watch = useWatch();
   const displayedRate =
     (panel === "line" && isDay) || (panel === "diagnosis" && diagnosisDay)
       ? profile.daily.actual.at(-1)
@@ -984,6 +1022,32 @@ function Session({
   const priority = watch.alerts.find(
     (a) => !watch.handled.split("|").includes(a.id),
   );
+  const homeWaste = panel === "home" && agent === "Waste";
+  const breaches = watch.team.error
+    ? []
+    : watch.alerts
+        .filter((a) => !a.quality)
+        .sort((a, b) => b.profile.line!.rate - a.profile.line!.rate);
+  const breachKey = breaches.map((a) => a.id).join("|");
+  const briefing =
+    homeWaste && floorAvailable
+      ? floorAnswer +
+        (breaches.length
+          ? " Lines above target include " +
+            breaches
+              .map(
+                ({ profile: p }) => p.machine.name + " at " + pc(p.line?.rate),
+              )
+              .join(", ") +
+            "."
+          : " All lines are within the waste target.")
+      : "";
+  const bulletin = briefing
+    ? [line?.start, line?.end, breachKey, briefing].join("|")
+    : "";
+  // Count idle time only after the connection briefing has played or fallen
+  // back to text. A long utterance must never be cut off by a panel change.
+  const preparing = !!bulletin && !mute && announced.current !== bulletin;
   const [seconds, count] = useState(10);
   const idle =
     panel === "home" &&
@@ -994,6 +1058,7 @@ function Session({
     !c;
   const automatic = !!(
     idle &&
+    !preparing &&
     access &&
     guide.state &&
     floor.aligned &&
@@ -1091,12 +1156,23 @@ function Session({
       : agent === "Quality"
         ? watch.alerts.find((a) => a.quality && a.profile.machine.id === m.id)
         : (watch.alerts.find((a) => a.profile.machine.id === m.id) ?? priority);
+  const focusRate = floorView
+    ? panel === "floorChart"
+      ? forecast.actual.at(-1)
+      : floor.waste
+    : displayedRate;
   const tone =
-    agent === "Waste" && (!line || watch.team.error || displayedRate == null)
+    agent === "Waste" &&
+    (!line ||
+      watch.team.error ||
+      focusRate == null ||
+      (floorView && !floorAvailable))
       ? "unknown"
       : signalState(
           agent,
-          danger,
+          homeWaste
+            ? breaches.length > 0 || danger
+            : focusRate != null && focusRate > team.warning,
           !watch.missing &&
             (watch.recovered ||
               (verified &&
@@ -1124,45 +1200,55 @@ function Session({
             ? "Needs adjustment. " + tip.action
             : caseStatus(c))
       : "";
-  const narration =
-    panel === "line"
-      ? lineWords
-      : panel === "diagnosis"
-        ? staleSelection
-          ? "The report changed. Review the latest evidence."
-          : review.voice
-        : panel === "quality"
-          ? quality +
-            (tag ? " The leading inspection signal is " + tag + "." : "")
-          : panel === "guide"
-            ? c
-              ? visible && last.scope
-                ? last.text
-                : instructions
-              : checkingBound
-                ? ""
-                : staleSelection
-                  ? "The report changed. Review the latest evidence."
-                  : bound
-                    ? "Let’s inspect " +
-                      m.name +
-                      ", channel " +
-                      bound.route.channel +
-                      ". Confirm the defect on the schematic to begin."
-                    : "Choose the observed channel and defect."
-            : panel === "answer" && !busy
-              ? response
-              : "";
+  const narration = homeWaste
+    ? briefing
+    : panel === "floor"
+      ? floorAnswer
+      : panel === "floorChart"
+        ? floorWords
+        : panel === "line"
+          ? lineWords
+          : panel === "diagnosis"
+            ? staleSelection
+              ? "The report changed. Review the latest evidence."
+              : review.voice
+            : panel === "quality"
+              ? quality +
+                (tag ? " The leading inspection signal is " + tag + "." : "")
+              : panel === "guide"
+                ? c
+                  ? visible && last.scope
+                    ? last.text
+                    : instructions
+                  : checkingBound
+                    ? ""
+                    : staleSelection
+                      ? "The report changed. Review the latest evidence."
+                      : bound
+                        ? "Let’s inspect " +
+                          m.name +
+                          ", channel " +
+                          bound.route.channel +
+                          ". Confirm the defect on the schematic to begin."
+                        : "Choose the observed channel and defect."
+                : panel === "answer" && !busy
+                  ? response
+                  : "";
   const frame = [
     panel,
     m.id,
     agent,
     narration,
     scope,
-    review.data?.revision,
-    review.selected?.tag,
-    review.route?.channel,
-    review.route?.family,
+    ...(panel === "diagnosis"
+      ? [
+          review.data?.revision,
+          review.selected?.tag,
+          review.route?.channel,
+          review.route?.family,
+        ]
+      : []),
+    bulletin,
   ].join("|");
   const latest = useRef(frame);
   latest.current = frame;
@@ -1201,7 +1287,11 @@ function Session({
       handoffRef.current();
   }
   const spoken = useRef("");
+  const busyVoice = useRef(false);
+  busyVoice.current = voice.listening || voice.playing;
   useEffect(() => {
+    if (homeWaste && (announced.current === bulletin || watch.request || c))
+      return;
     if (!narration || mute || document.hidden || spoken.current === frame) {
       if (!narration) spoken.current = "";
       return;
@@ -1212,9 +1302,13 @@ function Session({
           frame !== latest.current ||
           document.hidden ||
           promptInput.current?.value ||
-          voice.listening
+          busyVoice.current
         )
           return;
+        if (homeWaste) {
+          if (announced.current === bulletin) return;
+          announced.current = bulletin;
+        }
         spoken.current = frame;
         voice.speak(
           narration,
@@ -1231,7 +1325,14 @@ function Session({
     };
   }, [frame, mute]);
   useEffect(() => {
-    if (!narration || panel === "guide" || panel === "answer") return;
+    if (
+      !narration ||
+      panel === "home" ||
+      panel === "guide" ||
+      panel === "answer" ||
+      panel === "floor"
+    )
+      return;
     append({
       stamp: new Date().toISOString(),
       text: identities[agent] + " · " + narration,
@@ -1243,6 +1344,7 @@ function Session({
     const focusText = content.current?.querySelector<HTMLElement>(
       ".uc-response,.uc-guide,.uc-panel",
     )?.innerText;
+    if (homeWaste && bulletin) announced.current = bulletin;
     voice.speak(
       narration ||
         focusText ||
@@ -1285,7 +1387,7 @@ function Session({
         <small>Simulation</small>
         <select
           aria-label="Machine"
-          value={m.id}
+          value={floorView ? "" : m.id}
           disabled={waiting}
           onChange={(e) => {
             if (panel === "home") {
@@ -1294,6 +1396,11 @@ function Session({
             } else switchLine(e.target.value);
           }}
         >
+          {floorView && (
+            <option value="" disabled>
+              Floor
+            </option>
+          )}
           {ctx.items.map((x) => (
             <option key={x.id} value={x.id}>
               {x.name}
@@ -1340,7 +1447,7 @@ function Session({
       <div className="uc-body" ref={content}>
         {["home", "line", "diagnosis", "quality"].includes(panel) && (
           <div className="identity">
-            <div className="orbit">
+            <div className="orbit" key={agent}>
               <Orb agent={agent} />
             </div>
             <h1>{identities[agent]}</h1>
@@ -1352,7 +1459,9 @@ function Session({
             {agent === "Waste" && (
               <small className="tone-label">
                 {tone === "alert"
-                  ? "Above target"
+                  ? danger
+                    ? "Above target"
+                    : "Other lines above target"
                   : tone === "resolved"
                     ? "Recovered"
                     : tone === "unknown"
@@ -1394,23 +1503,90 @@ function Session({
                     Resume investigation
                   </button>
                 )}
-                {notice && hidden !== notice.id && (
-                  <div className="priority-chip" role="alert">
-                    <button onClick={() => take(notice)}>
-                      {notice.quality ? "Quality" : "Waste"} ·{" "}
-                      {notice.profile.machine.name}
-                      {notice.quality && notice.profile.defect
-                        ? " · " + notice.profile.defect
-                        : " above target"}
+                {homeWaste &&
+                  !breaches.length &&
+                  !voice.playing &&
+                  briefing &&
+                  voice.notice && (
+                    <button className="resume-line" onClick={read}>
+                      Play briefing
                     </button>
-                    <button
-                      aria-label="Dismiss alert"
-                      onClick={() => hide(notice.id)}
+                  )}
+                {homeWaste && breaches.length > 0 ? (
+                  <div
+                    className="breach-list"
+                    role={hidden !== breachKey ? "alert" : undefined}
+                  >
+                    <div className="breach-title">
+                      <span>Above {pc(team.warning)} target</span>
+                      {!voice.playing && briefing && (
+                        <button aria-label="Play briefing" onClick={read}>
+                          <Volume2 size={14} /> Briefing
+                        </button>
+                      )}
+                      {hidden !== breachKey && (
+                        <button
+                          aria-label="Dismiss alert"
+                          onClick={() => {
+                            voice.stop();
+                            hide(breachKey);
+                          }}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                    <div
+                      className="breach-lines"
+                      role="group"
+                      aria-label="Lines above waste target"
                     >
-                      ×
-                    </button>
+                      {breaches.map(({ profile: p }) => (
+                        <button
+                          key={p.machine.id}
+                          onClick={() => switchLine(p.machine.id)}
+                        >
+                          {p.machine.name} <strong>{pc(p.line?.rate)}</strong>
+                          <ArrowRight aria-hidden size={13} />
+                        </button>
+                      ))}
+                    </div>
                   </div>
+                ) : (
+                  notice &&
+                  hidden !== notice.id &&
+                  !watch.team.error && (
+                    <div className="priority-chip" role="alert">
+                      <button onClick={() => take(notice)}>
+                        {notice.quality ? "Quality" : "Waste"} ·{" "}
+                        {notice.profile.machine.name}
+                        {notice.quality && notice.profile.defect
+                          ? " · " + notice.profile.defect
+                          : " above target"}
+                      </button>
+                      <button
+                        aria-label="Dismiss alert"
+                        onClick={() => hide(notice.id)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )
                 )}
+                {homeWaste &&
+                  priority &&
+                  !watch.request &&
+                  !c &&
+                  !text &&
+                  !waiting &&
+                  (preparing || voice.playing) &&
+                  access &&
+                  guide.state &&
+                  floor.aligned && (
+                    <button className="defer" onClick={acknowledge}>
+                      Quality next · {priority.profile.machine.name} · Stay here
+                    </button>
+                  )}
                 {automatic && (
                   <button className="defer" onClick={acknowledge}>
                     Quality in {seconds}s · {priority?.profile.machine.name} ·
@@ -1439,16 +1615,21 @@ function Session({
                 </button>
               )}
               <small>
-                {(
-                  panel === "diagnosis" || (panel === "guide" && bound)
-                    ? diagnosisDay
-                    : panel === "line" && isDay
-                )
-                  ? date(floor.dayStart).slice(0, 16) +
-                    " – " +
-                    date(line?.end).slice(0, 16) +
-                    " UTC"
-                  : time}
+                {floorView && !floorAvailable
+                  ? "Waiting for aligned reports"
+                  : (
+                        panel === "floorChart"
+                          ? day
+                          : panel === "diagnosis" ||
+                              (panel === "guide" && bound)
+                            ? diagnosisDay
+                            : panel === "line" && isDay
+                      )
+                    ? date(floor.dayStart).slice(0, 16) +
+                      " – " +
+                      date(line?.end).slice(0, 16) +
+                      " UTC"
+                    : time}
               </small>
             </div>
             {showAnswer && (
@@ -1457,8 +1638,38 @@ function Session({
                   <small>You · {last.question}</small>
                 )}
                 <p>{busy ? "Checking the evidence…" : response}</p>
-                {visible && last.source && <small>{last.source}</small>}
+                {panel !== "guide" && visible && last.source && (
+                  <details>
+                    <summary>Evidence source</summary>
+                    <small>{last.source}</small>
+                  </details>
+                )}
               </div>
+            )}
+            {panel === "floor" && (
+              <section className="floor-summary" aria-label="Floor status">
+                <h2>All lines · Current shift</h2>
+                <div className="uc-response" aria-live="polite">
+                  {floorAvailable ? (
+                    <>
+                      <span>Floor waste</span>
+                      <strong>{pc(floor.waste)}</strong>
+                      <span>Target {pc(team.warning)}</span>
+                    </>
+                  ) : (
+                    floorAnswer
+                  )}
+                </div>
+                <button
+                  className="uc-primary"
+                  onClick={() => {
+                    setDay(true);
+                    open("floorChart");
+                  }}
+                >
+                  Floor forecast <ArrowRight size={16} />
+                </button>
+              </section>
             )}
             {panel === "line" && (
               <LineStatus
@@ -1515,7 +1726,7 @@ function Session({
                   compare={() => open("compare")}
                   predict={() => {
                     setDay(true);
-                    open("fleet");
+                    open("floorChart");
                   }}
                   status={() => open("stops")}
                 />
@@ -1538,7 +1749,9 @@ function Session({
               </>
             )}
             {panel === "trend" && <Horizon machines={[m]} team={team} trend />}
-            {(panel === "fleet" || panel === "forecast") && (
+            {(panel === "fleet" ||
+              panel === "forecast" ||
+              panel === "floorChart") && (
               <>
                 <div className="uc-row forecast-controls">
                   <button aria-pressed={!day} onClick={() => setDay(false)}>
@@ -1560,14 +1773,30 @@ function Session({
                   </label>
                 </div>
                 <div className={panel === "fleet" ? "forecast-grid" : ""}>
-                  {(panel === "fleet" ? floor.profiles : [profile]).map((p) => (
-                    <Cycle
-                      key={p.machine.id + day}
-                      profile={p}
-                      day={day}
-                      reduction={cut}
-                    />
-                  ))}
+                  {panel === "floorChart" ? (
+                    floorAvailable && !!forecast.actual.length ? (
+                      <Cycle
+                        profile={floor.cycle}
+                        key={String(day)}
+                        day={day}
+                        limit={team.warning}
+                        reduction={cut}
+                      />
+                    ) : (
+                      <p role="status">{floorWords}</p>
+                    )
+                  ) : (
+                    (panel === "fleet" ? floor.profiles : [profile]).map(
+                      (p) => (
+                        <Cycle
+                          key={p.machine.id + day}
+                          profile={p}
+                          day={day}
+                          reduction={cut}
+                        />
+                      ),
+                    )
+                  )}
                 </div>
               </>
             )}
@@ -1590,9 +1819,10 @@ function Session({
               ))}
             {panel === "guide" && (
               <>
-                {origin && <div className="handover-label">{origin}</div>}
-                <details>
-                  <summary>Investigation · Waste → Quality → Technical</summary>
+                <details className="trace-details">
+                  <summary>
+                    {origin || "Investigation · Waste → Quality → Technical"}
+                  </summary>
                   <p>{handoff}</p>
                   <button onClick={() => open("trend")}>
                     24h defect trend
@@ -1694,7 +1924,7 @@ function Session({
           voice.playing ||
           voice.listening ||
           agent !== "Waste") && (
-          <div className="speaker-bar">
+          <div className="speaker-bar" key={agent}>
             <Orb agent={agent} />
             <div>
               <div className="speaker-heading">
@@ -1706,13 +1936,14 @@ function Session({
               </div>
               <div
                 aria-live="polite"
+                dir="auto"
                 className={voice.started ? "subtitle" : "cue"}
               >
                 {voice.started
                   ? voice.caption
                   : voice.listening
                     ? "Listening…"
-                    : narration || m.name}
+                    : narration || (panel === "fleet" ? "All lines" : m.name)}
               </div>
             </div>
             <button
@@ -1782,7 +2013,11 @@ function Session({
           </button>
         </form>
         <small>
-          {voice.notice ||
+          {(homeWaste &&
+          briefing &&
+          voice.notice.startsWith("Local playback unavailable")
+            ? "Select Play briefing to hear this update."
+            : voice.notice) ||
             (voice.listening ? (
               "Listening…"
             ) : panel === "guide" ? (

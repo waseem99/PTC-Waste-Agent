@@ -170,13 +170,62 @@ const rate = (p: Case["points"][number]) =>
   pct((100 * p.waste) / p.production) +
   " · defects " +
   pct((100 * p.defects) / p.sample);
+// Reconstruct from the saved case, including attempts superseded by advance().
+function ActionHistory({ c }: { c: Case }) {
+  const journal = c.journal ?? [];
+  const attempts = journal.flatMap((event, i) => {
+    const proof = event.correction;
+    if (event.op !== "complete" || !proof || proof.rev !== c.rev) return [];
+    const later = journal.slice(i + 1).filter((e) => e.row === event.row);
+    const failed = later.find(
+      (e) => e.op === "return" || e.op === "persistent",
+    );
+    const verified = later.some((e) => e.op === "verify");
+    const outcome = failed
+      ? failed.op === "return"
+        ? "Loss returned"
+        : "Loss persists"
+      : verified
+        ? "Verified in rehearsal"
+        : event.row !== c.row
+          ? "Review needed"
+          : c.missing
+            ? "Report delayed"
+            : c.status === "Awaiting evidence"
+              ? "Monitoring"
+              : "Review pending";
+    return [
+      <li
+        key={i}
+        data-outcome={failed ? "failed" : verified ? "verified" : "open"}
+      >
+        <div>
+          <strong>{proof.part}</strong>
+          <b>{outcome}</b>
+        </div>
+        <span>{proof.action}</span>
+        <small>
+          <em>Recheck passed</em> · {changeText(proof)}
+        </small>
+      </li>,
+    ];
+  });
+  return attempts.length ? (
+    <section aria-label="Action history" className="action-history">
+      <h4>Action history</h4>
+      <ol>{attempts.reverse()}</ol>
+    </section>
+  ) : null;
+}
 function Zone({
   atlas,
   part,
+  standard,
   parts,
 }: {
   atlas: Atlas;
   part?: string;
+  standard?: string;
   parts: string[];
 }) {
   const [zoom, set] = useState(false),
@@ -204,6 +253,14 @@ function Zone({
     top = (point?.y ?? (area ? area.y + area.height / 2 : 0.5)) * 100 + "%";
   return (
     <figure className="zone" aria-label="Inspection zone">
+      {part && (
+        <div className="focus-part">
+          <strong>{part}</strong>
+          <small>
+            {standard ? "Standard · " + standard : "Standard unavailable"}
+          </small>
+        </div>
+      )}
       {view && !failed ? (
         <button
           type="button"
@@ -265,7 +322,7 @@ function Zone({
                     />
                   ) : null;
                 })}
-            {point && <i style={{ left, top }} />}
+            {point && <i className="focus-pin" style={{ left, top }} />}
             {area && <AreaBox area={area} />}
           </span>
         </button>
@@ -439,6 +496,7 @@ export function Guided({
         <Zone
           atlas={atlas}
           part={r?.part}
+          standard={r?.reference}
           key={r?.id}
           parts={[
             ...new Set(
@@ -596,8 +654,7 @@ export function Guided({
           r && (
             <>
               <small>
-                {machine} · Channel {c.channel} · {c.family} · #{c.id.slice(-6)}{" "}
-                · {c.rev.slice(0, 8)}
+                {machine} · Channel {c.channel} · {c.family}
               </small>
               {result && (
                 <p
@@ -669,6 +726,7 @@ export function Guided({
                 </>
               )}
               <SavedRecheck c={c} />
+              <ActionHistory c={c} />
               {c.points.length > 0 && (
                 <>
                   <progress

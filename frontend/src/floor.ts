@@ -3,7 +3,14 @@ import type { Equipment } from "./main";
 import type { Team, Line } from "./Team";
 import { readRows, type Row } from "./factory";
 import { indicators, training } from "./coordination";
-import { hour, series, aggregate, curve, priorityAlert } from "./cycle";
+import {
+  hour,
+  series,
+  aggregate,
+  curve,
+  floorCurve,
+  priorityAlert,
+} from "./cycle";
 
 type Feed = Pick<Team, "lines" | "aligned" | "warning">;
 export function known(team: Feed, m: Equipment) {
@@ -95,6 +102,7 @@ function assess(
     previous,
     shift,
     daily,
+    shiftRows: valid ? reports : [],
     dayRows: synced ? latest : [],
   };
 }
@@ -185,10 +193,21 @@ export function useFloor(team: Feed, items: Equipment[], cut: number) {
       ? profiles.reduce((v, p) => v + p.signals.stops!, 0)
       : null;
   const count = aligned && end ? (stamp - Date.parse(dayStart)) / hour : 0;
-  const pooled = Array.from({ length: count }, (_, i) =>
-    aggregate(profiles.map((p) => p.dayRows[i] ?? null)),
+  const shiftHours = aligned && start ? (stamp - Date.parse(start)) / hour : 0;
+  const sameFinish = profiles.every((p) => p.line?.finish === l?.finish);
+  const shift = floorCurve(
+    profiles.map((p) => p.shiftRows),
+    sameFinish ? shiftHours : 0,
+    shiftHours + (l?.remaining ?? 0),
+    cut,
   );
-  const closing = curve(pooled, 24, cut).unfixed.at(-1) ?? null;
+  const daily = floorCurve(
+    profiles.map((p) => p.dayRows),
+    count,
+    24,
+    cut,
+  );
+  const closing = daily.unfixed.at(-1) ?? null;
   const losses = profiles
     .filter(
       (x) => x.line && x.line.waste * 100 > team.warning * x.line.production,
@@ -204,6 +223,12 @@ export function useFloor(team: Feed, items: Equipment[], cut: number) {
   return {
     aligned,
     profiles,
+    cycle: {
+      machine: { name: "Floor" },
+      line: aligned ? l : undefined,
+      shift,
+      daily,
+    },
     losses,
     issues,
     waste,

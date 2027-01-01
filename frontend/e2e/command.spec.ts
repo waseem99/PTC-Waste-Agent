@@ -3,10 +3,49 @@ import { mkdirSync } from "node:fs";
 import {
   curve,
   aggregate,
+  floorCurve,
+  wasteRequest,
   summon,
   signalState,
   priorityAlert,
 } from "../src/cycle";
+test("Floor forecast pools counts for each hour and rejects partial coverage", () => {
+  const four = [10, 20, 30, 140].map((production) =>
+    [1, 1, 1].map((waste) => ({ production, waste })),
+  );
+  const run = floorCurve(four, 3, 6, 50);
+  expect(run.actual).toEqual([2, 2, 2]);
+  expect(run.fixed[0]).toBe(2);
+  expect(run.fixed.at(-1)).toBeCloseTo(1.5);
+  expect(run.unfixed.at(-1)).toBe(2);
+  expect(floorCurve(four.slice(1), 3, 6, 50).actual).toEqual([]);
+  expect(floorCurve(four, 4, 8, 50).actual).toEqual([]);
+  expect(floorCurve(four, 3, 2, 50).actual).toEqual([]);
+  four[3][1].production = 0;
+  expect(floorCurve(four, 3, 6, 50).unfixed).toEqual([]);
+});
+test("Named waste and floor questions stay separate from diagnoses and comparisons", () => {
+  for (const q of [
+    "show me waste",
+    "what is the current waste rate?",
+    "our overall waste %",
+    "floor status",
+    "what's the floor waste this shift?",
+  ])
+    expect(wasteRequest(q, false, false)).toBe("floor");
+  expect(wasteRequest("How is waste on this line?", false, false)).toBe("line");
+  expect(wasteRequest("Show current waste for LINE2", true, false)).toBe(
+    "line",
+  );
+  expect(wasteRequest("forecast for LINE3", true, false)).toBe("forecast");
+  expect(wasteRequest("Show a 24h waste trend", false, false)).toBe(
+    "floorChart",
+  );
+  expect(wasteRequest("Show all forecasts", false, true)).toBe("fleet");
+  expect(wasteRequest("Why is waste high?", false, false)).toBeUndefined();
+  expect(wasteRequest("Quality defect trend", false, false)).toBeUndefined();
+  expect(wasteRequest("Show waste of all lines", false, true)).toBeUndefined();
+});
 test("time series respects denominators, coverage and future-only recovery", () => {
   const rows = [
     { production: 100, waste: 10 },

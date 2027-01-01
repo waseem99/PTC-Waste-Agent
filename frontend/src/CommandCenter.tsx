@@ -163,7 +163,10 @@ export function Cycle({
   reduction,
   open,
 }: {
-  profile: Profile;
+  profile: Pick<Profile, "shift" | "daily"> & {
+    machine: { name: string };
+    line?: { end: string };
+  };
   day: boolean;
   limit?: number;
   compact?: boolean;
@@ -345,6 +348,7 @@ export function Cycle({
           </div>
           {!compact && (
             <small>
+              {limit != null && "Target " + pc(limit) + " · "}
               {time(n)} actual cutoff · {reduction}% lower future waste at the
               same volume · Simulated
             </small>

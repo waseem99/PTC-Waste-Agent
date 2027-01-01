@@ -144,10 +144,7 @@ export function useBreakdown(
       ]),
     ).values(),
   );
-  const match =
-    selected &&
-    l &&
-    suggest(library, p.machine.name, selected.tag, l.paths, !!l.decision.hold);
+
   const exercises = data?.practice
     ? practiceRoutes(
         import.meta.env.VITE_PRACTICE_PAIR,
@@ -156,13 +153,19 @@ export function useBreakdown(
       )
     : {};
   const preset = selected && exercises[selected.tag];
-  const route =
-    selected &&
-    (active
-      ? active.route
-      : match?.channel
-        ? { channel: match.channel, family: match.family }
-        : preset);
+  function suggested(tag: string) {
+    if (!l || l.decision.hold) return;
+    const match = suggest(library, p.machine.name, tag, l.paths, false);
+    return match?.channel ? match : exercises[tag];
+  }
+  const recommendation = selected && suggested(selected.tag);
+  const route = selected && (active ? active.route : recommendation);
+  const matched = !!(
+    route &&
+    recommendation &&
+    route.channel === recommendation.channel &&
+    route.family === recommendation.family
+  );
   const demo = !!(
     route &&
     preset &&
@@ -198,7 +201,7 @@ export function useBreakdown(
             (unknown
               ? "Some limits are missing. Please review this selection."
               : route
-                ? "I’ll show you the inspection points."
+                ? "Forge can guide the next check."
                 : "Confirm the matching channel and defect to inspect.");
   return {
     data,
@@ -211,10 +214,13 @@ export function useBreakdown(
     routes,
     unknown,
     exercises,
+    suggested,
+    matched,
     demo,
     automatic: !!(
       selected &&
-      route &&
+      selected.tag === data?.leader &&
+      matched &&
       !unknown &&
       !active &&
       data?.leader &&
@@ -254,7 +260,7 @@ export function Breakdown({
   const [more, expand] = useState(false);
   return (
     <section aria-label="Defect diagnosis" className="defect-review">
-      <small>Sentinel · Partial rejection analysis</small>
+      <small>Sentinel · Quality</small>
       <h2>
         {!data
           ? review.error
@@ -272,8 +278,8 @@ export function Breakdown({
           <>
             <p className="basis">
               {data.practice ? "Practice targets" : "Published tag targets"} ·
-              Rejects / {data.production.toLocaleString("en")} produced ·{" "}
-              {data.waste} rejects
+              {data.production.toLocaleString("en")} produced · {data.waste}{" "}
+              rejects
             </p>
             <div className="tag-list">
               {(more || !flags.length ? data.rows : flags).map((r) => (
@@ -284,7 +290,7 @@ export function Breakdown({
                   aria-pressed={selected?.tag === r.tag}
                   onClick={() => {
                     pause();
-                    review.select(r.tag, review.exercises[r.tag]);
+                    review.select(r.tag, review.suggested(r.tag));
                   }}
                 >
                   <span>
@@ -337,60 +343,68 @@ export function Breakdown({
             {!selected && <p>{voice}</p>}
             {selected && (
               <>
-                <label className="match">
-                  Action Library · {selected.tag}
-                  <select
-                    aria-label="Defect and channel"
-                    value={route ? JSON.stringify(route) : ""}
-                    onChange={(e) => {
-                      pause();
-                      review.select(
-                        selected.tag,
-                        routes.find(
-                          (r) => JSON.stringify(r) === e.target.value,
-                        ),
-                      );
-                    }}
-                  >
-                    <option value="">
-                      Choose the observed channel and family
-                    </option>
-                    {routes.map((r) => (
-                      <option key={JSON.stringify(r)} value={JSON.stringify(r)}>
-                        Channel {r.channel} · {r.family}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {route ? (
-                  <p>
-                    {review.demo ? "Practice link · " : ""}Channel{" "}
-                    {route.channel} · {route.family}
-                  </p>
+                {review.matched && route ? (
+                  <div className="route-match">
+                    <span>
+                      <small>
+                        {review.demo ? "Practice match" : "Inspection"}
+                      </small>
+                      <b>
+                        Channel {route.channel} · {route.family}
+                      </b>
+                    </span>
+                    <button
+                      onClick={() => {
+                        pause();
+                        review.select(selected.tag);
+                      }}
+                    >
+                      Change match
+                    </button>
+                  </div>
                 ) : (
-                  <small>
-                    Tag only. Confirm the family against your sample before
-                    starting checks.
-                  </small>
+                  <label className="match">
+                    Confirm the observed channel and defect
+                    <select
+                      aria-label="Defect and channel"
+                      value={route ? JSON.stringify(route) : ""}
+                      onChange={(e) => {
+                        pause();
+                        review.select(
+                          selected.tag,
+                          routes.find(
+                            (r) => JSON.stringify(r) === e.target.value,
+                          ),
+                        );
+                      }}
+                    >
+                      <option value="">
+                        Choose the observed channel and family
+                      </option>
+                      {routes.map((r) => (
+                        <option
+                          key={JSON.stringify(r)}
+                          value={JSON.stringify(r)}
+                        >
+                          Channel {r.channel} · {r.family}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {!review.matched && !route && (
+                  <small>Check the sample if the channel is unclear.</small>
                 )}
               </>
             )}
             <details>
-              <summary>Evidence and limits</summary>
+              <summary>How these rates were calculated</summary>
               <p>
                 Percentage points compare each tag with its own production-based
                 target. Reject share and inspection rates are separate. A
                 contribution does not establish cause.
               </p>
-              {data.rows.map((r) => (
-                <small key={r.tag}>
-                  {r.tag} · {r.version ?? "No target"}
-                </small>
-              ))}
-              <small>
-                {data.reports.length} reports · Revision{" "}
-                {data.revision.slice(0, 10)}
-              </small>
+              <small>{data.reports.length} reports in this period</small>
             </details>
           </>
         )
