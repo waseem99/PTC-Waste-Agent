@@ -16,7 +16,7 @@ import type { Context } from "./tools";
 import { generalAnswer, type ChatReply } from "./generalAssistant";
 import { date } from "./presentation";
 import { useVoice } from "./Voice";
-import { useReference } from "./ReferenceReview";
+import { useReference, type Case } from "./ReferenceReview";
 import { useEquipmentViews, EquipmentViews } from "./EquipmentViews";
 
 import { pct119 as pct, training } from "./coordination";
@@ -42,6 +42,7 @@ import {
   identities,
   statusText,
   type Applied,
+  type Choice,
 } from "./Journey";
 import "./journey.css";
 
@@ -53,7 +54,17 @@ type Props = {
   refresh: () => void;
   select: (id: string) => void;
 };
+// A proposal has no case id until the operator confirms it. Never substitute
+// an older open case just because it belongs to the same machine.
+type Checkpoint =
+  | { kind: "quality"; match: Choice; day: boolean }
+  | { kind: "proposal"; match: Applied; day: boolean }
+  | ({ kind: "case" } & Pick<Case, "id" | "rev" | "channel" | "family">);
+function canResume(c: Case) {
+  return c.mine && !["Escalated", "Verified in rehearsal"].includes(c.status);
+}
 type Panel =
+  | "resume"
   | "home"
   | "compare"
   | "answer"
@@ -89,12 +100,12 @@ export function Conversation(props: Props) {
   const [mute, setMute] = useState(false);
   const [isDay, setHorizon] = useState(false);
   const drafts = useRef(new Map<string, string>());
-  const cases = useRef(new Map<string, string>());
+  const checkpoints = useRef(new Map<string, Checkpoint>());
   const [turns, save] = useState<Record<string, Turn[]>>({});
   return (
     <Session
       {...{ agent, activate, cut, reduce, floor, cloud, enable }}
-      {...{ mute, setMute, drafts, cases, isDay, setHorizon }}
+      {...{ mute, setMute, drafts, checkpoints, isDay, setHorizon }}
       pending={pending}
       key={machine.id}
       {...props}
@@ -123,7 +134,7 @@ function Session({
   mute,
   setMute,
   drafts,
-  cases,
+  checkpoints,
   isDay,
   setHorizon,
   ctx,
@@ -138,7 +149,7 @@ function Session({
   mute: boolean;
   setMute: (v: boolean) => void;
   drafts: { current: Map<string, string> };
-  cases: { current: Map<string, string> };
+  checkpoints: { current: Map<string, Checkpoint> };
   isDay: boolean;
   setHorizon: (v: boolean) => void;
   cloud: boolean;
@@ -161,7 +172,8 @@ function Session({
   const [day, setDay] = useState(true);
   const [paused, pause] = useState(false);
   const [bound, bind] = useState<Applied>();
-  const [resume, wantResume] = useState(false);
+  const [resumeReady, setResumeReady] = useState(false);
+  const [restored, setRestored] = useState<Choice>();
   const [from, setFrom] = useState<Panel>("home");
   const [hidden, hide] = useState("");
   const [diagnosisDay, period] = useState(false);
@@ -305,6 +317,7 @@ function Session({
     voice.stop();
     setFrom(panel === "line" ? "line" : "home");
     period(useDay);
+    setRestored(undefined);
     pause(false);
     bind(undefined);
     activate("Quality");
@@ -352,14 +365,50 @@ function Session({
   }
   function transfer() {
     const { route: chosen, selected, key } = review;
-    if (!chosen || !selected || panel !== "diagnosis" || waiting) return;
+    if (
+      !chosen ||
+      !selected ||
+      panel !== "diagnosis" ||
+      waiting ||
+      staleSelection
+    )
+      return;
+    const match = { route: chosen, key, tag: selected.tag };
+    checkpoints.current.set(m.id, {
+      kind: "proposal",
+      match,
+      day: diagnosisDay,
+    });
     guide.pick("");
     trace("Waste → Quality → Technical · " + m.name + " · " + selected.tag);
-    investigate("waste", { route: chosen, key, tag: selected.tag });
+    investigate("waste", match);
+  }
+  function resume() {
+    voice.stop();
+    guide.pick("");
+    bind(undefined);
+    trace("");
+    pause(true);
+    setResumeReady(false);
+    open("resume");
+  }
+  function resumeCase(item: Case) {
+    guide.pick(item.id);
+    investigate(item.focus || "waste");
+  }
+  function rememberQuality(match: Choice) {
+    setRestored(match);
+    checkpoints.current.set(m.id, {
+      kind: "quality",
+      match,
+      day: diagnosisDay,
+    });
   }
   function back() {
     voice.stop();
     if (panel === "guide" && from === "diagnosis") {
+      // Back pauses a preview at Quality. Keep a confirmed case as the resume target.
+      if (bound && !c) rememberQuality(bound);
       activate("Quality");
       pause(true);
       open("diagnosis");
@@ -452,7 +501,7 @@ function Session({
           "Review only",
         );
       if (/^resume\b/.test(q)) {
-        wantResume(true);
+        if (panel !== "resume") resume();
         return;
       }
       if (
@@ -835,9 +884,8 @@ function Session({
     ...turns.filter((t) => !t.scope || t.scope.startsWith(c?.id + "/")),
     ...events(c),
   ].sort((a, b) => Date.parse(a.stamp) - Date.parse(b.stamp));
-  const mine = guide.cases.find(
-    (a) => a.mine && !["Escalated", "Verified in rehearsal"].includes(a.status),
-  );
+  const eligible = guide.cases.filter(canResume);
+  const checkpoint = checkpoints.current.get(m.id);
   const watch = useWatch();
   const displayedRate =
     (panel === "line" && isDay) || (panel === "diagnosis" && diagnosisDay)
@@ -850,24 +898,79 @@ function Session({
     guide.state,
     !!watch.team.error || !floor.ready || !profile.shift.actual.length,
     diagnosisDay,
+    rememberQuality,
   );
-  const staleBound = bound && bound.key !== review.key;
+  const pendingSelection =
+    panel === "guide" && !c
+      ? bound
+      : panel === "diagnosis"
+        ? restored
+        : undefined;
+  const checkingBound = pendingSelection && !review.error && !review.data;
+  const staleSelection =
+    pendingSelection &&
+    !checkingBound &&
+    (pendingSelection.key !== review.key ||
+      !review.flags.some((r) => r.tag === pendingSelection.tag) ||
+      (pendingSelection.route &&
+        !review.routes.some(
+          (r) =>
+            r.channel === pendingSelection.route?.channel &&
+            r.family === pendingSelection.route?.family,
+        )));
   useEffect(() => {
-    if (c) cases.current.set(m.id, c.id);
-  }, [c?.id]);
+    if (!c) return;
+    // A real case supersedes the preview, including manual selections.
+    bind(undefined);
+    const { id, rev, channel, family } = c;
+    checkpoints.current.set(m.id, { kind: "case", id, rev, channel, family });
+  }, [c?.id, c?.rev]);
   useEffect(() => {
-    if (!resume || !guide.state) return;
-    wantResume(false);
-    const previous =
-      guide.cases.find((item) => item.id === cases.current.get(m.id)) || mine;
-    if (previous) {
-      guide.pick(previous.id);
-      investigate(previous.focus || "waste");
-    } else {
-      open("timeline");
+    if (panel !== "resume" || !access) return;
+    let active = true;
+    void guide.refresh().then(() => {
+      if (active) setResumeReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [panel, access, guide.refresh]);
+  useEffect(() => {
+    if (panel !== "resume" || !resumeReady || !guide.state) return;
+    if (checkpoint && checkpoint.kind !== "case") {
+      period(checkpoint.day);
+      setHorizon(checkpoint.day);
+      review.restore(checkpoint.match);
+      if (checkpoint.kind === "quality") {
+        setRestored(checkpoint.match);
+        setFrom("line");
+        activate("Quality");
+        open("diagnosis");
+        return;
+      }
+      investigate("waste", checkpoint.match);
+      setFrom("diagnosis");
+      trace(
+        "Waste → Quality → Technical · " +
+          m.name +
+          " · " +
+          checkpoint.match.tag,
+      );
+      return;
     }
-  }, [resume, guide.state]);
-
+    const exact = checkpoint
+      ? eligible.find(
+          (item) =>
+            item.id === checkpoint.id &&
+            item.rev === checkpoint.rev &&
+            item.channel === checkpoint.channel &&
+            item.family === checkpoint.family,
+        )
+      : eligible.length === 1
+        ? eligible[0]
+        : undefined;
+    if (exact) resumeCase(exact);
+  }, [panel, resumeReady]);
   const priority = watch.alerts.find(
     (a) => !watch.handled.split("|").includes(a.id),
   );
@@ -878,8 +981,7 @@ function Session({
     !waiting &&
     !voice.playing &&
     !voice.listening &&
-    !c &&
-    !resume;
+    !c;
   const automatic = !!(
     idle &&
     access &&
@@ -953,13 +1055,15 @@ function Session({
         )
       : undefined;
   const verified = c?.status === "Verified in rehearsal";
-  const speaker = voice.playing
+  const speaker = voice.started
     ? "Speaking"
-    : voice.listening
-      ? "Listening"
-      : waiting
-        ? "Thinking"
-        : "Ready";
+    : voice.playing
+      ? "Preparing audio"
+      : voice.listening
+        ? "Listening"
+        : waiting
+          ? "Thinking"
+          : "Ready";
   const time = line
     ? date(line.start).slice(0, 16) +
       " – " +
@@ -1014,7 +1118,9 @@ function Session({
     panel === "line"
       ? lineWords
       : panel === "diagnosis"
-        ? review.voice
+        ? staleSelection
+          ? "The report changed. Review the latest evidence."
+          : review.voice
         : panel === "quality"
           ? quality +
             (tag ? " The leading inspection signal is " + tag + "." : "")
@@ -1023,15 +1129,17 @@ function Session({
               ? visible && last.scope
                 ? last.text
                 : instructions
-              : staleBound
-                ? "The report changed. Review the latest evidence."
-                : bound
-                  ? "Let’s inspect " +
-                    m.name +
-                    ", channel " +
-                    bound.route.channel +
-                    ". Confirm the defect on the schematic to begin."
-                  : "Choose the observed channel and defect."
+              : checkingBound
+                ? ""
+                : staleSelection
+                  ? "The report changed. Review the latest evidence."
+                  : bound
+                    ? "Let’s inspect " +
+                      m.name +
+                      ", channel " +
+                      bound.route.channel +
+                      ". Confirm the defect on the schematic to begin."
+                    : "Choose the observed channel and defect."
             : panel === "answer" && !busy
               ? response
               : "";
@@ -1056,6 +1164,7 @@ function Session({
   const skipAuto = useRef(false);
   skipAuto.current = !!(
     mute ||
+    !!staleSelection ||
     !review.automatic ||
     !guide.state ||
     watch.team.error ||
@@ -1071,6 +1180,16 @@ function Session({
     document.addEventListener("visibilitychange", interrupt);
     return () => document.removeEventListener("visibilitychange", interrupt);
   }, []);
+  function finishNarration() {
+    if (
+      frame === latest.current &&
+      !locked.current &&
+      !document.hidden &&
+      panel === "diagnosis" &&
+      !skipAuto.current
+    )
+      handoffRef.current();
+  }
   const spoken = useRef("");
   useEffect(() => {
     if (!narration || mute || document.hidden || spoken.current === frame) {
@@ -1090,16 +1209,7 @@ function Session({
         voice.speak(
           narration,
           agent === "Technical",
-          () => {
-            if (
-              frame === latest.current &&
-              !locked.current &&
-              !document.hidden &&
-              panel === "diagnosis" &&
-              !skipAuto.current
-            )
-              handoffRef.current();
-          },
+          finishNarration,
           agent === "Quality",
         );
       },
@@ -1137,7 +1247,7 @@ function Session({
                   .join(", ")
               : alert),
       agent === "Technical",
-      undefined,
+      finishNarration,
       agent === "Quality",
     );
   };
@@ -1269,11 +1379,8 @@ function Session({
                     <ArrowRight size={17} />
                   </button>
                 </div>
-                {mine && (
-                  <button
-                    className="resume-line"
-                    onClick={() => wantResume(true)}
-                  >
+                {(eligible.length > 0 || !!checkpoint) && (
+                  <button className="resume-line" onClick={resume}>
                     Resume investigation
                   </button>
                 )}
@@ -1323,7 +1430,7 @@ function Session({
               )}
               <small>
                 {(
-                  panel === "diagnosis"
+                  panel === "diagnosis" || (panel === "guide" && bound)
                     ? diagnosisDay
                     : panel === "line" && isDay
                 )
@@ -1355,21 +1462,26 @@ function Session({
                 diagnose={() => explain(isDay)}
               />
             )}
-            {panel === "diagnosis" && (
-              <Breakdown
-                review={review}
-                proceed={transfer}
-                paused={paused || mute}
-                pause={() => {
-                  voice.stop();
-                  pause(true);
-                }}
-                manual={() => {
-                  guide.pick("");
-                  investigate("waste");
-                }}
-              />
-            )}
+            {panel === "diagnosis" &&
+              (staleSelection ? (
+                <button onClick={() => explain(diagnosisDay)}>
+                  Evidence changed · Review again
+                </button>
+              ) : (
+                <Breakdown
+                  review={review}
+                  proceed={transfer}
+                  paused={paused || mute}
+                  pause={() => {
+                    voice.stop();
+                    pause(true);
+                  }}
+                  manual={() => {
+                    guide.pick("");
+                    investigate("waste");
+                  }}
+                />
+              ))}
             {panel === "compare" && (
               <Comparison floor={floor} limit={team.warning} />
             )}
@@ -1476,7 +1588,9 @@ function Session({
                     24h defect trend
                   </button>
                 </details>
-                {staleBound && !c ? (
+                {checkingBound ? (
+                  <p role="status">Checking report evidence…</p>
+                ) : staleSelection ? (
                   <button onClick={() => explain(diagnosisDay)}>
                     Evidence changed · Review again
                   </button>
@@ -1486,7 +1600,7 @@ function Session({
                     route={route}
                     dictated={dictated}
                     drafts={drafts.current}
-                    linked={!!bound && !staleBound}
+                    linked={!!bound && !staleSelection}
                     suggestion={
                       bound?.route ||
                       (!route.channel && !route.family && focus === "quality"
@@ -1505,6 +1619,46 @@ function Session({
                   </p>
                 )}
               </>
+            )}
+            {panel === "resume" && (
+              <section aria-label="Resume investigation">
+                <h2>{m.name} · Resume investigation</h2>
+                {!access || guide.err ? (
+                  <p role="status">
+                    {guide.err || "Reference access is required to resume."}
+                  </p>
+                ) : !resumeReady || !guide.state ? (
+                  <p role="status">Checking saved investigations…</p>
+                ) : (
+                  <>
+                    {checkpoint && (
+                      <p role="status">
+                        The previous investigation is no longer available.
+                      </p>
+                    )}
+                    {eligible.length ? (
+                      <>
+                        <p>Choose the investigation you want to resume.</p>
+                        {eligible.map((item) => (
+                          <button
+                            className="uc-line"
+                            key={item.id}
+                            onClick={() => resumeCase(item)}
+                          >
+                            Channel {item.channel} · {item.family} ·{" "}
+                            {item.status} · #{item.id.slice(-6)}
+                          </button>
+                        ))}
+                      </>
+                    ) : (
+                      <p>No open investigation for this line.</p>
+                    )}
+                    <button onClick={() => explain(isDay)}>
+                      Review current defects
+                    </button>
+                  </>
+                )}
+              </section>
             )}
             {panel === "timeline" && (
               <>
@@ -1542,9 +1696,9 @@ function Session({
               </div>
               <div
                 aria-live="polite"
-                className={voice.playing ? "subtitle" : "cue"}
+                className={voice.started ? "subtitle" : "cue"}
               >
-                {voice.playing
+                {voice.started
                   ? voice.caption
                   : voice.listening
                     ? "Listening…"

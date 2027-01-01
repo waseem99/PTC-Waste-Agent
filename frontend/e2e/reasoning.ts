@@ -153,6 +153,7 @@ test("reasoning | inspect a different component, ask follow-ups, voice interrupt
         ],
         speak: (msg: any) => {
           w.voice = msg;
+          msg.onstart?.();
         },
         cancel: () => {
           w.stopped = true;

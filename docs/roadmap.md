@@ -167,3 +167,7 @@ retry failed reads or open the full workspace explicitly from All tools.
 handover, [alerts across views](uat/shift-monitor.jpg), suggested channels,
 provisional equipment areas and two-window recovery. [Idle Home](uat/shift-auto.jpg)
 uses invented lines. Site mapping, thresholds and input validation remain open.
+
+[Investigation resume and narration](adr/0057-investigation-resume.md) covers
+returning to a selected defect, choosing between saved checks and switching
+agents after local playback ends.

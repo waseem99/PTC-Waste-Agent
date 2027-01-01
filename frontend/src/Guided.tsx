@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { AreaBox, cleanName, type Atlas } from "./EquipmentViews";
 import { exchange, type State, type Case } from "./ReferenceReview";
 import { pct119 as pct } from "./coordination";
@@ -11,7 +11,7 @@ export function useGuidance(enabled: boolean, machine: string) {
   const cases =
     state?.cases.filter((c) => c.machine === machine && c.focus) || [];
   const c = cases.find((item) => item.id === id);
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     try {
       const s = await exchange<State>("state");
       error("");
@@ -20,7 +20,7 @@ export function useGuidance(enabled: boolean, machine: string) {
       set(undefined);
       error("Library unavailable. Check access and refresh.");
     }
-  };
+  }, []);
   useEffect(() => {
     if (enabled) void refresh();
     else set(undefined);
