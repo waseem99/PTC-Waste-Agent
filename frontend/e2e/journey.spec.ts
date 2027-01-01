@@ -211,3 +211,195 @@ test("A late Quality reply cannot reopen a previous machine", async ({
   await expect(p.locator(".speaker-bar")).not.toContainText("LINE3");
   await expect(p.getByLabel("Enable narration")).toBeVisible();
 });
+
+async function pendingReview(p: Page) {
+  await p.goto("/#/studio");
+  await button(p, "Status").click();
+  await button(p, "Mute narration").click();
+  await button(p, "Diagnose LINE3").click();
+  await p
+    .getByLabel("Defect and channel")
+    .selectOption({ label: "Channel 1 · Sample issue" });
+  await button(p, "Continue to Forge").click();
+  await button(p, "Confirm · Sample issue").click();
+  await expect(p.getByRole("textbox", { name: "Reading mm" })).toBeVisible();
+  await ask(p, "What about LINE2?");
+  await button(p, "LINE3").click();
+  await button(p, "Diagnose LINE3").click();
+  await p.getByRole("button", { name: /^D-B / }).click();
+  await p
+    .getByLabel("Defect and channel")
+    .selectOption({ label: "Channel 2 · Sample issue" });
+  await button(p, "Continue to Forge").click();
+  await expect(p.getByLabel("Technical check")).toContainText("Channel 2");
+  await ask(p, "What about LINE2?");
+  await expect(button(p, "Diagnose LINE2")).toBeVisible();
+}
+
+test("Resume the unconfirmed channel instead of an older case", async ({
+  page: p,
+}) => {
+  const writes: string[] = [];
+  p.on("request", (r) => {
+    if (r.method() === "POST") writes.push(r.url());
+  });
+  await pendingReview(p);
+  await ask(p, "Resume LINE3");
+  const card = p.getByLabel("Technical check");
+  await expect(card).toContainText("Signal · D-B", { timeout: 4500 });
+  await expect(card).toContainText("Channel 2");
+  await expect(button(p, "Confirm · Sample issue")).toBeVisible();
+  await expect(p.getByLabel("Reading mm")).toHaveCount(0);
+  await shot(p, "resume-proposal");
+  await button(p, "← Back").click();
+  await expect(p.getByRole("button", { name: /^D-B / })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(
+    p.getByLabel("Defect and channel").locator("option:checked"),
+  ).toHaveText("Channel 2 · Sample issue");
+  expect(writes).toHaveLength(1);
+});
+
+test("Resume fails closed when the source revision changes", async ({
+  page: p,
+}) => {
+  await pendingReview(p);
+  await p.route("**/studio/diagnosis?*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), revision: "changed" },
+    });
+  });
+  await ask(p, "Resume LINE3");
+  await expect(button(p, "Evidence changed · Review again")).toBeVisible({
+    timeout: 4500,
+  });
+  await expect(p.getByLabel("Technical check")).toHaveCount(0);
+});
+
+test("A silent engine cannot advance Quality to Technical", async ({
+  page: p,
+}) => {
+  await p.addInitScript(() => {
+    Object.defineProperty(window, "SpeechSynthesisUtterance", {
+      value: class {
+        constructor(public text: string) {}
+      },
+    });
+    Object.defineProperty(window, "speechSynthesis", {
+      value: {
+        getVoices: () => [{ localService: true, lang: "en-US" }],
+        cancel() {},
+        speak(u: SpeechSynthesisUtterance) {
+          setTimeout(() => u.onend?.call(u, {} as SpeechSynthesisEvent), 150);
+        },
+      },
+    });
+  });
+  await p.route("**/studio/diagnosis?*", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.rows[0].tag = json.leader = "Channel 1 Sample issue";
+    await route.fulfill({ response, json });
+  });
+  await p.goto("/#/studio");
+  await button(p, "Status").click();
+  await button(p, "Diagnose LINE3").click();
+  await expect(p.getByText(/Local playback unavailable/)).toBeVisible({
+    timeout: 4600,
+  });
+  await expect(button(p, "Continue to Forge")).toBeVisible();
+  await expect(p.getByLabel("Technical check")).toHaveCount(0);
+});
+
+test("Keep a paused Quality selection and ask which case after reload", async ({
+  page: p,
+}) => {
+  await pendingReview(p);
+  await ask(p, "Resume LINE3");
+  await expect(button(p, "Confirm · Sample issue")).toBeVisible();
+  await button(p, "← Back").click();
+  await ask(p, "What about LINE2?");
+  await expect(button(p, "Diagnose LINE2")).toBeVisible();
+  await ask(p, "Resume LINE3");
+  await expect(p.getByRole("button", { name: /^D-B / })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(p.getByLabel("Technical check")).toHaveCount(0);
+  await button(p, "Continue to Forge").click();
+  await button(p, "Confirm · Sample issue").click();
+  await expect(p.getByLabel("Technical check")).toContainText("Channel 2");
+  await expect(p.getByRole("textbox", { name: "Reading mm" })).toBeVisible();
+  await p.reload();
+  await button(p, "Resume investigation").click();
+  const choices = p.getByRole("region", { name: "Resume investigation" });
+  const one = choices
+    .getByRole("button", { name: /Channel 1 · Sample issue/ })
+    .first();
+  await expect(one).toBeVisible();
+  await expect(
+    choices.getByRole("button", { name: /Channel 2 · Sample issue/ }).first(),
+  ).toBeVisible();
+  await expect(p.getByLabel("Technical check")).toHaveCount(0);
+  await shot(p, "resume-choices");
+  await one.click();
+  await expect(p.getByLabel("Technical check")).toContainText("Channel 1");
+});
+
+test("Late speech callbacks cannot resume a cancelled Quality handoff", async ({
+  page: p,
+}) => {
+  await p.addInitScript(() => {
+    Object.defineProperty(window, "SpeechSynthesisUtterance", {
+      value: class {
+        constructor(public text: string) {}
+      },
+    });
+    Object.defineProperty(window, "speechSynthesis", {
+      value: {
+        getVoices: () => [{ localService: true, lang: "en-US" }],
+        cancel() {},
+        speak(u: SpeechSynthesisUtterance) {
+          u.onstart?.call(u, {} as SpeechSynthesisEvent);
+          window.addEventListener(
+            "finish-previous",
+            () => {
+              u.onboundary?.call(u, { charIndex: 0 } as SpeechSynthesisEvent);
+              u.onend?.call(u, {} as SpeechSynthesisEvent);
+            },
+            { once: true },
+          );
+        },
+      },
+    });
+  });
+  await p.route("**/studio/diagnosis?*", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.rows[0].tag = json.leader = "Channel 1 Sample issue";
+    await route.fulfill({ response, json });
+  });
+  await p.goto("/#/studio");
+  await button(p, "Status").click();
+  await button(p, "Diagnose LINE3").click();
+  await expect(p.locator(".speaker-heading")).toContainText(
+    "Quality Agent · Speaking",
+  );
+  await button(p, "Mute narration").click();
+  await expect(button(p, "Enable narration")).toBeVisible();
+  await p.evaluate(() => window.dispatchEvent(new Event("finish-previous")));
+  await expect(p.locator(".speaker-heading")).toContainText(
+    "Quality Agent · Ready",
+  );
+  await expect(p.locator(".subtitle")).toHaveCount(0);
+  await expect(p.getByLabel("Technical check")).toHaveCount(0);
+  await button(p, "Continue to Forge").click();
+  await expect(p.getByLabel("Technical check")).toBeVisible();
+  await expect(p.locator(".speaker-heading")).toContainText(
+    "Technical Agent · Ready",
+  );
+});

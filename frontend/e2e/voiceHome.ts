@@ -90,6 +90,7 @@ test("agent home | local transcript, spoken handoff and review before send", asy
         cancel() {},
         speak(v: any) {
           document.body.dataset.said = v.text;
+          v.onstart?.();
           v.onend({ type: "end" });
         },
       },
@@ -146,7 +147,7 @@ test("agent home | cold start waits for speech, retries locally and excludes rem
         speak(u: any) {
           document.body.dataset.tried = (document.body.dataset.tried || "") + u.voice.name;
           if (u.voice.name === "first") u.onerror({ error: "synthesis-failed" });
-          else u.onend({ type: "end" });
+          else { u.onstart?.(); u.onend({ type: "end" }); }
         },
       },
     });

@@ -15,16 +15,19 @@ export function useVoice() {
   const [caption, subtitle] = useState("");
   const [notice, warn] = useState(""),
     [listening, listen] = useState(false),
-    [playing, play] = useState(false);
+    [playing, play] = useState(false),
+    [started, markStarted] = useState(false);
   const ref = useRef<Listener | null>(null),
     speaking = useRef<SpeechSynthesisUtterance | null>(null);
   const waiting = useRef<number | undefined>(undefined);
+  function clearTimer() {
+    window.clearTimeout(waiting.current);
+    waiting.current = undefined;
+  }
   function stop() {
-    if (waiting.current !== undefined) {
-      window.clearTimeout(waiting.current);
-      waiting.current = undefined;
-      play(false);
-    }
+    clearTimer();
+    play(false);
+    markStarted(false);
     const old = ref.current;
     ref.current = null;
     old?.abort();
@@ -32,7 +35,6 @@ export function useVoice() {
     if (speaking.current) {
       speaking.current = null;
       window.speechSynthesis?.cancel();
-      play(false);
     }
   }
   useEffect(() => {
@@ -46,8 +48,8 @@ export function useVoice() {
     subtitle(text.slice(0, 540));
     const synth = window.speechSynthesis;
     function unavailable() {
-      play(false);
-      warn("Local playback unavailable. Check the device voice and sound settings or use text.");
+      stop();
+      warn("Local playback unavailable. Try Read answer or continue with text.");
     }
     if (!synth || !window.SpeechSynthesisUtterance) return unavailable();
     const language = /[\u0600-\u06ff]/.test(text) ? /^ur/i : /^en/i;
@@ -56,7 +58,7 @@ export function useVoice() {
       waiting.current = undefined;
       const voices = synth.getVoices().filter((v) => v.localService && language.test(v.lang));
       if (!voices.length) {
-        if (attempt >= 12) return unavailable();
+        if (attempt >= 24) return unavailable();
         waiting.current = window.setTimeout(() => load(attempt + 1), 125);
         return;
       }
@@ -67,8 +69,22 @@ export function useVoice() {
         speech.voice = voices[index];
         speech.lang = speech.voice.lang;
         speech.pitch = technical ? 0.86 : quality ? 1.13 : 1.04;
+        // Some engines queue a request without speaking. Wait for a native
+        // start or word boundary before showing Speaking or allowing a handoff.
+        let audible = false;
+        function mark() {
+          if (speaking.current !== speech || audible) return;
+          audible = true;
+          markStarted(true);
+          clearTimer();
+          waiting.current = window.setTimeout(() => {
+            if (speaking.current === speech) unavailable();
+          }, Math.max(30000, speech.text.length * 200));
+        }
+        speech.onstart = mark;
         speech.onboundary = (e) => {
           if (speaking.current !== speech || e.charIndex == null) return;
+          mark();
           const excerpt = text.slice(0, 540);
           const start = excerpt.lastIndexOf(" ", Math.max(0, e.charIndex - 34)) + 1;
           const end = excerpt.indexOf(" ", e.charIndex + 60);
@@ -77,20 +93,29 @@ export function useVoice() {
         speech.rate = technical ? 0.93 : 1;
         speech.onend = () => {
           if (speaking.current !== speech) return;
-          play(false);
+          clearTimer();
           speaking.current = null;
+          if (!audible) return unavailable();
+          play(false);
+          markStarted(false);
           next?.();
         };
         speech.onerror = (event) => {
           if (speaking.current !== speech) return;
+          clearTimer();
           speaking.current = null;
-          if (["interrupted", "canceled", "not-allowed"].includes(event.error)) return unavailable();
+          if (audible || ["interrupted", "canceled", "not-allowed"].includes(event.error)) return unavailable();
           speakWith(index + 1);
         };
         speaking.current = speech;
+        waiting.current = window.setTimeout(() => {
+          if (speaking.current === speech) unavailable();
+        }, 4500);
         try {
           synth.speak(speech);
         } catch {
+          if (speaking.current !== speech) return;
+          clearTimer();
           speaking.current = null;
           speakWith(index + 1);
         }
@@ -142,7 +167,7 @@ export function useVoice() {
       warn("On-device recognition unavailable. Type your question instead.");
     }
   }
-  return { caption, language, selectLanguage, speak, stop, dictate, notice, listening, playing };
+  return { caption, started, language, selectLanguage, speak, stop, dictate, notice, listening, playing };
 }
 export function Voice({
   voice,

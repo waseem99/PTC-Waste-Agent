@@ -40,7 +40,7 @@ type Snapshot = {
   leader: string | null;
   rows: Tag[];
 };
-type Choice = { key: string; tag: string; route?: Route };
+export type Choice = { key: string; tag: string; route?: Route };
 export type Applied = { key: string; tag: string; route: Route };
 type Source = { key: string; data?: Snapshot; error?: string };
 function windowFor(p: Profile, day: boolean) {
@@ -79,6 +79,7 @@ export function useBreakdown(
   state: State | undefined,
   held: boolean,
   day: boolean,
+  onSelect: (match: Choice) => void,
 ) {
   const [source, set] = useState<Source>();
   const [choice, choose] = useState<Choice>();
@@ -90,8 +91,10 @@ export function useBreakdown(
     l?.end,
     l?.edition,
     l?.reports,
-    retry,
+    day,
   ]);
+  // A retry invalidates cached results, not the identity of the evidence.
+  const requestKey = JSON.stringify([scope, retry]);
   useEffect(() => {
     if (!enabled || !l || held) {
       set(undefined);
@@ -110,20 +113,20 @@ export function useBreakdown(
         if (!live) return;
         if (data.hold || !aligned(data, p, day) || !data.revision)
           set({
-            key: scope,
+            key: requestKey,
             error: data.hold || "The selected report window changed.",
           });
-        else set({ key: scope, data });
+        else set({ key: requestKey, data });
       })
       .catch(() => {
         if (live)
-          set({ key: scope, error: "The defect report is unavailable." });
+          set({ key: requestKey, error: "The defect report is unavailable." });
       });
     return () => {
       live = false;
     };
-  }, [enabled, scope, held, p.line]);
-  const snap = source?.key === scope ? source : undefined;
+  }, [enabled, requestKey, held, p.line]);
+  const snap = source?.key === requestKey ? source : undefined;
   const error =
     held || !l ? "The reports are incomplete or out of date." : snap?.error;
   const data = error ? undefined : snap?.data;
@@ -217,7 +220,15 @@ export function useBreakdown(
       data?.leader &&
       !l?.decision.hold
     ),
-    select: (tag: string, route?: Route) => choose({ key, tag, route }),
+    select: (tag: string, route?: Route) => {
+      const match = { key, tag, route };
+      choose(match);
+      onSelect(match);
+    },
+    restore: (match: Choice) => {
+      choose(match);
+      again((x) => x + 1);
+    },
     reload: () => again((x) => x + 1),
   };
 }
