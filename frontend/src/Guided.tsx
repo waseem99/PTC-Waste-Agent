@@ -1,6 +1,14 @@
 import { useState, useEffect, useCallback } from "react";
 import { AreaBox, cleanName, type Atlas } from "./EquipmentViews";
-import { exchange, type State, type Case } from "./ReferenceReview";
+import {
+  exchange,
+  caseStatus,
+  changeText,
+  missingRecheck,
+  SavedRecheck,
+  type State,
+  type Case,
+} from "./ReferenceReview";
 import { pct119 as pct } from "./coordination";
 
 export function useGuidance(enabled: boolean, machine: string) {
@@ -293,7 +301,7 @@ function Recheck({
   prefix,
 }: {
   r: Case["current"];
-  complete: () => void;
+  complete: (reading: { value: string; outer: string; unit: string }) => void;
   drafts: Map<string, string>;
   prefix: string;
 }) {
@@ -359,7 +367,17 @@ function Recheck({
             : "Still outside standard · recheck or escalate"}
         </small>
       )}
-      <button disabled={!pass} className="uc-primary" onClick={complete}>
+      <button
+        disabled={!pass}
+        className="uc-primary"
+        onClick={() =>
+          complete({
+            value: numeric ? values[0] : "standard",
+            outer: r.paired ? values[1] : "",
+            unit: rule.unit || "",
+          })
+        }
+      >
         Action completed in rehearsal
       </button>
     </div>
@@ -454,7 +472,8 @@ export function Guided({
                 <summary>Resume a rehearsal ({g.cases.length})</summary>
                 {g.cases.map((v) => (
                   <button key={v.id} onClick={() => g.pick(v.id)}>
-                    #{v.id.slice(-6)} · Ch {v.channel} · {v.family} · {v.status}
+                    #{v.id.slice(-6)} · Ch {v.channel} · {v.family} ·{" "}
+                    {caseStatus(v)}
                   </button>
                 ))}
               </details>
@@ -598,10 +617,10 @@ export function Guided({
               )}
               <h3
                 className={
-                  c.status === "Verified in rehearsal" ? "recovered" : ""
+                  caseStatus(c) === "Verified in rehearsal" ? "recovered" : ""
                 }
               >
-                {r.part} · {c.status}
+                {r.part} · {caseStatus(c)}
               </h3>
               {c.status === "Inspect" && (
                 <>
@@ -644,11 +663,12 @@ export function Guided({
                       r={r}
                       drafts={drafts}
                       prefix={locationKey + "/recheck/"}
-                      complete={() => send("complete")}
+                      complete={(reading) => send("complete", reading)}
                     />
                   )}
                 </>
               )}
+              <SavedRecheck c={c} />
               {c.points.length > 0 && (
                 <>
                   <progress
@@ -663,6 +683,7 @@ export function Guided({
                 </>
               )}
               {c.status === "Awaiting evidence" &&
+                !missingRecheck(c) &&
                 (c.missing ? (
                   <>
                     <p>Missing report. Verification paused.</p>
@@ -678,19 +699,20 @@ export function Guided({
                     This case stays open.
                   </p>
                 ))}
-              {c.status === "Independent review required" && (
-                <>
-                  <p>
-                    Both rates improved twice. A different reviewer must
-                    confirm.
-                  </p>
-                  {!c.mine && (
-                    <button onClick={() => send("verify")}>
-                      Confirm rehearsal evidence
-                    </button>
-                  )}
-                </>
-              )}
+              {c.status === "Independent review required" &&
+                !missingRecheck(c) && (
+                  <>
+                    <p>
+                      Both rates improved twice. A different reviewer must
+                      confirm.
+                    </p>
+                    {!c.mine && (
+                      <button onClick={() => send("verify")}>
+                        Confirm rehearsal evidence
+                      </button>
+                    )}
+                  </>
+                )}
               {c.status === "Verified in rehearsal" && (
                 <button onClick={() => send("return")}>
                   Report recurrence
@@ -731,8 +753,9 @@ export function Guided({
 }
 export function CaseSignal({ entry: c }: { entry: Case }) {
   const last = c.journal?.at(-1)?.op;
-  const [tone, message] =
-    c.status === "Awaiting evidence"
+  const [tone, message] = missingRecheck(c)
+    ? ["held", "New check required"]
+    : c.status === "Awaiting evidence"
       ? c.missing
         ? ["held", "Report delayed · Verification paused"]
         : c.points.length === 2
@@ -769,9 +792,18 @@ export function events(c?: Case) {
         "Action " +
         e.row +
         " · " +
-        e.op +
+        (e.op === "return" ? "recurrence" : e.op) +
         " · " +
         [
+          e.actor,
+          e.correction &&
+            [
+              e.correction.part,
+              e.correction.action,
+              changeText(e.correction),
+              e.correction.reference,
+              e.correction.after.result,
+            ].join(" · "),
           e.value &&
             e.value !== e.result &&
             [e.value, e.unit].filter(Boolean).join(" "),

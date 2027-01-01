@@ -144,10 +144,77 @@ def group(c):
     return (c["rev"], c["machine"], c["channel"], c["family"])
 
 
+def receipt(c):
+    return next(
+        (
+            e
+            for e in reversed(c.get("journal", []))
+            if e["op"] == "complete"
+            and e["row"] == c["row"]
+            and e.get("correction", {}).get("rev") == c["rev"]
+        ),
+        None,
+    )
+
+
+def measurement(r, t):
+    """Use the same rule for the initial observation and its recheck."""
+    rule = r["rule"]
+    require(r["paired"] or not t.outer, "unexpected_outer")
+    require(rule["kind"] != "check" or not t.unit, "unexpected_unit")
+    result = evaluate(rule, t.value, t.unit)
+    reading = dict(row=t.row, value=t.value, unit=t.unit, result=result)
+    if r["paired"]:
+        pair = (result, evaluate(rule, t.outer, t.unit))
+        reading.update(
+            inner=t.value,
+            outer=t.outer,
+            value="Inner " + t.value + " / Outer " + (t.outer or "missing"),
+            result="unknown"
+            if "unknown" in pair
+            else "deviation"
+            if "deviation" in pair
+            else "standard",
+        )
+    return reading
+
+
+def correction(c, r, t):
+    require(c.get("focus") and c["status"] == "Deviation", "invalid_step")
+    before = c["history"][-1] if c["history"] else None
+    require(
+        before
+        and before["row"] == t.row
+        and before["result"] in ("deviation", "due")
+        and before["unit"] == r["rule"].get("unit", "")
+        and r["action"].strip(),
+        "missing_deviation_or_action",
+    )
+    require(
+        not (t.readings or t.file or t.focus or t.machine or t.family or t.channel)
+        and t.stream == "normal",
+        "unexpected_evidence",
+    )
+    after = measurement(r, t)
+    require(after["result"] in ("standard", "not due"), "recheck_required")
+    return dict(
+        rev=c["rev"],
+        part=r["part"],
+        reference=r["reference"],
+        action=r["action"],
+        before=before,
+        after=after,
+    )
+
+
 def recommendations(book, state, c):
     stats = {}
     for old in state["cases"]:
-        if group(old) == group(c) and old["status"] == "Verified in rehearsal":
+        if (
+            group(old) == group(c)
+            and old["status"] == "Verified in rehearsal"
+            and (not c.get("focus") or receipt(old))
+        ):
             stats[old["row"]] = 1 + stats.get(old["row"], 0)
     choices = select(book, c["machine"], c["channel"], c["family"])
     return [
@@ -226,6 +293,7 @@ def move(db, state, actor, t, policy):
     options = recommendations(load(db, c["rev"]), state, c)
     r = next((r for r in options if r["id"] == c["row"]), None)
     require(r, "no_matching_path")
+    proof = None
     if t.op == "escalate":
         require(
             c["status"]
@@ -241,19 +309,9 @@ def move(db, state, actor, t, policy):
         c.pop("due", None)
     elif t.op == "check":
         require(c["status"] == "Inspect", "invalid_step")
-        v = evaluate(r["rule"], t.value, t.unit)
-        value = t.value
-        if r["paired"]:
-            pair = [v, evaluate(r["rule"], t.outer, t.unit)]
-            v = (
-                "unknown"
-                if "unknown" in pair
-                else "deviation"
-                if "deviation" in pair
-                else "standard"
-            )
-            value = "Inner " + t.value + " / Outer " + (t.outer or "missing")
-        c["history"].append(dict(row=t.row, value=value, unit=t.unit, result=v))
+        check = measurement(r, t)
+        c["history"].append(check)
+        v = check["result"]
         if v in ("standard", "not due"):
             c["excluded"].append(t.row)
             remaining = recommendations(load(db, c["rev"]), state, c)
@@ -266,7 +324,7 @@ def move(db, state, actor, t, policy):
         else:
             c["status"] = "Escalated"
     elif t.op == "complete":
-        require(c.get("focus") and c["status"] == "Deviation", "invalid_step")
+        proof = correction(c, r, t)
         c.update(
             status="Awaiting evidence",
             points=[report(c, 0)],
@@ -310,13 +368,29 @@ def move(db, state, actor, t, policy):
         require(
             verdict(c["points"]) == "Independent review required", "invalid_evidence"
         )
+        if c.get("focus"):
+            evidence = [
+                e
+                for e in c["journal"]
+                if e["row"] == c["row"] and e["op"] in ("complete", "report")
+            ]
+            require(
+                receipt(c)
+                and [e["op"] for e in evidence] == ["complete", "report", "report"]
+                and [e["point"] for e in evidence] == c["points"]
+                and all(
+                    p["report"] == f"{c['id']}-{c['row']}-{i}" and p["minute"] == 15 * i
+                    for i, p in enumerate(c["points"])
+                ),
+                "unverified_correction",
+            )
         c.update(status=verdict(c["points"], approved=True), reviewer=actor)
     elif t.op == "return":
         require(c["status"] == "Verified in rehearsal", "invalid_step")
         c.update(status=verdict(c["points"], returned=True), recurring=True)
     if t.op == "return" and c.get("focus"):
         advance(c, options)
-    record(c, t.op, actor, t.row, c["points"][0] if t.op == "complete" else None)
+    record(c, t.op, actor, t.row, c["points"][0] if proof else None, proof)
     if c["status"] == "Reinvestigate":
         c["alternative"] = next((x["id"] for x in options if x["id"] != c["row"]), None)
     return c["rev"]
@@ -326,13 +400,15 @@ def move(db, state, actor, t, policy):
 STEP = 8
 
 
-def record(c, op, actor, row, point=None):
+def record(c, op, actor, row, point=None, proof=None):
     if "journal" in c:
         entry = dict(
             stamp=now(), actor=actor, op=op, row=row, status=c["status"], point=point
         )
         if op == "check":
             entry.update(c["history"][-1])
+        if proof:
+            entry["correction"] = proof
         c["journal"].append(entry)
 
 
@@ -573,7 +649,7 @@ def create(path, policy, gate, origin, people):
                         (r["inspection"] for r in rows if r["id"] == c["row"]),
                         "Ask a reviewer.",
                     ),
-                    "Deviation": "Confirm completion in rehearsal to start automatic checks."
+                    "Deviation": "Recheck against the standard and confirm the action before monitoring."
                     if c.get("focus")
                     else "Review the deviation with a supervisor and simulate follow-up reports.",
                     "Awaiting evidence": "The report is missing. Replay the delayed training report."
@@ -595,6 +671,15 @@ def create(path, policy, gate, origin, people):
                 kind, result = "status", c["status"] + " · Rehearsal only."
             else:
                 kind, result = answer(rows, c["row"], text)
+            if (
+                kind in ("next", "status")
+                and c.get("focus")
+                and c["points"]
+                and not receipt(c)
+            ):
+                result = (
+                    "This older action has no saved recheck. Start a new investigation."
+                )
             if read(db)["version"] != q.version:
                 raise HTTPException(409)
             return dict(kind=kind, text=result, row=c["row"], rev=c["rev"])
@@ -626,6 +711,7 @@ def create(path, policy, gate, origin, people):
             state["version"] += 1
             db.execute("UPDATE current SET data=?", (json.dumps(state),))
             item = state["cases"][0] if t.op == "begin" else None
+            entry = receipt(find(state, t.case)) if t.op == "complete" else None
             db.execute(
                 "INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (
@@ -633,12 +719,12 @@ def create(path, policy, gate, origin, people):
                     actor,
                     t.token,
                     fingerprint,
-                    now(),
+                    entry["stamp"] if entry else now(),
                     t.op,
                     ref,
                     item["id"] if item else t.case,
                     item["row"] if item else t.row,
-                    t.value,
+                    json.dumps(entry) if entry else t.value,
                 ),
             )
             return snapshot(db, state, actor)

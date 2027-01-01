@@ -281,7 +281,7 @@ def test_guided_reports(tmp_path, stream):
         send("check", value="5", unit="mm", **key)
         with pytest.raises(ReviewError):
             send("observe", value="improved", **key)
-        send("complete", **key)
+        send("complete", value="2", unit="mm", **key)
         assert case["status"] == "Awaiting evidence" and len(case["points"]) == 1
         due = case["due"]
         db.execute("update current set data=?", (json.dumps(state),))
@@ -312,7 +312,166 @@ def test_guided_reports(tmp_path, stream):
         assert [p["minute"] for p in c["points"]] == [0, 15, 30]
         with pytest.raises(ReviewError):
             send("verify", **key)
+        # A legacy completion without a saved recheck, or swapped report
+        # evidence, cannot be signed off by a second reviewer.
+        entry = c["journal"][2]
+        proof = entry.pop("correction")
+        with pytest.raises(ReviewError, match="unverified_correction"):
+            send("verify", "B", **key)
+        entry["correction"] = proof
+        point = c["points"][1]
+        saved = point["report"]
+        point["report"] = "other-case"
+        with pytest.raises(ReviewError, match="unverified_correction"):
+            send("verify", "B", **key)
+        point["report"] = saved
         send("verify", "B", **key)
         assert c["status"] == "Verified in rehearsal"
         send("return", **key)
         assert c["status"] == "Inspect" and c["row"] == 2
+
+
+@pytest.mark.parametrize(
+    "limit,paired,unit,before,after,rejected",
+    [
+        ("1 - 3 mm", False, "mm", ("5", ""), ("3", ""), [("3.000001", ""), ("1", "2")]),
+        (
+            "1 - 3 mm",
+            True,
+            "mm",
+            ("1", "5"),
+            ("1", "3"),
+            [("1", ""), ("2", "4"), ("0", "2")],
+        ),
+        (
+            "Every 35 mins",
+            False,
+            "min",
+            ("35", ""),
+            ("0", ""),
+            [("35", ""), ("36", "")],
+        ),
+        (
+            "Visual",
+            False,
+            "",
+            ("deviation", ""),
+            ("standard", ""),
+            [("deviation", ""), ("yes", "")],
+        ),
+    ],
+)
+def test_revised_reading(tmp_path, limit, paired, unit, before, after, rejected):
+    import base64
+    import sqlite3
+    import uuid
+    from contextlib import closing
+    from fastapi.testclient import TestClient
+    from backend.reference.service import create, initial, read, tick
+
+    def fixture(sheet):
+        sheet["G2"] = limit
+        if paired:
+            sheet["F2"] = "Check inner and outer"
+
+    path = tmp_path / "recheck.db"
+    prefix = "/api/v1/reference/"
+    client = TestClient(
+        create(path, POLICY, "test-only", ORIGIN, {"one": "A", "two": "B"})
+    )
+    other = HEAD | {"X-Review-Identity": "two"}
+    with closing(sqlite3.connect(path)) as db:
+        initial(db, POLICY, sample(fixture))
+
+        def snapshot():
+            return client.get(prefix + "state", headers=HEAD).json()
+
+        def post(op, code=200, headers=HEAD, **data):
+            body = (
+                dict(op=op, token=uuid.uuid4().hex, version=read(db)["version"]) | data
+            )
+            response = client.post(prefix + "change", headers=headers, json=body)
+            assert response.status_code == code, (body, response.status_code)
+            return body
+
+        rev = snapshot()["book"]["rev"]
+        post(
+            "begin",
+            machine="Line1",
+            channel=1,
+            family="Sample issue",
+            focus="quality",
+            revision=rev,
+        )
+        scope = dict(case=snapshot()["cases"][0]["id"], row=1, revision=rev)
+        post("check", **scope, value=before[0], outer=before[1], unit=unit)
+        # A newer book changes both the standard and the action.
+        post(
+            "stage",
+            file=base64.b64encode(
+                sample(lambda s: s.__setitem__("H2", "Different action"))
+            ).decode(),
+        )
+        post("accept", headers=other, revision=snapshot()["draft"]["rev"])
+        original = snapshot()
+        assert original["cases"][0]["status"] == "Deviation"
+        valid = scope | dict(value=after[0], outer=after[1], unit=unit)
+        post("complete", 422, **scope)
+        for value, outer in rejected + [("NaN", ""), ("", ""), ("-1", ""), ("1e1", "")]:
+            post("complete", 422, **scope, value=value, outer=outer, unit=unit)
+        for bad in [
+            dict(unit="bar"),
+            dict(row=2),
+            dict(revision=original["book"]["rev"]),
+            dict(action="forged"),
+            dict(actor="B"),
+            dict(readings=[dict(production=10, sample=10, waste=1, defects=1)]),
+        ]:
+            post("complete", 422, **(valid | bad))
+        post("complete", 422, other, **valid)
+        post("complete", 409, version=1, **valid)
+        assert snapshot() == original
+        accepted = post("complete", **valid)
+        post(**accepted)
+        post(**(accepted | dict(value="changed")), code=409)
+        post("complete", 422, **valid)
+        saved = snapshot()["cases"][0]
+        assert saved["status"] == "Awaiting evidence" and len(saved["points"]) == 1
+        entry = saved["journal"][-1]
+        assert entry["actor"] == "A" and entry["row"] == 1 and entry["op"] == "complete"
+        proof = entry["correction"]
+        assert proof["rev"] == rev and proof["action"] == "Training record only"
+        assert proof["reference"] == limit and proof["part"] == "Indicator"
+        for label, pair in [("before", before), ("after", after)]:
+            reading = proof[label]
+            assert reading["unit"] == unit
+            if paired:
+                assert (reading["inner"], reading["outer"]) == pair
+            else:
+                assert reading["value"] == pair[0]
+        assert proof["after"]["result"] in ("standard", "not due")
+        rows = db.execute(
+            "select actor,stamp,observation from events where operation='complete'"
+        ).fetchall()
+        assert len(rows) == 1 and rows[0][:2] == ("A", entry["stamp"])
+        assert json.loads(rows[0][2]) == entry
+        tick(path, saved["due"])
+        tick(path, read(db)["cases"][0]["due"])
+        post("verify", 422, **scope)
+        post("verify", headers=other, **scope)
+        post("return", **scope)
+        reopened = snapshot()["cases"][0]
+        assert reopened["row"] == 2 and reopened["points"] == []
+        assert reopened["journal"][2] == entry
+        assert [e["op"] for e in reopened["journal"][2:]] == [
+            "complete",
+            "report",
+            "report",
+            "verify",
+            "return",
+        ]
+        assert [e["point"]["waste"] for e in reopened["journal"] if e["point"]] == [
+            14,
+            6,
+            5,
+        ]
