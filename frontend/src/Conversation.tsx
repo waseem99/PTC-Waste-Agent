@@ -396,9 +396,19 @@ function Session({
     guide.pick(item.id);
     investigate(item.focus || "waste");
   }
+  function rememberQuality(match: Choice) {
+    setRestored(match);
+    checkpoints.current.set(m.id, {
+      kind: "quality",
+      match,
+      day: diagnosisDay,
+    });
+  }
   function back() {
     voice.stop();
     if (panel === "guide" && from === "diagnosis") {
+      // Back pauses a preview at Quality. Keep a confirmed case as the resume target.
+      if (bound && !c) rememberQuality(bound);
       activate("Quality");
       pause(true);
       open("diagnosis");
@@ -888,14 +898,7 @@ function Session({
     guide.state,
     !!watch.team.error || !floor.ready || !profile.shift.actual.length,
     diagnosisDay,
-    (match) => {
-      setRestored(undefined);
-      checkpoints.current.set(m.id, {
-        kind: "quality",
-        match,
-        day: diagnosisDay,
-      });
-    },
+    rememberQuality,
   );
   const pendingSelection =
     panel === "guide" && !c
