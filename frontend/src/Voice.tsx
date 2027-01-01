@@ -45,7 +45,8 @@ export function useVoice() {
   function speak(text: string, technical: boolean, next?: () => void, quality = false) {
     stop();
     warn("");
-    subtitle(text.slice(0, 540));
+    const excerpt = text.slice(0, 540);
+    subtitle(excerpt);
     const synth = window.speechSynthesis;
     function unavailable() {
       stop();
@@ -65,7 +66,7 @@ export function useVoice() {
       if (technical && voices.length > 1) [voices[0], voices[1]] = [voices[1], voices[0]];
       function speakWith(index: number) {
         if (index >= Math.min(voices.length, 3)) return unavailable();
-        const speech = new SpeechSynthesisUtterance(text.slice(0, 540));
+        const speech = new SpeechSynthesisUtterance(excerpt);
         speech.voice = voices[index];
         speech.lang = speech.voice.lang;
         speech.pitch = technical ? 0.86 : quality ? 1.13 : 1.04;
@@ -79,13 +80,12 @@ export function useVoice() {
           clearTimer();
           waiting.current = window.setTimeout(() => {
             if (speaking.current === speech) unavailable();
-          }, Math.max(30000, speech.text.length * 200));
+          }, Math.max(30000, excerpt.length * 200));
         }
         speech.onstart = mark;
         speech.onboundary = (e) => {
           if (speaking.current !== speech || e.charIndex == null) return;
           mark();
-          const excerpt = text.slice(0, 540);
           const start = excerpt.lastIndexOf(" ", Math.max(0, e.charIndex - 34)) + 1;
           const end = excerpt.indexOf(" ", e.charIndex + 60);
           subtitle(excerpt.slice(e.charIndex < 34 ? 0 : start, end < 0 ? undefined : end));
