@@ -294,7 +294,8 @@ test("A silent engine cannot advance Quality to Technical", async ({
         getVoices: () => [{ localService: true, lang: "en-US" }],
         cancel() {},
         speak(u: SpeechSynthesisUtterance) {
-          setTimeout(() => u.onend?.call(u, {} as SpeechSynthesisEvent), 150);
+          if (u.text.includes("Channel 1"))
+            setTimeout(() => u.onend?.call(u, {} as SpeechSynthesisEvent), 150);
         },
       },
     });
@@ -313,6 +314,15 @@ test("A silent engine cannot advance Quality to Technical", async ({
   });
   await expect(button(p, "Continue to Forge")).toBeVisible();
   await expect(p.getByLabel("Technical check")).toHaveCount(0);
+  await button(p, "Read answer").click();
+  await expect(p.locator(".speaker-bar")).toContainText(
+    "Quality Agent · Speaking",
+  );
+  await expect(p.getByLabel("Technical check")).toHaveCount(0);
+  await expect(p.locator(".speaker-bar")).toContainText(
+    "Technical Agent · Speaking",
+    { timeout: 40000 },
+  );
 });
 
 test("Keep a paused Quality selection and ask which case after reload", async ({
@@ -402,4 +412,74 @@ test("Late speech callbacks cannot resume a cancelled Quality handoff", async ({
   await expect(p.locator(".speaker-heading")).toContainText(
     "Technical Agent · Ready",
   );
+});
+
+test("Built-in English playback works without system voices or a speech service", async ({
+  page: p,
+}) => {
+  const network: string[] = [],
+    writes: string[] = [];
+  p.on("request", (r) => {
+    if (r.method() !== "GET") writes.push(r.url());
+    if (
+      r.url().startsWith("http") &&
+      new URL(r.url()).origin !== new URL(p.url()).origin &&
+      !r.isNavigationRequest()
+    )
+      network.push(r.url());
+  });
+  await p.addInitScript(() => {
+    Object.defineProperty(window, "speechSynthesis", { value: undefined });
+  });
+  await p.route("**/studio/diagnosis?*", async (r) => {
+    const response = await r.fetch(),
+      json = await response.json();
+    json.rows[0].tag = json.leader = "Channel 1 Sample issue";
+    await r.fulfill({ response, json });
+  });
+  await p.goto("/#/studio");
+  await button(p, "Status").click();
+  const bar = p.locator(".speaker-bar");
+  await expect(bar).toContainText("Waste Agent · Speaking", { timeout: 20000 });
+  await expect(bar.locator(".subtitle")).not.toBeEmpty();
+  await button(p, "Diagnose LINE3").click();
+  await expect(bar).toContainText("Quality Agent · Speaking");
+  await expect(p.getByLabel("Technical check")).toHaveCount(0);
+  await expect(bar).toContainText("Technical Agent · Speaking", {
+    timeout: 40000,
+  });
+  await expect(bar.locator(".subtitle")).not.toBeEmpty();
+  await expect(button(p, "Confirm · Sample issue")).toBeVisible();
+  await button(p, "Mute narration").click();
+  await expect(bar).toContainText("Technical Agent · Ready");
+  expect(network).toEqual([]);
+  expect(writes).toEqual([]);
+});
+
+test("Cancelling the built-in voice download cannot revive a former line", async ({
+  page: p,
+}) => {
+  await p.addInitScript(() => {
+    Object.defineProperty(window, "speechSynthesis", { value: undefined });
+  });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await p.route("**/*.wasm", async (r) => {
+    await pending;
+    await r.fulfill({ status: 503 });
+  });
+  await p.goto("/#/studio");
+  const loading = p.waitForRequest("**/*.wasm", { timeout: 12000 });
+  await button(p, "Status").click();
+  await loading;
+  await button(p, "Mute narration").click();
+  await button(p, "LINE2").click();
+  const received = p.waitForResponse("**/*.wasm");
+  release();
+  await received;
+  await expect(button(p, "Diagnose LINE2")).toBeVisible();
+  await expect(p.locator(".speaker-bar")).not.toContainText("Speaking");
+  await expect(p.getByText(/Local playback unavailable/)).toHaveCount(0);
 });

@@ -20,6 +20,15 @@ Wait for its matching end event before handing over. A timeout, cancellation
 or silent end leaves the text and manual controls available. Ignore events
 from interrupted turns. Device output volume remains outside browser control.
 
+If an English system voice is absent or fails, use an English synthesizer
+bundled with the app. After a silent end, Read answer explicitly retries.
+The voice pack loads on demand after interaction (about 21.5 MB, once per
+page). A dedicated worker uses only in-memory files. No utterance or audio
+goes to a speech service. Confirm a non-silent buffer and an advancing local
+audio clock before showing Speaking. Estimate caption position from elapsed
+playback. Keep text available if Web Audio or the pack is unavailable.
+The distribution includes the dependency notices in offline-voice-notices.txt.
+
 ## Verification and reversal
 
 The operator journey tests cover channel switches, stale evidence, multiple

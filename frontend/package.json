@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@azure/msal-browser": "4.25.0",
+    "@bjorn3/browser_wasi_shim": "0.4.2",
+    "@echogarden/flite-wasi": "0.1.1",
     "fflate": "0.8.4",
     "lucide-react": "0.545.0",
     "pdf-lib": "1.17.1",

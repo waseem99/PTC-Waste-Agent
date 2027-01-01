@@ -1180,6 +1180,16 @@ function Session({
     document.addEventListener("visibilitychange", interrupt);
     return () => document.removeEventListener("visibilitychange", interrupt);
   }, []);
+  function finishNarration() {
+    if (
+      frame === latest.current &&
+      !locked.current &&
+      !document.hidden &&
+      panel === "diagnosis" &&
+      !skipAuto.current
+    )
+      handoffRef.current();
+  }
   const spoken = useRef("");
   useEffect(() => {
     if (!narration || mute || document.hidden || spoken.current === frame) {
@@ -1199,16 +1209,7 @@ function Session({
         voice.speak(
           narration,
           agent === "Technical",
-          () => {
-            if (
-              frame === latest.current &&
-              !locked.current &&
-              !document.hidden &&
-              panel === "diagnosis" &&
-              !skipAuto.current
-            )
-              handoffRef.current();
-          },
+          finishNarration,
           agent === "Quality",
         );
       },
@@ -1246,7 +1247,7 @@ function Session({
                   .join(", ")
               : alert),
       agent === "Technical",
-      undefined,
+      finishNarration,
       agent === "Quality",
     );
   };

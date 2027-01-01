@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Mic, Volume2, VolumeX, Send } from "lucide-react";
+import { playOffline } from "./offlineVoice";
 type Listener = {
   processLocally: boolean;
   lang: string;
@@ -19,6 +20,8 @@ export function useVoice() {
     [started, markStarted] = useState(false);
   const ref = useRef<Listener | null>(null),
     speaking = useRef<SpeechSynthesisUtterance | null>(null);
+  const fallback = useRef<(() => void) | undefined>(undefined);
+  const preferBuiltIn = useRef(false);
   const waiting = useRef<number | undefined>(undefined);
   function clearTimer() {
     window.clearTimeout(waiting.current);
@@ -26,6 +29,8 @@ export function useVoice() {
   }
   function stop() {
     clearTimer();
+    fallback.current?.();
+    fallback.current = undefined;
     play(false);
     markStarted(false);
     const old = ref.current;
@@ -39,7 +44,7 @@ export function useVoice() {
   }
   useEffect(() => {
     // Chromium populates its local voice list asynchronously on the first read.
-    window.speechSynthesis?.getVoices();
+    try { window.speechSynthesis?.getVoices?.(); } catch { /* Retry on demand. */ }
     return stop;
   }, []);
   function speak(text: string, technical: boolean, next?: () => void, quality = false) {
@@ -48,25 +53,65 @@ export function useVoice() {
     const excerpt = text.slice(0, 540);
     subtitle(excerpt);
     const synth = window.speechSynthesis;
+    const english = !/[\u0600-\u06ff]/.test(text);
     function unavailable() {
       stop();
+      if (english && navigator.userActivation?.hasBeenActive !== false) preferBuiltIn.current = true;
       warn("Local playback unavailable. Try Read answer or continue with text.");
     }
-    if (!synth || !window.SpeechSynthesisUtterance) return unavailable();
-    const language = /[\u0600-\u06ff]/.test(text) ? /^ur/i : /^en/i;
+    function builtIn() {
+      if (!english || !window.AudioContext || document.hidden || navigator.userActivation?.hasBeenActive === false)
+        return unavailable();
+      stop();
+      preferBuiltIn.current = true;
+      play(true);
+      let previous = -1;
+      try {
+        fallback.current = playOffline({
+          voice: technical ? "rms" : quality ? "slt" : "awb",
+          text: excerpt,
+          progress: (fraction) => {
+            if (previous < 0) {
+              markStarted(true);
+              warn("");
+            }
+            const position = Math.floor(excerpt.length * fraction);
+            if (position === previous) return;
+            previous = position;
+            const a = position < 36 ? 0 : excerpt.lastIndexOf(" ", position - 36) + 1;
+            const b = excerpt.indexOf(" ", position + 60);
+            subtitle(excerpt.slice(a, b < 0 ? undefined : b));
+          },
+          complete: (finished) => {
+            fallback.current = undefined;
+            if (!finished) return unavailable();
+            play(false);
+            markStarted(false);
+            next?.();
+          },
+        });
+      } catch { unavailable(); }
+    }
+    if (!synth?.getVoices || !window.SpeechSynthesisUtterance || (english && preferBuiltIn.current))
+      return builtIn();
+    const language = english ? /^en/i : /^ur/i;
     play(true);
     function load(attempt: number) {
       waiting.current = undefined;
-      const voices = synth.getVoices().filter((v) => v.localService && language.test(v.lang));
+      let voices: SpeechSynthesisVoice[];
+      try {
+        voices = synth.getVoices().filter((v) => v.localService && language.test(v.lang));
+      } catch { return builtIn(); }
       if (!voices.length) {
-        if (attempt >= 24) return unavailable();
+        if (attempt >= 24) return builtIn();
         waiting.current = window.setTimeout(() => load(attempt + 1), 125);
         return;
       }
       if (technical && voices.length > 1) [voices[0], voices[1]] = [voices[1], voices[0]];
       function speakWith(index: number) {
-        if (index >= Math.min(voices.length, 3)) return unavailable();
-        const speech = new SpeechSynthesisUtterance(excerpt);
+        if (index >= Math.min(voices.length, 3)) return builtIn();
+        let speech: SpeechSynthesisUtterance;
+        try { speech = new SpeechSynthesisUtterance(excerpt); } catch { return builtIn(); }
         speech.voice = voices[index];
         speech.lang = speech.voice.lang;
         speech.pitch = technical ? 0.86 : quality ? 1.13 : 1.04;
@@ -109,7 +154,7 @@ export function useVoice() {
         };
         speaking.current = speech;
         waiting.current = window.setTimeout(() => {
-          if (speaking.current === speech) unavailable();
+          if (speaking.current === speech) builtIn();
         }, 4500);
         try {
           synth.speak(speech);
