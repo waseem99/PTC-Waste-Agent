@@ -40,8 +40,8 @@ Use the existing versioned review service for actions. Show a full view with
 distinct transformation points before the active check. A dashed area requires
 location confirmation. A numeric entry can prefill a draft, never submit it.
 A corrective step needs a fresh check against the same limits before completion
-in the guided UI. The recheck is a local safeguard, not a second server-side
-observation. The existing evidence engine and independent review still govern
+in the guided UI. The original local check was extended by [ADR 0058](0058-corrective-action-verification.md)
+to save and validate the second observation in the review service. The existing evidence engine and independent review still govern
 verification and recurrence. Keep drafts in memory scoped by case, revision,
 row and field. Do not transfer drafts between lines or send them to a model.
 

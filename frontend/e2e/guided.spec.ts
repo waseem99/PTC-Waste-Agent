@@ -18,7 +18,11 @@ test("Unified investigation | trend, scope, automatic verification and recurrenc
     if (process.env.LOCAL_VIEW_REVIEW !== "1") {
       mkdirSync("test-results/screenshots", { recursive: true });
       await page.screenshot({
-        path: "test-results/screenshots/unified-" + id + ".png",
+        path:
+          "test-results/screenshots/" +
+          (id === "evidence" ? "journey-correction" : "unified-" + id) +
+          ".png",
+        animations: "disabled",
       });
     }
   };
@@ -52,6 +56,16 @@ test("Unified investigation | trend, scope, automatic verification and recurrenc
   await expect(home.getByLabel("Rehearsal progress")).toContainText(
     "Monitoring · 0/2",
   );
+  const receipt = home.getByRole("group", { name: "Saved recheck" });
+  await expect(receipt).toContainText("5 mm → 2 mm");
+  await expect(receipt).toContainText("Reviewer 1");
+  await expect(receipt).toContainText("UTC");
+  await receipt.getByText("Action and standard").click();
+  await expect(receipt).toContainText("Training record only");
+  await expect(receipt).toContainText("1 - 3 mm");
+  await expect(
+    receipt.getByText(/Indicator · Training record only/),
+  ).toBeVisible();
   await shot("evidence");
   await page.reload();
   await start();
@@ -68,6 +82,7 @@ test("Unified investigation | trend, scope, automatic verification and recurrenc
   await expect(b("Confirm rehearsal evidence")).toHaveCount(0);
   await b("Timeline").click();
   await expect(home).toContainText("+30 min");
+  await expect(home).toContainText("5 mm → 2 mm");
   await page.setExtraHTTPHeaders({ "x-test-principal": "two" });
   await page.reload();
   await start();
@@ -83,6 +98,8 @@ test("Unified investigation | trend, scope, automatic verification and recurrenc
     })
     .first()
     .click();
+  await expect(receipt).toContainText("5 mm → 2 mm");
+  await expect(receipt).toContainText("Reviewer 1");
   await b("Confirm rehearsal evidence").click();
   await expect(home).toContainText("Verified in rehearsal");
   await expect(home.getByLabel("Rehearsal progress")).toHaveAttribute(
@@ -109,6 +126,9 @@ test("Unified investigation | trend, scope, automatic verification and recurrenc
     await expect(home.getByLabel("Highlighted Dial")).toHaveCount(0);
   }
   await shot("mobile");
+  await b("Timeline").click();
+  await expect(home).toContainText("recurrence");
+  await expect(home).toContainText("5 mm → 2 mm");
 });
 
 test("Persistence routes to the next check without model calls", async ({
@@ -144,6 +164,9 @@ test("Persistence routes to the next check without model calls", async ({
   await expect(page.getByText(/defect persisted/)).toBeVisible();
   await b("Timeline").click();
   await expect(page.getByText(/persistent.*15 min/)).toBeVisible();
+  await expect(
+    page.getByText(/Training record only.*6 mm → 2 mm/),
+  ).toBeVisible();
   expect(planner).toEqual([]);
 });
 

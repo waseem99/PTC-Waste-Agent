@@ -193,6 +193,24 @@ investigation, record checks and simulate outcomes. A different reviewer must
 confirm a rehearsal outcome. No release, machine, operational case or model tool
 is exposed. All data remains separate from the demo database and general assistant.
 
+### Guided correction (WA-024)
+
+On POST `/api/v1/reference/change`, only the owner of the current deviation
+can confirm the pinned action with `op=complete`. Require the exact case,
+row, revision, version and request token. Send the new decimal string in
+`value`, the exact rule `unit` and, for paired ranges only, the second
+reading in `outer`. An observation requires explicit `value=standard` and
+empty units. No client-authored action, outcome or follow-up is accepted.
+A failed recheck returns 422 without changing the case. Stale version or
+conflicting replay returns 409. An identical retry returns the current state.
+
+The completion journal entry and its event observation store the same receipt.
+It includes the server actor, UTC stamp, row, simulated baseline and
+`correction` with revision, part, action, reference, before and after readings
+and results. The case supplies line, channel and family. Match subsequent
+reports, independent review and recurrence by case and row, even after the
+current step changes. See [ADR 0058](adr/0058-corrective-action-verification.md).
+
 ## Scheduled report rehearsal (WA-034)
 
 GET /api/v1/studio/intake?scenario=complete is a fixed synthetic replay. Allowed

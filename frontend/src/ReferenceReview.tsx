@@ -21,8 +21,30 @@ type Row = {
   rule: { kind: string; unit?: string; event?: string };
 };
 type Book = { rev: string; rows: Row[] };
+type Observation = { row: number; value: string; unit: string; result: string };
+type Correction = {
+  rev: string;
+  part: string;
+  action: string;
+  reference: string;
+  before: Observation;
+  after: Observation;
+};
 export type Case = {
- focus?:string; missing?:boolean; journal?:{op:string;stamp:string;row:number;status:string;value?:string;unit?:string;result?:string;point?:Case['points'][number]}[];
+  focus?: string;
+  missing?: boolean;
+  journal?: {
+    op: string;
+    actor: string;
+    stamp: string;
+    row: number;
+    status: string;
+    value?: string;
+    unit?: string;
+    result?: string;
+    point?: Case["points"][number];
+    correction?: Correction;
+  }[];
   id: string;
   machine: string;
   channel: number;
@@ -37,7 +59,7 @@ export type Case = {
   recurring?: boolean;
   started: string;
   simulated?: boolean;
-  history: { row: number; value: string; unit: string; result: string }[];
+  history: Observation[];
   points: {
     hour: number; minute?: number;
     report: string;
@@ -47,6 +69,33 @@ export type Case = {
     sample: number;
   }[];
 };
+function receipt(c: Case) {
+  return c.journal?.find((e) => e.op === "complete" && e.row === c.row && e.correction?.rev === c.rev);
+}
+export const missingRecheck = (c: Case) => !!c.focus && c.points.length > 0 && !receipt(c);
+export const caseStatus = (c: Case) => missingRecheck(c) ? "New check required" : c.status;
+export function changeText(proof: Correction) {
+  const show = (v: Observation) => [v.value, v.unit].filter(Boolean).join(" ");
+  return show(proof.before) + " → " + show(proof.after);
+}
+export function SavedRecheck({ c }: { c: Case }) {
+  const entry = receipt(c);
+  const proof = entry?.correction;
+  if (missingRecheck(c))
+    return <p role="status">No saved recheck for this older action. Start a new investigation to verify it.</p>;
+  if (!entry || !proof) return null;
+  return (
+    <div className="repeat" role="group" aria-label="Saved recheck">
+      <strong>Recheck saved · {changeText(proof)}</strong>
+      <small>{entry.actor} · {entry.stamp.slice(0, 19).replace("T", " ")} UTC</small>
+      <details>
+        <summary>Action and standard</summary>
+        <p>{proof.part} · {proof.action}</p>
+        <small>{proof.reference} · {proof.after.result} · {proof.rev.slice(0, 8)}</small>
+      </details>
+    </div>
+  );
+}
 export type State = {
   version: number;
   book: Book;
@@ -228,7 +277,7 @@ function Flow({
       : r.rule.kind === "check"
         ? "Does the observation meet the recorded standard?"
         : "What did the operator observe?";
-  const check = (value: string) => send("check", { value, unit: u, outer });
+  const check = (value: string) => send("check", { value, unit: u, outer: r.paired ? outer : "" });
   const query = async (text: string) => {
     voice.stop();
     type("");
@@ -250,7 +299,7 @@ function Flow({
           </p>
           <p>
             <b>Sentinel</b> ·{" "}
-            {waiting
+            {missingRecheck(c) ? "Previous recheck unavailable." : waiting
               ? "Two improved samples. A second reviewer is required."
               : c.status === "Reinvestigate"
                 ? "Improvement failed or the defect returned. Escalate."
@@ -265,11 +314,11 @@ function Flow({
               : c.alternative
                 ? "Review another possible cause under action " + c.alternative + "."
                 : c.status === "Deviation"
-                  ? c.focus?"Continue in the conversation for automatic reports.":"Deviation recorded. Simulate the outcome below."
+                  ? c.focus?"Recheck the action in the conversation to start monitoring.":"Deviation recorded. Simulate the outcome below."
                   : "Check the evidence with a reviewer."}
           </p>
         </div>
-        <h3 role="status">{c.status}</h3>
+        <h3 role="status">{caseStatus(c)}</h3>
         {c.mine && active && (
           <>
             <p>{prompt}</p>
@@ -344,7 +393,8 @@ function Flow({
             ))}
           </div>
         )}
-        {waiting &&
+        <SavedRecheck c={c} />
+        {waiting && !missingRecheck(c) &&
           (c.mine ? (
             <p>Another named reviewer must confirm this simulation.</p>
           ) : (
@@ -729,7 +779,7 @@ export function ReferenceReview({ machine,atlas,back }: { machine: string;atlas:
                 <option value="">Choose a rehearsal</option>
                 {cases.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.id.slice(-6)} · Ch {t.channel} · {t.family} · {t.status}
+                    {t.id.slice(-6)} · Ch {t.channel} · {t.family} · {caseStatus(t)}
                   </option>
                 ))}
               </select>
@@ -746,7 +796,7 @@ export function ReferenceReview({ machine,atlas,back }: { machine: string;atlas:
               </p>
               {uniq(cases.map((t) => t.current.part)).map((p) => {
                 const subset = cases.filter((t) => t.current.part === p && t.simulated);
-                const finished = subset.filter((t) => [result, "Reinvestigate"].includes(t.status));
+                const finished = subset.filter((t) => [result, "Reinvestigate"].includes(caseStatus(t)));
                 const hit = finished.filter((t) => t.status === result).length;
                 return (
                   <div className="ah-row" key={p}>
@@ -778,7 +828,7 @@ export function ReferenceReview({ machine,atlas,back }: { machine: string;atlas:
                     go("Cases");
                   }}
                 >
-                  {t.id.slice(-6)} · {t.current.part} · Ch {t.channel} · {t.family} · #{t.row} · {t.status}
+                  {t.id.slice(-6)} · {t.current.part} · Ch {t.channel} · {t.family} · #{t.row} · {caseStatus(t)}
                 </button>
               ))}
             </article>

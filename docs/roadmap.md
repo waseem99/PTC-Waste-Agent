@@ -1,5 +1,7 @@
 # Execution roadmap
 
+WA-024 guided corrections now require [a server-validated recheck](adr/0058-corrective-action-verification.md) before the two simulated follow-ups and independent review.
+
 WA-024 operator review follows [ADR 0056](adr/0056-operator-diagnosis.md). Test the Quality handoff, interrupted checks and verification on synthetic data. Plant targets, tag mappings and component positions still require validation.
 
 Use the [consolidation review](release/consolidation.md) for the current baseline. The gates below track project scope. A passing synthetic test does not complete private integration or authorize release.

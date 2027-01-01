@@ -16,7 +16,12 @@ import type { Context } from "./tools";
 import { generalAnswer, type ChatReply } from "./generalAssistant";
 import { date } from "./presentation";
 import { useVoice } from "./Voice";
-import { useReference, type Case } from "./ReferenceReview";
+import {
+  caseStatus,
+  missingRecheck,
+  useReference,
+  type Case,
+} from "./ReferenceReview";
 import { useEquipmentViews, EquipmentViews } from "./EquipmentViews";
 
 import { pct119 as pct, training } from "./coordination";
@@ -765,8 +770,13 @@ function Session({
       )
         return say(
           c.status === "Deviation"
-            ? "Confirm with Action completed in rehearsal. I will then compare both follow-up reports."
-            : "I need a recorded deviation before starting verification. Check the current step below.",
+            ? "Recheck the standard on the card, then confirm the action. I’ll compare both follow-up reports."
+            : missingRecheck(c)
+              ? "Start a new investigation to record a fresh recheck."
+              : c.status === "Awaiting evidence" ||
+                  c.status === "Independent review required"
+                ? "The action is already recorded. " + c.status + "."
+                : "Check the current step on the card before confirming an action.",
           "Action review",
           true,
         );
@@ -1054,7 +1064,7 @@ function Session({
           !!line.decision.hold,
         )
       : undefined;
-  const verified = c?.status === "Verified in rehearsal";
+  const verified = !!c && caseStatus(c) === "Verified in rehearsal";
   const speaker = voice.started
     ? "Speaking"
     : voice.playing
@@ -1112,7 +1122,7 @@ function Session({
               : "What reading did you observe?")
           : c.status === "Deviation"
             ? "Needs adjustment. " + tip.action
-            : c.status)
+            : caseStatus(c))
       : "";
   const narration =
     panel === "line"
@@ -1646,7 +1656,7 @@ function Session({
                             onClick={() => resumeCase(item)}
                           >
                             Channel {item.channel} · {item.family} ·{" "}
-                            {item.status} · #{item.id.slice(-6)}
+                            {caseStatus(item)} · #{item.id.slice(-6)}
                           </button>
                         ))}
                       </>
