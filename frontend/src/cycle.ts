@@ -25,6 +25,65 @@ export function summon(input: string) {
       ]
     : undefined;
 }
+// A selected machine is UI state. Only an explicit line request narrows a
+// general waste question. Keep comparisons, diagnoses and action turns separate.
+export function wasteRequest(input: string, named: boolean, all: boolean) {
+  const q = input
+    .trim()
+    .toLowerCase()
+    .replace(/[?!.,]+$/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/\bwastage\b/g, "waste");
+  if (
+    /\b(?:quality|defects?|stops?|actions?|diagnose|inspection|investigate|cause|why|repair|checklist|who|cancel)\b/.test(
+      q,
+    )
+  )
+    return;
+  const graph =
+    /\b(?:forecast\w*|predict\w*|outlook|impact|next 24|closing waste|end of (?:the |my )?(?:day|shift)|recovery curve)\b/.test(
+      q,
+    ) ||
+    (/\b(?:waste|floor)\b/.test(q) &&
+      /\b(?:graph|chart|trend|projection|24h|24.hour|today)\b/.test(q));
+  const line =
+    named || /\b(?:this|that|current|selected|my) (?:line|machine)\b/.test(q);
+  if (graph) return all ? "fleet" : line ? "forecast" : "floorChart";
+  if (all) return;
+  if (line) {
+    if (
+      /\bwaste\b/.test(q) &&
+      !/compare|highest|lowest|different|increase|decrease|yesterday|history|target|last|versus|change|save|reduce/.test(
+        q,
+      )
+    )
+      return "line";
+    return;
+  }
+  const topic = q
+    .replace(/^(?:please )?(?:(?:can|could) you )?/, "")
+    .replace(
+      /^(?:(?:show|tell|give)(?: me)?|what(?: is|['’]s| about)|how much(?: is| was)?) /,
+      "",
+    )
+    .replace(/^(?:the |our |my )?/, "")
+    .replace(/(?: please)?$/, "")
+    .replace(
+      / (?:now|right now|so far|this shift|for (?:the |this )?shift|(?:on|across|for) (?:the )?(?:whole )?floor)$/,
+      "",
+    )
+    .replace(
+      /^(?:(?:current|overall|total|factory|shift|present|production|shop) )+/,
+      "",
+    );
+  if (
+    /^(?:floor )?(?:current )?waste(?: (?:status|rate|percentage)| ?%)?$/.test(
+      topic,
+    ) ||
+    topic === "floor status"
+  )
+    return "floor";
+}
 export function signalState(role: Agent, danger: boolean, recovered: boolean) {
   return role === "Waste"
     ? danger
@@ -62,7 +121,11 @@ export function aggregate(rows: (Counts | null)[]) {
     production += r.production;
     waste += r.waste;
   }
-  return production ? { production, waste } : null;
+  return production &&
+    Number.isSafeInteger(production) &&
+    Number.isSafeInteger(waste)
+    ? { production, waste }
+    : null;
 }
 export function series(reports: Report[], start: string, end: string) {
   const a = Date.parse(start),
@@ -81,6 +144,31 @@ export function series(reports: Report[], start: string, end: string) {
     ? ordered
     : [];
 }
+// Inputs are complete UTC series reconciled against the same report window.
+// Pool counts per hour before calculating cumulative rates or a projection.
+export function floorCurve(
+  series: Counts[][],
+  hours: number,
+  length: number,
+  cut: number,
+) {
+  if (
+    series.length !== 4 ||
+    !Number.isInteger(hours) ||
+    hours < 1 ||
+    hours > length ||
+    series.some((rows) => rows.length !== hours)
+  )
+    return curve([], length, cut);
+  return curve(
+    Array.from({ length: hours }, (_, i) =>
+      aggregate(series.map((rows) => rows[i])),
+    ),
+    length,
+    cut,
+  );
+}
+
 // Same volume-weighted pace as the shift service. Recovery applies only to future waste.
 export function curve(rows: (Counts | null)[], length: number, cut: number) {
   const actual: number[] = [],

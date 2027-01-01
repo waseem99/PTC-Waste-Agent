@@ -173,3 +173,8 @@ uses invented lines. Site mapping, thresholds and input validation remain open.
 [Investigation resume and narration](adr/0057-investigation-resume.md) covers
 returning to a selected defect, choosing between saved checks and switching
 agents after local playback ends.
+
+[Floor briefing and guided checks](adr/0059-floor-briefing.md) covers the
+weighted floor forecast, operator-controlled handoffs, component standards
+and the history of unresolved corrections. The walkthrough uses synthetic
+reports and illustrative locations.

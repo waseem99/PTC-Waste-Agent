@@ -56,6 +56,10 @@ test("Unified investigation | trend, scope, automatic verification and recurrenc
   await expect(home.getByLabel("Rehearsal progress")).toContainText(
     "Monitoring · 0/2",
   );
+  await expect(home.getByLabel("Action history")).toContainText(
+    "Recheck passed",
+  );
+  await expect(home.getByLabel("Action history")).toContainText("Monitoring");
   const receipt = home.getByRole("group", { name: "Saved recheck" });
   await expect(receipt).toContainText("5 mm → 2 mm");
   await expect(receipt).toContainText("Reviewer 1");
@@ -106,7 +110,13 @@ test("Unified investigation | trend, scope, automatic verification and recurrenc
     "data-tone",
     "verified",
   );
+  await expect(home.getByLabel("Action history")).toContainText(
+    "Verified in rehearsal",
+  );
   await b("Report recurrence").click();
+  await expect(home.getByLabel("Action history")).toContainText(
+    "Loss returned",
+  );
   await expect(home.getByLabel("Rehearsal progress")).toHaveAttribute(
     "data-tone",
     "high",
@@ -162,6 +172,11 @@ test("Persistence routes to the next check without model calls", async ({
     timeout: 20000,
   });
   await expect(page.getByText(/defect persisted/)).toBeVisible();
+  const prior = page.getByLabel("Action history");
+  await expect(prior).toContainText("Loss persists");
+  await expect(prior).toContainText("6 mm → 2 mm");
+  await expect(page.getByLabel("Inspection zone")).toContainText("Dial");
+
   await b("Timeline").click();
   await expect(page.getByText(/persistent.*15 min/)).toBeVisible();
   await expect(
@@ -195,6 +210,8 @@ test("Conversation and planner use the visible six-hour shift", async ({
     await b("Send").click();
   };
   await ask("What is the current waste rate?");
+  await expect(home.locator(".uc-response")).toContainText("3.54%");
+  await ask("What is the current waste rate for LINE3?");
   await expect(home.locator(".uc-response")).toContainText("5.33%");
   const post = page.waitForRequest("**/api/v1/demo/assistant", {
     timeout: 12000,
