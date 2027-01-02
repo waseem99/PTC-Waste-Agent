@@ -218,3 +218,71 @@ test("Provisional component is scoped to one angle, aliases and narrow screens",
   );
   await expect(view.locator(".eqv-area")).toHaveCount(1);
 });
+
+test("Paired readings wait for both turns and require a new pair after a deviation", async ({
+  page: p,
+}) => {
+  await overlay(p);
+  await p.goto("/#/studio");
+  await p
+    .getByLabel("Machine", { exact: true })
+    .selectOption({ label: "LINE4" });
+  await button(p, "Technical Agent").click();
+  await button(p, "Inspect").click();
+  await button(p, "Check it with me").click();
+  await button(p, "Channel 1").click();
+  await button(p, "Paired sample").click();
+  const panel = p.getByLabel("Technical check");
+  const writes: string[] = [];
+  p.on("request", (r) => {
+    if (r.url().endsWith("/reference/change")) writes.push(r.postDataJSON().op);
+  });
+  await expect(button(p, "Confirm component location")).toBeVisible();
+  writes.length = 0;
+  await button(p, "Confirm component location").click();
+  await expect(panel.locator("input")).toHaveCount(1);
+  const inner = p.getByLabel("Inner bar", { exact: true });
+  await expect(inner).toBeVisible();
+  await ask(p, "outer 4 bar");
+  await expect(p.locator(".uc-response")).toContainText("inner");
+  await expect(inner).toHaveValue("");
+  await ask(p, "inner 4 bar");
+  await expect(inner).toHaveValue("4");
+  await button(p, "Next · Outer reading").click();
+  await expect(p.locator(".subtitle")).toContainText("outer");
+  const outer = p.getByLabel("Outer bar", { exact: true });
+  await expect(outer).toHaveValue("");
+  await button(p, "Check reading").click();
+  await expect(outer).toHaveValue("");
+  await ask(p, "6 mm");
+  await expect(p.locator(".uc-response")).toContainText("unit");
+  await expect(outer).toHaveValue("");
+  await ask(p, "6 bar");
+  await expect(outer).toHaveValue("6");
+  expect(writes).toEqual([]);
+  await button(p, "Check reading").click();
+  await expect(panel).toContainText("Needs adjustment");
+  const freshInner = p.getByLabel("New inner bar", { exact: true });
+  const freshOuter = p.getByLabel("New outer bar", { exact: true });
+  await expect(freshInner).toHaveValue("");
+  await expect(freshOuter).toHaveCount(0);
+  await freshInner.fill("3");
+  await button(p, "Next · Outer reading").click();
+  const done = button(p, "Action completed in rehearsal");
+  await expect(freshOuter).toHaveValue("");
+  await expect(done).toBeDisabled();
+  await freshOuter.fill("6");
+  await expect(done).toBeDisabled();
+  await button(p, "Edit inner reading").click();
+  await expect(freshInner).toHaveValue("3");
+  await freshInner.fill("4");
+  await button(p, "Next · Outer reading").click();
+  await expect(freshOuter).toHaveValue("");
+  await freshOuter.fill("5");
+  expect(writes).toEqual(["check"]);
+  await done.click();
+  await expect(panel.getByLabel("Saved recheck")).toContainText(
+    "Inner 4 / Outer 6 bar → Inner 4 / Outer 5 bar",
+  );
+  expect(writes).toEqual(["check", "complete"]);
+});

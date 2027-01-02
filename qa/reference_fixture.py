@@ -30,6 +30,18 @@ isolated = create(
 def change(s):
     for j in range(2, 6):
         s.cell(j, 2).value = "/".join(policy["machines"])
+    s.append(
+        [
+            5,
+            "LINE4",
+            "Channel 1 Paired sample",
+            "Indicator",
+            "Sample drift",
+            "Record inner and outer values",
+            "3 - 5 bar",
+            "Training record only",
+        ]
+    )
 
 
 with sqlite3.connect(path) as db:

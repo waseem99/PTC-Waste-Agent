@@ -50,9 +50,12 @@ The operator can return to the full view.
 Require location confirmation for any region, missing location or failed
 drawing before accepting a guided reading or a resumed correction. A new
 row or resumed session requires fresh confirmation. The operator can request
-review instead. Dictation can populate a single reading only after confirmation.
-Paired inputs remain separate. Local narration and captions use the same
-check. The [recheck and review rules](0058-corrective-action-verification.md)
+review instead. Dictation can populate the current reading only after
+confirmation. For a pair, ask for the inner value first. Keep it local and
+ask for the outer value in the same unit. Reject dictation for the wrong side
+or unit. Editing the inner value clears the outer value. Only the explicit
+final submission sends a pair. A correction requires a fresh pair. Local
+narration and captions use the same check. The [recheck and review rules](0058-corrective-action-verification.md)
 remain in force. No location, screenshot or workbook enters the language model.
 
 ## Test and rollback

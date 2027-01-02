@@ -110,59 +110,142 @@ function Reading({
   g,
   r,
   drafts,
+  inspection,
 }: {
   g: Guide;
   r: Case["current"];
   drafts: Map<string, string>;
+  inspection: Inspection;
 }) {
-  const prefix = g.c!.id + "/" + g.c!.rev + "/" + r.id + "/";
-  const unit = r.rule.unit || "";
-  const check = (value: string, outer = "") =>
-    g.send("check", { value, unit, outer });
+  const recheck = g.c!.status === "Deviation";
+  const rule = r.rule as typeof r.rule & {
+    low?: string;
+    high?: string;
+    due?: string;
+  };
+  const unit = rule.unit || "";
+  const { inner, side, readingKey, question, setInner } = inspection;
+  const [value, record] = useState(() => drafts.get(readingKey) || "");
+  const [confirmed, confirm] = useState(false);
+  const numeric = !!unit && ["range", "interval"].includes(rule.kind);
+  if (recheck && (!r.action.trim() || (!numeric && rule.kind !== "check")))
+    return <p>Missing action or limit. Request a technical review.</p>;
+  const values = inner ? [inner, value] : [value];
+  const next = side === "inner";
+  const valid = /^\d{1,7}(?:\.\d{1,6})?$/.test(value);
+  const ready = numeric ? !next && valid : confirmed;
+  const pass =
+    ready &&
+    (!numeric ||
+      values.every((v) =>
+        rule.kind === "range"
+          ? Number(rule.low) <= Number(v) && Number(v) <= Number(rule.high)
+          : Number(v) < Number(rule.due),
+      ));
+  const check = (observation: string) =>
+    g.send("check", { value: observation, unit, outer: "" });
   return (
-    <>
-      <h3>
-        {r.rule.kind === "interval"
-          ? "How long since the last confirmed service?"
-          : r.rule.kind === "check"
-            ? "Does it meet this standard?"
-            : "What reading did you observe?"}
-      </h3>
-      {r.rule.kind === "check" ? (
+    <div className={recheck ? "repeat" : undefined}>
+      {recheck ? <strong>Recheck · {r.reference}</strong> : null}
+      {(!recheck || r.paired) && <h3>{question}</h3>}
+      {rule.kind === "check" && !recheck ? (
         <div className="uc-row">
           <button onClick={() => check("standard")}>Standard</button>
           <button onClick={() => check("deviation")}>Non-standard</button>
         </div>
-      ) : unit ? (
+      ) : unit || recheck ? (
         <form
-          className="uc-row"
+          className={recheck ? "repeat" : "uc-row"}
           onSubmit={(e) => {
             e.preventDefault();
-            const d = new FormData(e.currentTarget);
-            check(String(d.get("reading")), String(d.get("outer") || ""));
+            if (next) {
+              if (!valid) return;
+              drafts.set(readingKey, value);
+              setInner(value);
+              return;
+            }
+            if (recheck && !pass) return;
+            if (unit && !valid) return;
+            g.send(recheck ? "complete" : "check", {
+              value: unit ? inner || value : "standard",
+              outer: inner ? value : "",
+              unit,
+            });
           }}
         >
-          {(r.paired ? ["reading", "outer"] : ["reading"]).map((n) => (
-            <label key={n}>
-              {r.paired ? (n === "reading" ? "Inner" : "Outer") : "Reading"}{" "}
+          {inner && (
+            <>
+              <span>
+                Inner · {inner} {unit}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  drafts.delete(readingKey);
+                  setInner("");
+                }}
+              >
+                Edit inner reading
+              </button>
+            </>
+          )}
+          {unit ? (
+            <label>
+              {recheck
+                ? "New " + (side || "reading")
+                : side === "inner"
+                  ? "Inner"
+                  : side === "outer"
+                    ? "Outer"
+                    : "Reading"}{" "}
               <input
-                name={n}
-                defaultValue={drafts.get(prefix + n) || ""}
-                onChange={(e) => drafts.set(prefix + n, e.currentTarget.value)}
+                name={inner ? "outer" : "reading"}
+                value={value}
+                onChange={(e) => {
+                  drafts.set(readingKey, e.currentTarget.value);
+                  record(e.currentTarget.value);
+                }}
                 inputMode="decimal"
                 required
                 pattern="[0-9]{1,7}([.][0-9]{1,6})?"
               />{" "}
               {unit}
             </label>
-          ))}
-          <button className="uc-primary">Check reading</button>
+          ) : (
+            <label>
+              <input
+                type="checkbox"
+                checked={confirmed}
+                onChange={(e) => confirm(e.target.checked)}
+              />{" "}
+              Rechecked on standard
+            </label>
+          )}
+          {recheck && ready && (
+            <small>
+              {pass
+                ? "Recheck OK · verify with new reports"
+                : "Still outside standard · recheck or escalate"}
+            </small>
+          )}
+          <button
+            className="uc-primary"
+            disabled={next ? !valid : recheck && !pass}
+          >
+            {next
+              ? "Next · Outer reading"
+              : recheck
+                ? "Action completed in rehearsal"
+                : "Check reading"}
+          </button>
         </form>
       ) : (
         <p>Standard unclear. Escalate for review.</p>
       )}
-      <button onClick={() => check("unknown")}>Unable to verify</button>
-    </>
+      {!recheck && (
+        <button onClick={() => check("unknown")}>Unable to verify</button>
+      )}
+    </div>
   );
 }
 const rate = (p: Case["points"][number]) =>
@@ -242,6 +325,44 @@ export function useInspection(
   const [broken, fail] = useState("");
   const failed = !!key && broken === key;
   const confirmationKey = key + (failed ? "/failed" : "");
+  // Inner and outer belong to a single observation. Never reuse the original
+  // measurement to prove a correction, or send a half pair to the service.
+  const visit = JSON.stringify([confirmationKey, c?.status]);
+  const [first, save] = useState({ visit: "", value: "" });
+  const inner = c?.current.paired && first.visit === visit ? first.value : "";
+  const side = c?.current.paired ? (inner ? "outer" : "inner") : "";
+  const readingKey = JSON.stringify([
+    c?.id,
+    c?.rev,
+    c?.row,
+    c?.status,
+    side,
+    inner,
+  ]);
+  const rule = c?.current.rule;
+  const question = side
+    ? "What is the " +
+      (c?.status === "Deviation" ? "new " : "") +
+      side +
+      " reading in " +
+      rule?.unit +
+      "?"
+    : rule?.kind === "check"
+      ? "Does it meet this standard?"
+      : rule?.kind === "interval"
+        ? "How many " +
+          (rule.unit === "min"
+            ? "minutes"
+            : rule.unit === "running h"
+              ? "running hours"
+              : "hours") +
+          " since the last confirmed service?"
+        : rule?.unit
+          ? "What reading did you observe in " + rule.unit + "?"
+          : "Request review.";
+  useEffect(() => {
+    save({ visit: "", value: "" });
+  }, [visit, active]);
   useEffect(() => {
     confirm("");
     fail("");
@@ -263,6 +384,11 @@ export function useInspection(
   return {
     target,
     key,
+    inner,
+    side,
+    question,
+    readingKey,
+    setInner: (value: string) => save({ visit, value }),
     failed,
     description,
     prompt,
@@ -371,95 +497,6 @@ function Zone({
     </figure>
   );
 }
-function Recheck({
-  r,
-  complete,
-  drafts,
-  prefix,
-}: {
-  r: Case["current"];
-  complete: (reading: { value: string; outer: string; unit: string }) => void;
-  drafts: Map<string, string>;
-  prefix: string;
-}) {
-  const [ok, confirm] = useState(false);
-  const [values, record] = useState<string[]>(() =>
-    [0, 1].map((i) => drafts.get(prefix + i) || ""),
-  );
-  const rule = r.rule as typeof r.rule & {
-    low?: string;
-    high?: string;
-    due?: string;
-  };
-  const pair = r.paired ? ["Inner", "Outer"] : ["Reading"];
-  const numeric = !!rule.unit && ["range", "interval"].includes(rule.kind);
-  if (!r.action.trim() || (!numeric && rule.kind !== "check"))
-    return <p>Missing action or limit. Request a technical review.</p>;
-  const ready = numeric
-    ? pair.every((_, i) => /^\d{1,7}(?:\.\d{1,6})?$/.test(values[i] || ""))
-    : ok;
-  const pass =
-    ready &&
-    (!numeric ||
-      pair.every((_, i) =>
-        rule.kind === "range"
-          ? Number(rule.low) <= Number(values[i]) &&
-            Number(values[i]) <= Number(rule.high)
-          : Number(values[i]) < Number(rule.due),
-      ));
-  return (
-    <div className="repeat">
-      <strong>Recheck · {r.reference}</strong>
-      {numeric ? (
-        pair.map((v, i) => (
-          <label key={v}>
-            New {v.toLowerCase()}{" "}
-            <input
-              inputMode="decimal"
-              value={values[i] || ""}
-              onChange={(e) => {
-                const next = values.slice();
-                next[i] = e.target.value;
-                drafts.set(prefix + i, next[i]);
-                record(next);
-              }}
-            />{" "}
-            {rule.unit}
-          </label>
-        ))
-      ) : (
-        <label>
-          <input
-            type="checkbox"
-            checked={ok}
-            onChange={(e) => confirm(e.target.checked)}
-          />{" "}
-          Rechecked on standard
-        </label>
-      )}
-      {ready && (
-        <small>
-          {pass
-            ? "Recheck OK · verify with new reports"
-            : "Still outside standard · recheck or escalate"}
-        </small>
-      )}
-      <button
-        disabled={!pass}
-        className="uc-primary"
-        onClick={() =>
-          complete({
-            value: numeric ? values[0] : "standard",
-            outer: r.paired ? values[1] : "",
-            unit: rule.unit || "",
-          })
-        }
-      >
-        Action completed in rehearsal
-      </button>
-    </div>
-  );
-}
 export function Guided({
   drafts,
   dictated,
@@ -497,7 +534,15 @@ export function Guided({
   ];
   const r = c?.current;
   const { needsConfirmation, target } = inspection;
-  const locationKey = c ? JSON.stringify([c.id, c.rev, c.row]) : "";
+  const reading = r && c?.mine && !needsConfirmation && (
+    <Reading
+      key={inspection.readingKey + "/" + dictated}
+      inspection={inspection}
+      drafts={drafts}
+      g={g}
+      r={r}
+    />
+  );
   useEffect(() => {
     if (r && !atlas.locate(r.part, true)) atlas.select("");
   }, [c?.id, c?.rev, r?.id, atlas.views]);
@@ -734,27 +779,13 @@ export function Guided({
                       use.
                     </p>
                   )}
-                  {c.mine && !needsConfirmation && (
-                    <Reading
-                      key={r.id + "/" + dictated}
-                      drafts={drafts}
-                      g={g}
-                      r={r}
-                    />
-                  )}
+                  {reading}
                 </>
               )}
               {c.status === "Deviation" && !needsConfirmation && (
                 <>
                   <p>Next action for review · {r.action}</p>
-                  {c.mine && (
-                    <Recheck
-                      r={r}
-                      drafts={drafts}
-                      prefix={locationKey + "/recheck/"}
-                      complete={(reading) => send("complete", reading)}
-                    />
-                  )}
+                  {reading}
                 </>
               )}
               <SavedRecheck c={c} />

@@ -322,7 +322,12 @@ function Session({
   const scope = c
     ? c.id +
       "/" +
-      JSON.stringify([inspection.key, c.status, inspection.needsConfirmation])
+      JSON.stringify([
+        inspection.key,
+        c.status,
+        inspection.needsConfirmation,
+        inspection.side,
+      ])
     : undefined;
   const last = [...turns]
     .reverse()
@@ -717,18 +722,22 @@ function Session({
       }
       if (
         c?.mine &&
-        c.status === "Inspect" &&
+        (c.status === "Inspect" ||
+          (c.status === "Deviation" &&
+            c.current.action.trim() &&
+            ["range", "interval"].includes(c.current.rule.kind))) &&
         panel === "guide" &&
-        !c.current.paired &&
         c.current.rule.unit
       ) {
         const entry = q.match(
-          /^(?:(?:my |the |current )?reading(?: is)? |it is )?(\d{1,7}(?:\.\d{1,6})?)\s*([a-z°%·/ ]*)[.?]?$/,
+          /^(?:(?:my|the|current|new) )?(?:(inner|outer) )?(?:(?:reading|pressure|it) )?(?:is )?(\d{1,7}(?:\.\d{1,6})?)\s*([a-z°%·/ ]*)[.?]?$/,
         );
         if (entry) {
           if (inspection.needsConfirmation)
             return say(inspection.prompt, "Check", true);
-          const unit = entry[2].trim().replace(/ /g, "");
+          if (entry[1] && entry[1] !== inspection.side)
+            return say(inspection.question, "Check", true);
+          const unit = entry[3].trim().replace(/ /g, "");
           if (
             unit &&
             unit !== c.current.rule.unit.toLowerCase().replace(/ /g, "")
@@ -738,17 +747,19 @@ function Session({
               "Check",
               true,
             );
-          drafts.current.set(
-            c.id + "/" + c.rev + "/" + c.row + "/reading",
-            entry[1],
-          );
+          drafts.current.set(inspection.readingKey, entry[2]);
           setDraft((v) => v + 1);
           return say(
             "Review " +
-              entry[1] +
+              (inspection.side ? inspection.side + " " : "") +
+              entry[2] +
               " " +
               c.current.rule.unit +
-              " and select Check reading to confirm.",
+              (inspection.side === "inner"
+                ? " and select Next for the outer reading."
+                : c.status === "Deviation"
+                  ? " and verify the recheck before confirming."
+                  : " and select Check reading to confirm."),
             "Check",
             true,
           );
@@ -1230,21 +1241,14 @@ function Session({
             " Standard " +
             tip.reference +
             ". " +
-            (tip.paired
-              ? "Enter both the inner and outer readings."
-              : tip.rule.kind === "check"
-                ? "Is it on standard?"
-                : tip.rule.kind === "interval"
-                  ? "How long since the last confirmed service?"
-                  : tip.rule.unit
-                    ? "What reading did you observe?"
-                    : "Request review.")
+            inspection.question
           : c.status === "Deviation"
             ? "Needs adjustment. " +
               tip.action +
               " Recheck against " +
               tip.reference +
-              "."
+              "." +
+              (tip.paired ? " " + inspection.question : "")
             : caseStatus(c))
       : "";
   const selectedPart =

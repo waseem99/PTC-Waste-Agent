@@ -43,7 +43,7 @@ test("Named review on disposable fixture only", async ({ page }) => {
   await click("Outcomes");
   await expect(section).toContainText("1 recurrences");
   await click("Versions");
-  await expect(section).toContainText("16 machine paths");
+  await expect(section).toContainText("17 machine paths");
   await page.setViewportSize({ width: 375, height: 812 });
   await click("Investigate");
   await family.selectOption({ index: 1 });

@@ -236,4 +236,6 @@ and no digest, actions or readings. Legacy views remain unchanged.
 A malformed map disables the pack. With a map installed, an unlisted
 machine or component must not inherit a feature pin in guided checks.
 Machine, channel, defect, revision, current row and standards still come
-from the scoped case. No changes to the reference or intake write APIs.
+from the scoped case. For paired measurements, the guided UI collects one
+value per turn and submits both values together. Corrections use separate
+drafts. No changes to the reference or intake write APIs.
