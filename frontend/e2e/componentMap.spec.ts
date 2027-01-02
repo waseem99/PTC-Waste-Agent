@@ -286,6 +286,11 @@ test("Paired readings wait for both turns and require a new pair after a deviati
     "Inner 4 / Outer 6 bar → Inner 4 / Outer 5 bar",
   );
   expect(writes).toEqual(["check", "complete"]);
+  // Stop the fixture clock for this case. Otherwise its delayed report can
+  // change the shared version while a later test is starting a new case.
+  await button(p, "Escalate").click();
+  await expect(panel).toContainText("Escalated");
+  expect(writes).toEqual(["check", "complete", "escalate"]);
 });
 
 test("Spoken units stay in the current measurement and never convert time bases", () => {
