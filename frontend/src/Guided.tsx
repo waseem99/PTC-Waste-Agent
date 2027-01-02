@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
-import { AreaBox, cleanName, type Atlas } from "./EquipmentViews";
+import { AreaBox, type Atlas } from "./EquipmentViews";
+import { areaTransform, describe } from "./inspectionMap";
 import {
   exchange,
   caseStatus,
@@ -217,40 +218,86 @@ function ActionHistory({ c }: { c: Case }) {
     </section>
   ) : null;
 }
+// Keep one source of truth for the card, image, speech and dictated readings.
+// A confirmation belongs to one visit to one pinned row, never to a component name.
+export function useInspection(
+  atlas: Atlas,
+  c: Case | undefined,
+  active: boolean,
+) {
+  const target = atlas.map.target(c?.current.part ?? "");
+  const key = c
+    ? JSON.stringify([
+        c.machine,
+        c.channel,
+        c.family,
+        c.id,
+        c.rev,
+        c.row,
+        target.name,
+        target.view?.key,
+      ])
+    : "";
+  const [located, confirm] = useState("");
+  const [broken, fail] = useState("");
+  const failed = !!key && broken === key;
+  const confirmationKey = key + (failed ? "/failed" : "");
+  useEffect(() => {
+    confirm("");
+    fail("");
+  }, [key, active]);
+  const needsConfirmation = !!(
+    active &&
+    c?.mine &&
+    ["Inspect", "Deviation"].includes(c.status) &&
+    (!target.point || failed) &&
+    located !== confirmationKey
+  );
+  const description =
+    failed || !target.view ? "No location shown" : describe[target.status];
+  const prompt =
+    target.name +
+    ". " +
+    description +
+    ". Confirm the component location or request review.";
+  return {
+    target,
+    key,
+    failed,
+    description,
+    prompt,
+    needsConfirmation,
+    confirm: () => confirm(confirmationKey),
+    onError: () => fail(key),
+  };
+}
+type Inspection = ReturnType<typeof useInspection>;
+
 function Zone({
-  atlas,
-  part,
+  inspection,
   standard,
   parts,
 }: {
-  atlas: Atlas;
-  part?: string;
+  inspection: Inspection;
   standard?: string;
   parts: string[];
 }) {
-  const [zoom, set] = useState(false),
-    [failed, fail] = useState(false);
-  const matches = (f: { name: string }) =>
-    part && cleanName(f.name) === cleanName(part);
-  const schematic = atlas.views.find((v) => v.key === "wireframe");
-  const view =
-    (schematic?.features.some(matches)
-      ? schematic
-      : part && atlas.matching(part)) ||
-    schematic ||
-    atlas.current;
-  const candidates = view?.features.filter(matches) || [];
-  const point = candidates.length === 1 ? candidates[0] : null;
-  const area =
-    part && !point && view === schematic ? atlas.areaFor(part) : undefined;
+  const { target, failed, description, onError } = inspection;
+  const { name: part, point, area, view } = target;
+  const [zoom, set] = useState<boolean>();
+  const focusable = !!(area || point);
   useEffect(() => {
-    if (!point || window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+    if (
+      !focusable ||
+      zoom !== undefined ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
       return;
-    const h = window.setTimeout(() => set(true), 650);
-    return () => window.clearTimeout(h);
-  }, [point?.name, part]);
-  const left = (point?.x ?? (area ? area.x + area.width / 2 : 0.5)) * 100 + "%",
-    top = (point?.y ?? (area ? area.y + area.height / 2 : 0.5)) * 100 + "%";
+    const timer = window.setTimeout(() => set(true), 550);
+    return () => window.clearTimeout(timer);
+  }, [focusable, zoom]);
+  const left = (point?.x ?? 0.5) * 100 + "%",
+    top = (point?.y ?? 0.5) * 100 + "%";
   return (
     <figure className="zone" aria-label="Inspection zone">
       {part && (
@@ -271,82 +318,55 @@ function Zone({
                 ? "Review area " + part
                 : "Machine overview"
           }
-          aria-pressed={zoom}
-          disabled={!point}
-          onClick={() => {
-            if (point) set(!zoom);
-          }}
+          aria-pressed={!!zoom}
+          disabled={!focusable}
+          onClick={() => set(!zoom)}
         >
           <span
-            style={{
-              transformOrigin: left + " " + top,
-              transform: zoom ? "scale(1.8)" : "none",
-            }}
+            style={
+              zoom
+                ? area
+                  ? areaTransform(area)
+                  : {
+                      transformOrigin: left + " " + top,
+                      transform: "scale(1.8)",
+                    }
+                : undefined
+            }
           >
             <img
               alt={view.title}
               src={"/api/v1/studio/equipment-views/" + view.key}
-              onError={() => fail(true)}
+              onError={onError}
             />
-            {view === schematic &&
-              parts
-                .filter((n) => n !== part)
-                .map((n) => {
-                  const points = view.features.filter(
-                    (f) => cleanName(f.name) === cleanName(n),
-                  );
-                  const area = atlas.areaFor(n);
-                  if (points.length === 1)
-                    return (
-                      <i
-                        key={n}
-                        className="other-point"
-                        title={n}
-                        style={{
-                          left: points[0].x * 100 + "%",
-                          top: points[0].y * 100 + "%",
-                        }}
-                      />
-                    );
-                  return area ? (
-                    <span
-                      key={n}
-                      className="other-area"
-                      title={n + " · approximate"}
-                      style={{
-                        left: area.x * 100 + "%",
-                        top: area.y * 100 + "%",
-                        width: area.width * 100 + "%",
-                        height: area.height * 100 + "%",
-                      }}
-                    />
-                  ) : null;
-                })}
             {point && <i className="focus-pin" style={{ left, top }} />}
-            {area && <AreaBox area={area} />}
+            {area && <AreaBox area={{ ...area, name: part }} />}
           </span>
         </button>
       ) : (
         <small>View unavailable</small>
       )}
-      <div className="parts">
-        {parts.map((n) => (
-          <small data-active={part === n} key={n}>
-            {n}
-          </small>
-        ))}
-      </div>
-      <figcaption>
+      {!part && (
+        <div className="parts">
+          {parts.map((n) => (
+            <small key={n}>{n}</small>
+          ))}
+        </div>
+      )}
+      <figcaption aria-live="polite">
         {!view || failed
           ? "No location shown"
-          : point
-            ? part
-            : area
-              ? part + " · Illustrative area · Confirm on site"
-              : part
-                ? "Location unconfirmed · overview"
-                : "Machine overview"}
-        {view && !failed && point && " · " + (zoom ? "Full view" : "Zoom in")}
+          : !part
+            ? "Machine overview"
+            : point
+              ? part
+              : area
+                ? description + " · Confirm on site"
+                : description + " · overview"}
+        {view &&
+          !failed &&
+          focusable &&
+          " · " + (zoom ? "Full view" : "Zoom in")}
       </figcaption>
     </figure>
   );
@@ -449,6 +469,7 @@ export function Guided({
   g,
   focus,
   atlas,
+  inspection,
   tag,
 }: {
   drafts: Map<string, string>;
@@ -459,6 +480,7 @@ export function Guided({
   g: Guide;
   focus: string;
   atlas: Atlas;
+  inspection: Inspection;
   tag: string;
 }) {
   const { state, c, send, machine } = g;
@@ -474,30 +496,27 @@ export function Guided({
     ...new Set(rows.filter((r) => r.channel === channel).map((r) => r.family)),
   ];
   const r = c?.current;
-  const [located, confirmLocation] = useState("");
+  const { needsConfirmation, target } = inspection;
   const locationKey = c ? JSON.stringify([c.id, c.rev, c.row]) : "";
-  const precise =
-    r &&
-    atlas
-      .matching(r.part)
-      ?.features.filter((p) => cleanName(p.name) === cleanName(r.part))
-      .length === 1;
-  const needsConfirmation = !!r && !precise && located !== locationKey;
   useEffect(() => {
-    if (r && !atlas.locate(r.part)) atlas.select("");
-  }, [c?.id, r?.id, atlas.views]);
+    if (r && !atlas.locate(r.part, true)) atlas.select("");
+  }, [c?.id, c?.rev, r?.id, atlas.views]);
   if (!state) return <p>{g.err || "Loading reference…"}</p>;
   const last = c?.journal?.at(-1);
   const result = last?.op === "check" ? c?.history.at(-1)?.result : undefined;
   return (
     <div className="technical">
       <div className="diagram">
-        <small>{machine} · Transformation points</small>
+        <small>
+          {machine} ·{" "}
+          {r && c
+            ? "Channel " + c.channel + " · Inspection"
+            : "Transformation points"}
+        </small>
         <Zone
-          atlas={atlas}
-          part={r?.part}
+          inspection={inspection}
           standard={r?.reference}
-          key={r?.id}
+          key={inspection.key}
           parts={[
             ...new Set(
               rows
@@ -507,11 +526,34 @@ export function Guided({
                       (c?.channel || proposed?.channel || channel) &&
                     a.family === (c?.family || proposed?.family || hint),
                 )
-                .map((a) => a.part),
+                .map((a) => atlas.map.canonical(a.part)),
             ),
           ]}
         />
       </div>
+      {needsConfirmation && (
+        <div
+          className="location-choice"
+          role="group"
+          aria-label="Confirm location"
+        >
+          <button
+            disabled={g.busy}
+            className="uc-primary"
+            aria-label="Confirm component location"
+            onClick={inspection.confirm}
+          >
+            Confirm location
+          </button>
+          <button
+            disabled={g.busy}
+            aria-label="Location unclear · Request review"
+            onClick={() => send("escalate")}
+          >
+            Request review
+          </button>
+        </div>
+      )}
       <fieldset
         key={c ? c.id + c.row + c.status : "select"}
         role="dialog"
@@ -677,7 +719,7 @@ export function Guided({
                   caseStatus(c) === "Verified in rehearsal" ? "recovered" : ""
                 }
               >
-                {r.part} · {caseStatus(c)}
+                {target.name} · {caseStatus(c)}
               </h3>
               {c.status === "Inspect" && (
                 <>
@@ -692,16 +734,6 @@ export function Guided({
                       use.
                     </p>
                   )}
-                  {c.mine && needsConfirmation && (
-                    <div className="uc-row">
-                      <button onClick={() => confirmLocation(locationKey)}>
-                        Confirm component location
-                      </button>
-                      <button onClick={() => send("escalate")}>
-                        Location unclear · Request review
-                      </button>
-                    </div>
-                  )}
                   {c.mine && !needsConfirmation && (
                     <Reading
                       key={r.id + "/" + dictated}
@@ -712,7 +744,7 @@ export function Guided({
                   )}
                 </>
               )}
-              {c.status === "Deviation" && (
+              {c.status === "Deviation" && !needsConfirmation && (
                 <>
                   <p>Next action for review · {r.action}</p>
                   {c.mine && (
@@ -789,6 +821,7 @@ export function Guided({
                 <button onClick={() => g.pick("")}>Other investigations</button>
                 <button onClick={g.refresh}>Refresh evidence</button>
                 {c.mine &&
+                  !needsConfirmation &&
                   [
                     "Inspect",
                     "Deviation",

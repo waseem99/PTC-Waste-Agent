@@ -178,3 +178,7 @@ agents after local playback ends.
 weighted floor forecast, operator-controlled handoffs, component standards
 and the history of unresolved corrections. The walkthrough uses synthetic
 reports and illustrative locations.
+
+[Guided component locations](adr/0060-inspection-overlay.md) add a private
+per-view overlay, scoped aliases and one active region for each guided check.
+Location review stays separate from procedure approval and report ingestion.

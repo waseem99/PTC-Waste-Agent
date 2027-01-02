@@ -220,3 +220,20 @@ accepted windows, fingerprints and attempt outcomes. Four machines share one
 report window. An invalid machine blocks that window. The agent can request
 review but cannot approve, infer a defect mapping or change an operational case.
 All times are UTC. See ADR 0050 for the offline download and mapping contracts.
+
+### WA-024 · Inspection overlay
+
+The existing synthetic equipment archive may contain a UTF-8
+`component-map.json` (version 1). Bind one map to one registered view by
+key and image SHA-256. Share it only across the listed machine names.
+Component labels and explicit aliases are unique after normalization.
+An area, shared or provisional entry has a bounded pixel box. An unmarked
+entry has no geometry. None authorizes an exact point or a procedure.
+
+GET `/api/v1/studio/equipment-views` returns an optional `componentMap` on
+that view only, with machines and components, normalized area coordinates
+and no digest, actions or readings. Legacy views remain unchanged.
+A malformed map disables the pack. With a map installed, an unlisted
+machine or component must not inherit a feature pin in guided checks.
+Machine, channel, defect, revision, current row and standards still come
+from the scoped case. No changes to the reference or intake write APIs.

@@ -4,6 +4,7 @@ export default defineConfig({
   ...base,
   testMatch: [
     "equipmentViews.spec.ts",
+    "componentMap.spec.ts",
     "guided.spec.ts",
     "command.spec.ts",
     "startup.spec.ts",

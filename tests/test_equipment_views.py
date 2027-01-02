@@ -170,3 +170,86 @@ def test_optional_review_areas_are_bounded_and_distinct(pack, issue):
             assert all("reviewAreas" not in v for v in views if v is not wire)
         else:
             assert not views
+
+
+def install_overlay(pack, mutate=None):
+    from hashlib import sha256
+
+    with zipfile.ZipFile(pack) as z:
+        digest = sha256(z.read("assets/front.webp")).hexdigest()
+    overlay = {
+        "version": 1,
+        "view": "front",
+        "imageSha256": digest,
+        "machines": ["LINE1", "LINE2", "LINE3", "LINE4"],
+        "components": [
+            {
+                "name": "Upper arm",
+                "aliases": ["Upperarm"],
+                "status": "shared",
+                "box": [120, 80, 100, 90],
+            },
+            {"name": "Lower arm", "status": "shared", "box": [120, 80, 100, 90]},
+            {"name": "Door", "status": "provisional", "box": [40, 120, 35, 65]},
+            {"name": "Indicator", "status": "unmarked"},
+        ],
+    }
+    if mutate:
+        mutate(overlay)
+    with zipfile.ZipFile(pack, "a") as z:
+        z.writestr("component-map.json", json.dumps(overlay))
+
+
+def test_component_overlay_preserves_distinct_targets_and_holds(pack):
+    install_overlay(pack)
+    with app(pack) as api:
+        response = api.get(URL)
+        views = response.json()["views"]
+        assert all(len(view["features"]) == 4 for view in views)
+        assert all("componentMap" not in v for v in views[1:])
+        data = views[0]["componentMap"]
+        assert data["machines"] == ["LINE1", "LINE2", "LINE3", "LINE4"]
+        left, right, pending, held = data["components"]
+        assert left["name"] != right["name"]
+        assert left["aliases"] == ["Upperarm"]
+        assert (
+            left["area"]
+            == right["area"]
+            == {
+                "x": 120 / 1254,
+                "y": 80 / 1254,
+                "width": 100 / 1254,
+                "height": 90 / 1254,
+            }
+        )
+        assert pending["status"] == "provisional"
+        assert held["status"] == "unmarked" and "area" not in held
+        assert "imageSha256" not in response.text
+        assert api.get(URL + "/component-map.json").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda m: m.update(version=True),
+        lambda m: m.update(view="side"),
+        lambda m: m.update(imageSha256="a" * 64),
+        lambda m: m.update(machines=["LINE1", "line1"]),
+        lambda m: m.update(machines=[]),
+        lambda m: m.update(components=[]),
+        lambda m: m.update(components=m["components"] * 20),
+        lambda m: m["components"][0].update(aliases=["LOWER-arm"]),
+        lambda m: m["components"][0].update(aliases=["<a>"]),
+        lambda m: m["components"][0].update(box=[-1, 1, 1, 2]),
+        lambda m: m["components"][0].update(box=[50, 2, 1205, 20]),
+        lambda m: m["components"][0].update(box=[20, 40, True, 5]),
+        lambda m: m["components"][0].update(status="approved"),
+        lambda m: m["components"][0].update(action="No procedures"),
+        lambda m: m["components"][0].pop("box"),
+        lambda m: m["components"][-1].update(box=[20, 30, 20, 30]),
+    ],
+)
+def test_invalid_component_map_never_reverts_to_old_feature(pack, mutate):
+    install_overlay(pack, mutate)
+    with app(pack) as api:
+        assert api.get(URL).json() == {"views": []}

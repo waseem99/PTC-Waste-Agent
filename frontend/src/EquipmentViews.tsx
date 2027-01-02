@@ -2,10 +2,20 @@ import { useEffect, useState } from "react";
 import { ArrowRight, ZoomIn, ZoomOut, Crosshair, Download } from "lucide-react";
 import "./equipment-views.css";
 
+import {
+  areaTransform,
+  cleanName,
+  componentFor,
+  describe,
+  inspectionMap,
+  type Area,
+  type Point,
+  type View,
+} from "./inspectionMap";
+export { cleanName } from "./inspectionMap";
+
 const base = "/api/v1/studio/equipment-views";
-type Point = { x: number; y: number };
-type Area = Point & { name: string; width: number; height: number };
-export function AreaBox({ area }: { area: Area }) {
+export function AreaBox({ area }: { area: Area & { name: string } }) {
   return (
     <div
       aria-label={"Illustrative area for " + area.name}
@@ -20,23 +30,9 @@ export function AreaBox({ area }: { area: Area }) {
     />
   );
 }
-type View = {
-  reviewAreas?: Area[];
-  key: string;
-  title: string;
-  features: (Point & { name: string })[];
-};
 type Markers = Record<string, Record<string, Point>>;
-export const cleanName = (s: string) =>
-  s
-    .toLowerCase()
-    .trim()
-    .replace(/[-\s]+/g, " ");
-export function useEquipmentViews() {
+export function useEquipmentCatalog() {
   const [views, load] = useState<View[]>([]);
-  const [key, view] = useState("front");
-  const [focus, select] = useState("");
-  const [marks, mark] = useState<Markers>({});
   useEffect(() => {
     const controller = new AbortController();
     fetch(base, {
@@ -53,42 +49,61 @@ export function useEquipmentViews() {
       .catch(() => {});
     return () => controller.abort();
   }, []);
+  return views;
+}
+export function useEquipmentViews(machine: string, views: View[]) {
+  const [key, view] = useState("front");
+  const [focus, select] = useState("");
+  const [marks, mark] = useState<Markers>({});
+  useEffect(() => {
+    view("front");
+    select("");
+    mark({});
+  }, [machine]);
   const current = views.find((v) => v.key === key);
-  const matching = (name: string) =>
-    [current, ...views].find((v) =>
-      v?.features.some((f) => cleanName(f.name) === cleanName(name)),
-    );
-  const areaFor = (name: string) =>
-    views
-      .find((v) => v.key === "wireframe")
-      ?.reviewAreas?.find((a) => cleanName(a.name) === cleanName(name));
-  function locate(name: string) {
-    const v = matching(name);
-    if (!v) {
-      const area = areaFor(name);
-      if (!area) return false;
-      view("wireframe");
-      select(area.name);
+  const map = inspectionMap(views, machine);
+  function locate(name: string, inspection = false) {
+    const component = map.component(name);
+    if (component && map.drawing) {
+      view(map.drawing.key);
+      select(component.name);
       return true;
     }
-    view(v.key);
-    select(v.features.find((f) => cleanName(f.name) === cleanName(name))!.name);
+    if (map.mapped && (inspection || componentFor(map.mapped, name)))
+      return false;
+    const match = (f: { name: string }) =>
+      cleanName(f.name) === cleanName(name);
+    const v = [current, ...views].find((item) => item?.features.some(match));
+    if (v) {
+      view(v.key);
+      select(v.features.find(match)!.name);
+      return true;
+    }
+    const area = views
+      .find((v) => v.key === "wireframe")
+      ?.reviewAreas?.find(match);
+    if (!area || map.mapped) return false;
+    view("wireframe");
+    select(area.name);
     return true;
   }
   function change(v: View) {
     view(v.key);
     if (
-      !v.features.some((f) => f.name === focus) &&
-      !v.reviewAreas?.some((a) => a.name === focus)
+      map.component(focus) ||
+      (!v.features.some((f) => f.name === focus) &&
+        !v.reviewAreas?.some((a) => a.name === focus))
     )
       select("");
   }
   function command(text: string) {
     if (!current) return false;
-    const q = cleanName(text).replace(
-      /^(?:please )?(?:(?:show|open|display|find|locate|view|inspect)(?: me)?|where is)(?: the)? /,
-      "",
-    );
+    const q = cleanName(text)
+      .replace(/[?!.]+$/, "")
+      .replace(
+        /^(?:please )?(?:(?:show|open|display|find|locate|view|inspect)(?: me)?|where is)(?: the)? /,
+        "",
+      );
     const v = views.find((v) =>
       [
         cleanName(v.key),
@@ -118,8 +133,7 @@ export function useEquipmentViews() {
     focus,
     select,
     locate,
-    matching,
-    areaFor,
+    map,
     command,
     marks,
     mark,
@@ -149,15 +163,25 @@ export function EquipmentViews({
   if (!v) return null;
   const marking = mode === "mark" && !!stations;
   const plain = mode === "clean";
+  const components =
+    v === a.map.drawing ? v.componentMap?.components : undefined;
+  const component =
+    (!marking && components?.find((c) => c.name === a.focus)) || undefined;
   const selected = marking
     ? index
-    : v.features.findIndex((f) => f.name === a.focus);
+    : component
+      ? -1
+      : v.features.findIndex((f) => f.name === a.focus);
   const name = marking ? stations[index] : a.focus;
   const marks = a.marks[v.key] || {};
   const points = marking ? stations.map((n) => marks[n]) : v.features;
   const area = marking
     ? undefined
-    : v.reviewAreas?.find((item) => item.name === name);
+    : component
+      ? component.area
+        ? { ...component.area, name }
+        : undefined
+      : v.reviewAreas?.find((item) => item.name === name);
   const point = area
     ? { x: area.x + area.width / 2, y: area.y + area.height / 2 }
     : points[selected];
@@ -165,7 +189,7 @@ export function EquipmentViews({
   const broken = failed === v.key;
   const pick = (i: number) => {
     if (marking) choose?.(i);
-    else a.select(v.features[i].name);
+    else a.locate(v.features[i].name);
   };
   function mark(p?: Point) {
     const next = { ...marks };
@@ -255,6 +279,11 @@ export function EquipmentViews({
           {(marking ? stations : v.features.map((f) => f.name)).map((s, i) => (
             <button
               type="button"
+              disabled={
+                !marking &&
+                !!componentFor(a.map.mapped, s) &&
+                !a.map.component(s)
+              }
               key={s}
               aria-pressed={i === selected}
               onClick={() => pick(i)}
@@ -264,7 +293,26 @@ export function EquipmentViews({
           ))}
         </div>
       )}
-      {!marking && !plain && v.reviewAreas && (
+      {!marking && !plain && components && (
+        <label className="eqv-areas">
+          Inspection component
+          <select
+            aria-label="Inspection component"
+            value={component?.name ?? ""}
+            onChange={(e) => {
+              enlarge(false);
+              a.select(e.target.value);
+            }}
+          >
+            <option value="">Overview</option>
+            {components.map((item) => (
+              <option key={item.name}>{item.name}</option>
+            ))}
+          </select>
+          {component && describe[component.status]}
+        </label>
+      )}
+      {!marking && !plain && !components && v.reviewAreas && (
         <label className="eqv-areas">
           Illustrative area
           <select
@@ -295,11 +343,13 @@ export function EquipmentViews({
               className="eqv-canvas"
               style={
                 zoomed
-                  ? {
-                      transformOrigin:
-                        100 * point.x + "% " + 100 * point.y + "%",
-                      transform: "scale(1.85)",
-                    }
+                  ? area
+                    ? areaTransform(area)
+                    : {
+                        transformOrigin:
+                          100 * point.x + "% " + 100 * point.y + "%",
+                        transform: "scale(1.85)",
+                      }
                   : undefined
               }
             >
@@ -347,9 +397,12 @@ export function EquipmentViews({
               )}
               {!plain &&
                 !area &&
+                !component &&
                 points.map(
                   (p, i) =>
                     p &&
+                    (marking ||
+                      !componentFor(a.map.mapped, v.features[i].name)) &&
                     (!zoomed || i === selected) && (
                       <button
                         type="button"
@@ -421,7 +474,10 @@ export function EquipmentViews({
                 ) : (
                   "Select a visible feature. "
                 )}
-                Inspection positions require site confirmation.
+                {component
+                  ? describe[component.status] +
+                    ". Confirm the component before checking."
+                  : "Inspection positions require site confirmation."}
               </span>
               {library && (
                 <button type="button" onClick={library}>

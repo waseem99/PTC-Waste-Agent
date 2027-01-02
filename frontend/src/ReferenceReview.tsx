@@ -1,3 +1,4 @@
+import { describe } from "./inspectionMap";
 import { EquipmentViews, cleanName,type Atlas } from "./EquipmentViews";
 import { useEffect, useState } from "react";
 import { useVoice } from "./Voice";
@@ -559,13 +560,13 @@ function Versions({ s, send }: { s: State; send: (op: string, v?: object) => voi
 
 function LibraryView({atlas,machine,part,back}:{atlas:Atlas;machine:string;part?:string;back:()=>void}){
   const [open,toggle]=useState(false)
-  const match=part&&atlas.matching(part)
+  const match=part ? atlas.map.target(part) : undefined
   return <article>
     <div className="ah-controls">
-      <button type="button" aria-expanded={open} onClick={()=>{if(!open&&part){if(!atlas.locate(part))atlas.select("")}toggle(!open)}}>{open?"Hide machine views":"View machine schematic"}</button>
+      <button type="button" aria-expanded={open} onClick={()=>{if(!open&&part){if(!atlas.locate(part,true))atlas.select("")}toggle(!open)}}>{open?"Hide machine views":"View machine schematic"}</button>
       <button type="button" onClick={back}>Return to Repair</button>
     </div>
-    {part&&<p>{match?"Matching illustration label · "+part:atlas.areaFor(part)?"Illustrative area · "+part+" · Confirm on site":"No confirmed location for "+part+". Use the selected source row for the inspection."}</p>}
+    {part&&<p>{match?.point?"Matching illustration label · "+part:match?.area?describe[match.status]+" · "+match.name+" · Confirm on site":"No confirmed location for "+part+". Use the selected source row for the inspection."}</p>}
     {open&&<EquipmentViews atlas={atlas} machine={machine}/>}
   </article>
 }
@@ -599,7 +600,7 @@ export function ReferenceReview({ machine,atlas,back }: { machine: string;atlas:
     lines = uniq(rows.map((r) => r.family));
   const parts = uniq(rows.map((r) => r.part)),
     scope = rows.filter((r) => r.channel === channel && r.family === family);
-  const featureParts=uniq(scope.filter(r=>cleanName(r.part)===cleanName(atlas.focus)).map(r=>r.part));
+  const featureParts=uniq(scope.filter(r=>cleanName(atlas.map.canonical(r.part))===cleanName(atlas.focus)).map(r=>r.part));
   const filtered = scope.filter((r) => !part || r.part === part);
   async function send(op: string, extra: object = {}) {
     if (!s || busy) return;
@@ -676,7 +677,7 @@ export function ReferenceReview({ machine,atlas,back }: { machine: string;atlas:
               </button>
             ))}
           </div>
-          {atlas.current&&(mode==="Investigate"||mode==="Cases")&&<LibraryView key={mode==="Cases"?c?.id:part} atlas={atlas} machine={machine} part={mode==="Cases"?c?.current.part:part} back={back}/>}
+          {atlas.current&&(mode==="Investigate"||mode==="Cases")&&<LibraryView key={mode==="Cases"?c?.id+"/"+c?.row:part} atlas={atlas} machine={machine} part={mode==="Cases"?c?.current.part:part} back={back}/>}
           {mode === "Investigate" && (
             <>
               <article>
