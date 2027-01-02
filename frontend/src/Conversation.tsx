@@ -23,6 +23,7 @@ import {
   type Case,
 } from "./ReferenceReview";
 import { describe } from "./inspectionMap";
+import { readObservation } from "./inspectionReading";
 import {
   useEquipmentCatalog,
   useEquipmentViews,
@@ -729,30 +730,24 @@ function Session({
         panel === "guide" &&
         c.current.rule.unit
       ) {
-        const entry = q.match(
-          /^(?:(?:my|the|current|new) )?(?:(inner|outer) )?(?:(?:reading|pressure|it) )?(?:is )?(\d{1,7}(?:\.\d{1,6})?)\s*([a-z°%·/ ]*)[.?]?$/,
-        );
+        const entry = readObservation(q, c.current.rule.unit, inspection.side);
         if (entry) {
           if (inspection.needsConfirmation)
             return say(inspection.prompt, "Check", true);
-          if (entry[1] && entry[1] !== inspection.side)
+          if (entry.error === "side")
             return say(inspection.question, "Check", true);
-          const unit = entry[3].trim().replace(/ /g, "");
-          if (
-            unit &&
-            unit !== c.current.rule.unit.toLowerCase().replace(/ /g, "")
-          )
+          if (entry.error === "unit")
             return say(
               "Check the unit. This step expects " + c.current.rule.unit + ".",
               "Check",
               true,
             );
-          drafts.current.set(inspection.readingKey, entry[2]);
+          drafts.current.set(inspection.readingKey, entry.value);
           setDraft((v) => v + 1);
           return say(
             "Review " +
               (inspection.side ? inspection.side + " " : "") +
-              entry[2] +
+              entry.value +
               " " +
               c.current.rule.unit +
               (inspection.side === "inner"

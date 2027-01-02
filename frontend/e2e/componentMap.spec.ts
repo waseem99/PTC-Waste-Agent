@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { readObservation } from "../src/inspectionReading";
 
 const button = (p: Page, name: string) =>
   p.getByRole("button", { name, exact: true });
@@ -115,7 +116,7 @@ test("One active component and scoped voice prompt per step, including overlappi
   await p.evaluate(() => {
     (window as any).prior = (window as any).playing;
   });
-  await ask(p, "2 mm");
+  await ask(p, "2 millimetres");
   await expect(reading).toHaveValue("2");
   await button(p, "Check reading").click();
   await expect(button(p, "Confirm component location")).toBeVisible();
@@ -285,4 +286,28 @@ test("Paired readings wait for both turns and require a new pair after a deviati
     "Inner 4 / Outer 6 bar → Inner 4 / Outer 5 bar",
   );
   expect(writes).toEqual(["check", "complete"]);
+});
+
+test("Spoken units stay in the current measurement and never convert time bases", () => {
+  for (const [input, expected] of [
+    ["minutes", "min"],
+    ["running hours", "running h"],
+    ["degrees Celsius", "°C"],
+    ["millimeters", "mm"],
+    ["per cent", "%"],
+    ["hours", "h"],
+  ]) {
+    expect(readObservation("2.5 " + input, expected, "")).toEqual({
+      value: "2.5",
+    });
+  }
+  for (const wrong of ["hours", "days", "min", "h"]) {
+    expect(readObservation("6 " + wrong, "running h", "")).toEqual({
+      error: "unit",
+    });
+  }
+  expect(readObservation("inner 5 bar", "bar", "outer")).toEqual({
+    error: "side",
+  });
+  expect(readObservation("4 and 5 bar", "bar", "inner")).toBeUndefined();
 });
