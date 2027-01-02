@@ -22,10 +22,22 @@ import {
   useReference,
   type Case,
 } from "./ReferenceReview";
-import { useEquipmentViews, EquipmentViews } from "./EquipmentViews";
+import { describe } from "./inspectionMap";
+import { readObservation } from "./inspectionReading";
+import {
+  useEquipmentCatalog,
+  useEquipmentViews,
+  EquipmentViews,
+} from "./EquipmentViews";
 
 import { pct119 as pct, training } from "./coordination";
-import { Guided, useGuidance, events, CaseSignal } from "./Guided";
+import {
+  Guided,
+  useGuidance,
+  useInspection,
+  events,
+  CaseSignal,
+} from "./Guided";
 import { Horizon } from "./Horizon";
 import "./conversation.css";
 import { agents, summon, signalState, wasteRequest, type Agent } from "./cycle";
@@ -105,6 +117,7 @@ export function Conversation(props: Props) {
   const { floor, cut, reduce } = useWatch();
   const first = highest(team, ctx.items) || ctx.current;
   const [machine, select] = useState(first);
+  const catalog = useEquipmentCatalog();
   const [mute, setMute] = useState(false);
   const [isDay, setHorizon] = useState(false);
   const drafts = useRef(new Map<string, string>());
@@ -117,6 +130,7 @@ export function Conversation(props: Props) {
       pending={pending}
       announced={announced}
       key={machine.id}
+      catalog={catalog}
       {...props}
       ctx={{ ...ctx, current: machine }}
       change={select}
@@ -131,6 +145,7 @@ export function Conversation(props: Props) {
   );
 }
 function Session({
+  catalog,
   agent,
   activate,
   cut,
@@ -156,6 +171,7 @@ function Session({
   turns,
   append,
 }: Props & {
+  catalog: ReturnType<typeof useEquipmentCatalog>;
   mute: boolean;
   setMute: (v: boolean) => void;
   drafts: { current: Map<string, string> };
@@ -212,7 +228,7 @@ function Session({
 
   const prev = useRef<ChatReply | undefined>(undefined),
     voice = useVoice(),
-    atlas = useEquipmentViews(),
+    atlas = useEquipmentViews(ctx.current.name, catalog),
     access = useReference();
   const m = ctx.current,
     l = team.lines[m.id],
@@ -303,7 +319,17 @@ function Session({
     (s.highQuality || profile.spike || (line && line.rate > team.warning)
       ? "I recommend a technical check."
       : "Review the evidence before assigning a cause.");
-  const scope = c ? c.id + "/" + c.row + "/" + c.status : undefined;
+  const inspection = useInspection(atlas, c, panel === "guide");
+  const scope = c
+    ? c.id +
+      "/" +
+      JSON.stringify([
+        inspection.key,
+        c.status,
+        inspection.needsConfirmation,
+        inspection.side,
+      ])
+    : undefined;
   const last = [...turns]
     .reverse()
     .find((t) => t.question && t.window === line?.end);
@@ -548,6 +574,25 @@ function Session({
           "I can review reports and guide a rehearsal. A human must verify the result.",
           "Review only",
         );
+      // Resolve a scoped component before the generic "show LINE" path.
+      // A line switch remounts this session but reuses the immutable catalog.
+      const visualRequest = selected
+        ? q.replace(
+            /\s+(?:on|of|for|at) (?:cyg|line|machine)\s*[- ]?\d+[?!.]*$/,
+            "",
+          )
+        : q;
+      if (atlas.command(visualRequest)) {
+        if (
+          c &&
+          /schematic|machine image/.test(q) &&
+          !atlas.locate(c.current.part, true)
+        )
+          atlas.select("");
+        activate("Technical");
+        open("schematic");
+        return;
+      }
       if (/^resume\b/.test(q)) {
         if (panel !== "resume") resume();
         return;
@@ -678,36 +723,38 @@ function Session({
       }
       if (
         c?.mine &&
-        c.status === "Inspect" &&
+        (c.status === "Inspect" ||
+          (c.status === "Deviation" &&
+            c.current.action.trim() &&
+            ["range", "interval"].includes(c.current.rule.kind))) &&
         panel === "guide" &&
-        !c.current.paired &&
         c.current.rule.unit
       ) {
-        const entry = q.match(
-          /^(?:(?:my |the |current )?reading(?: is)? |it is )?(\d{1,7}(?:\.\d{1,6})?)\s*([a-z°%·/ ]*)[.?]?$/,
-        );
+        const entry = readObservation(q, c.current.rule.unit, inspection.side);
         if (entry) {
-          const unit = entry[2].trim().replace(/ /g, "");
-          if (
-            unit &&
-            unit !== c.current.rule.unit.toLowerCase().replace(/ /g, "")
-          )
+          if (inspection.needsConfirmation)
+            return say(inspection.prompt, "Check", true);
+          if (entry.error === "side")
+            return say(inspection.question, "Check", true);
+          if (entry.error === "unit")
             return say(
               "Check the unit. This step expects " + c.current.rule.unit + ".",
               "Check",
               true,
             );
-          drafts.current.set(
-            c.id + "/" + c.rev + "/" + c.row + "/reading",
-            entry[1],
-          );
+          drafts.current.set(inspection.readingKey, entry.value);
           setDraft((v) => v + 1);
           return say(
             "Review " +
-              entry[1] +
+              (inspection.side ? inspection.side + " " : "") +
+              entry.value +
               " " +
               c.current.rule.unit +
-              " and select Check reading to confirm.",
+              (inspection.side === "inner"
+                ? " and select Next for the outer reading."
+                : c.status === "Deviation"
+                  ? " and verify the recheck before confirming."
+                  : " and select Check reading to confirm."),
             "Check",
             true,
           );
@@ -784,13 +831,8 @@ function Session({
         open("stops");
         return;
       }
-      if (atlas.command(question) || /schematic|machine image/.test(q)) {
-        if (
-          c &&
-          /schematic|machine image/.test(q) &&
-          !atlas.locate(c.current.part)
-        )
-          atlas.select("");
+      if (/schematic|machine image/.test(q)) {
+        if (!c || !atlas.locate(c.current.part, true)) atlas.select("");
         activate("Technical");
         open("schematic");
         return;
@@ -1184,56 +1226,69 @@ function Session({
     ? "The last report is out of date. Refresh the feed before diagnosing."
     : statusText(profile, team.warning, isDay);
   const tip = c?.current;
-  const instructions =
-    tip && c
-      ? tip.part +
+  const instructions = inspection.needsConfirmation
+    ? inspection.prompt
+    : tip && c
+      ? inspection.target.name +
         ". " +
         (c.status === "Inspect"
           ? tip.inspection +
             " Standard " +
             tip.reference +
             ". " +
-            (tip.rule.kind === "check"
-              ? "Is it on standard?"
-              : "What reading did you observe?")
+            inspection.question
           : c.status === "Deviation"
-            ? "Needs adjustment. " + tip.action
+            ? "Needs adjustment. " +
+              tip.action +
+              " Recheck against " +
+              tip.reference +
+              "." +
+              (tip.paired ? " " + inspection.question : "")
             : caseStatus(c))
       : "";
-  const narration = homeWaste
-    ? briefing
-    : panel === "floor"
-      ? floorAnswer
-      : panel === "floorChart"
-        ? floorWords
-        : panel === "line"
-          ? lineWords
-          : panel === "diagnosis"
-            ? staleSelection
-              ? "The report changed. Review the latest evidence."
-              : review.voice
-            : panel === "quality"
-              ? quality +
-                (tag ? " The leading inspection signal is " + tag + "." : "")
-              : panel === "guide"
-                ? c
-                  ? visible && last.scope
-                    ? last.text
-                    : instructions
-                  : checkingBound
-                    ? ""
-                    : staleSelection
-                      ? "The report changed. Review the latest evidence."
-                      : bound
-                        ? "Let’s inspect " +
-                          m.name +
-                          ", channel " +
-                          bound.route.channel +
-                          ". Confirm the defect on the schematic to begin."
-                        : "Choose the observed channel and defect."
-                : panel === "answer" && !busy
-                  ? response
-                  : "";
+  const selectedPart =
+    panel === "schematic" && atlas.map.component(atlas.focus);
+  const narration = selectedPart
+    ? m.name +
+      ". " +
+      selectedPart.name +
+      ". " +
+      describe[selectedPart.status] +
+      ". Confirm the component before checking."
+    : homeWaste
+      ? briefing
+      : panel === "floor"
+        ? floorAnswer
+        : panel === "floorChart"
+          ? floorWords
+          : panel === "line"
+            ? lineWords
+            : panel === "diagnosis"
+              ? staleSelection
+                ? "The report changed. Review the latest evidence."
+                : review.voice
+              : panel === "quality"
+                ? quality +
+                  (tag ? " The leading inspection signal is " + tag + "." : "")
+                : panel === "guide"
+                  ? c
+                    ? visible && last.scope
+                      ? last.text
+                      : instructions
+                    : checkingBound
+                      ? ""
+                      : staleSelection
+                        ? "The report changed. Review the latest evidence."
+                        : bound
+                          ? "Let’s inspect " +
+                            m.name +
+                            ", channel " +
+                            bound.route.channel +
+                            ". Confirm the defect on the schematic to begin."
+                          : "Choose the observed channel and defect."
+                  : panel === "answer" && !busy
+                    ? response
+                    : "";
   const frame = [
     panel,
     m.id,
@@ -1330,7 +1385,8 @@ function Session({
       panel === "home" ||
       panel === "guide" ||
       panel === "answer" ||
-      panel === "floor"
+      panel === "floor" ||
+      panel === "schematic"
     )
       return;
     append({
@@ -1838,6 +1894,7 @@ function Session({
                   <Guided
                     key={JSON.stringify([route, c ? c.id : suggestion])}
                     route={route}
+                    inspection={inspection}
                     dictated={dictated}
                     drafts={drafts.current}
                     linked={!!bound && !staleSelection}

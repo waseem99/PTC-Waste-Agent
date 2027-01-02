@@ -1,4 +1,4 @@
-.ah .eqv {
+:is(.ah, .journey) .eqv {
   --gold: #ffc354;
   --aqua: #58e3ef;
   min-width: 0;
@@ -29,7 +29,7 @@
   color: #9bb9cd;
   font-size: 12px;
 }
-.ah .eqv button {
+:is(.ah, .journey) .eqv button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -45,12 +45,12 @@
   line-height: 1.35;
   white-space: normal;
 }
-.ah .eqv button:is(:hover, [aria-pressed="true"]) {
+:is(.ah, .journey) .eqv button:is(:hover, [aria-pressed="true"]) {
   border-color: #2e8998;
   color: var(--aqua);
   background: #0d2c39;
 }
-.ah .eqv button:focus-visible {
+:is(.ah, .journey) .eqv button:focus-visible {
   outline: 2px solid white;
   outline-offset: -2px;
 }
@@ -61,12 +61,12 @@
   gap: 5px;
   padding: 0 7px;
 }
-.ah .eqv-features button {
+:is(.ah, .journey) .eqv-features button {
   padding: 6px 2px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-.ah .eqv-features button[aria-pressed="true"] {
+:is(.ah, .journey) .eqv-features button[aria-pressed="true"] {
   color: #ffdf99;
   background: #392a11;
   border-color: var(--gold);
@@ -89,7 +89,7 @@
 .eqv-canvas,
 .eqv-canvas img,
 .eqv-line,
-.ah .eqv .eqv-place {
+:is(.ah, .journey) .eqv .eqv-place {
   display: block;
   position: absolute;
   inset: 0;
@@ -101,13 +101,13 @@
 .eqv-line {
   pointer-events: none;
 }
-.ah .eqv .eqv-place {
+:is(.ah, .journey) .eqv .eqv-place {
   background: transparent;
   border: 0;
   cursor: crosshair;
   touch-action: manipulation;
 }
-.ah .eqv button.eqv-dot {
+:is(.ah, .journey) .eqv button.eqv-dot {
   display: grid;
   place-items: center;
   position: absolute;
@@ -121,7 +121,7 @@
   border-radius: 50%;
   background: transparent;
 }
-.ah .eqv .eqv-dot:before {
+:is(.ah, .journey) .eqv .eqv-dot:before {
   content: "";
   display: block;
   width: 45%;
@@ -131,7 +131,7 @@
   background: #0ad7f037;
   box-shadow: 0 0 6px #0ad7f0;
 }
-.ah .eqv .eqv-dot[aria-pressed="true"]:before {
+:is(.ah, .journey) .eqv .eqv-dot[aria-pressed="true"]:before {
   width: 85%;
   background: #ffbf3830;
   border: 2px solid var(--gold);
@@ -148,7 +148,7 @@
   flex-wrap: wrap;
   border-block: 1px solid #203547;
 }
-.ah .eqv-angles button {
+:is(.ah, .journey) .eqv-angles button {
   flex: 1 0 auto;
 }
 .eqv-caption span {
@@ -161,12 +161,12 @@
   padding: 54px 18px;
 }
 @media (max-width: 570px) {
-  .ah .eqv button {
+  :is(.ah, .journey) .eqv button {
     font-size: 11px;
     padding: 6px;
     min-height: 36px;
   }
-  .ah .eqv .eqv-features button {
+  :is(.ah, .journey) .eqv .eqv-features button {
     padding: 4px 1px;
   }
   .eqv-toolbar {

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
-import { AreaBox, cleanName, type Atlas } from "./EquipmentViews";
+import { AreaBox, type Atlas } from "./EquipmentViews";
+import { areaTransform, describe } from "./inspectionMap";
 import {
   exchange,
   caseStatus,
@@ -109,59 +110,142 @@ function Reading({
   g,
   r,
   drafts,
+  inspection,
 }: {
   g: Guide;
   r: Case["current"];
   drafts: Map<string, string>;
+  inspection: Inspection;
 }) {
-  const prefix = g.c!.id + "/" + g.c!.rev + "/" + r.id + "/";
-  const unit = r.rule.unit || "";
-  const check = (value: string, outer = "") =>
-    g.send("check", { value, unit, outer });
+  const recheck = g.c!.status === "Deviation";
+  const rule = r.rule as typeof r.rule & {
+    low?: string;
+    high?: string;
+    due?: string;
+  };
+  const unit = rule.unit || "";
+  const { inner, side, readingKey, question, setInner } = inspection;
+  const [value, record] = useState(() => drafts.get(readingKey) || "");
+  const [confirmed, confirm] = useState(false);
+  const numeric = !!unit && ["range", "interval"].includes(rule.kind);
+  if (recheck && (!r.action.trim() || (!numeric && rule.kind !== "check")))
+    return <p>Missing action or limit. Request a technical review.</p>;
+  const values = inner ? [inner, value] : [value];
+  const next = side === "inner";
+  const valid = /^\d{1,7}(?:\.\d{1,6})?$/.test(value);
+  const ready = numeric ? !next && valid : confirmed;
+  const pass =
+    ready &&
+    (!numeric ||
+      values.every((v) =>
+        rule.kind === "range"
+          ? Number(rule.low) <= Number(v) && Number(v) <= Number(rule.high)
+          : Number(v) < Number(rule.due),
+      ));
+  const check = (observation: string) =>
+    g.send("check", { value: observation, unit, outer: "" });
   return (
-    <>
-      <h3>
-        {r.rule.kind === "interval"
-          ? "How long since the last confirmed service?"
-          : r.rule.kind === "check"
-            ? "Does it meet this standard?"
-            : "What reading did you observe?"}
-      </h3>
-      {r.rule.kind === "check" ? (
+    <div className={recheck ? "repeat" : undefined}>
+      {recheck ? <strong>Recheck · {r.reference}</strong> : null}
+      {(!recheck || r.paired) && <h3>{question}</h3>}
+      {rule.kind === "check" && !recheck ? (
         <div className="uc-row">
           <button onClick={() => check("standard")}>Standard</button>
           <button onClick={() => check("deviation")}>Non-standard</button>
         </div>
-      ) : unit ? (
+      ) : unit || recheck ? (
         <form
-          className="uc-row"
+          className={recheck ? "repeat" : "uc-row"}
           onSubmit={(e) => {
             e.preventDefault();
-            const d = new FormData(e.currentTarget);
-            check(String(d.get("reading")), String(d.get("outer") || ""));
+            if (next) {
+              if (!valid) return;
+              drafts.set(readingKey, value);
+              setInner(value);
+              return;
+            }
+            if (recheck && !pass) return;
+            if (unit && !valid) return;
+            g.send(recheck ? "complete" : "check", {
+              value: unit ? inner || value : "standard",
+              outer: inner ? value : "",
+              unit,
+            });
           }}
         >
-          {(r.paired ? ["reading", "outer"] : ["reading"]).map((n) => (
-            <label key={n}>
-              {r.paired ? (n === "reading" ? "Inner" : "Outer") : "Reading"}{" "}
+          {inner && (
+            <>
+              <span>
+                Inner · {inner} {unit}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  drafts.delete(readingKey);
+                  setInner("");
+                }}
+              >
+                Edit inner reading
+              </button>
+            </>
+          )}
+          {unit ? (
+            <label>
+              {recheck
+                ? "New " + (side || "reading")
+                : side === "inner"
+                  ? "Inner"
+                  : side === "outer"
+                    ? "Outer"
+                    : "Reading"}{" "}
               <input
-                name={n}
-                defaultValue={drafts.get(prefix + n) || ""}
-                onChange={(e) => drafts.set(prefix + n, e.currentTarget.value)}
+                name={inner ? "outer" : "reading"}
+                value={value}
+                onChange={(e) => {
+                  drafts.set(readingKey, e.currentTarget.value);
+                  record(e.currentTarget.value);
+                }}
                 inputMode="decimal"
                 required
                 pattern="[0-9]{1,7}([.][0-9]{1,6})?"
               />{" "}
               {unit}
             </label>
-          ))}
-          <button className="uc-primary">Check reading</button>
+          ) : (
+            <label>
+              <input
+                type="checkbox"
+                checked={confirmed}
+                onChange={(e) => confirm(e.target.checked)}
+              />{" "}
+              Rechecked on standard
+            </label>
+          )}
+          {recheck && ready && (
+            <small>
+              {pass
+                ? "Recheck OK · verify with new reports"
+                : "Still outside standard · recheck or escalate"}
+            </small>
+          )}
+          <button
+            className="uc-primary"
+            disabled={next ? !valid : recheck && !pass}
+          >
+            {next
+              ? "Next · Outer reading"
+              : recheck
+                ? "Action completed in rehearsal"
+                : "Check reading"}
+          </button>
         </form>
       ) : (
         <p>Standard unclear. Escalate for review.</p>
       )}
-      <button onClick={() => check("unknown")}>Unable to verify</button>
-    </>
+      {!recheck && (
+        <button onClick={() => check("unknown")}>Unable to verify</button>
+      )}
+    </div>
   );
 }
 const rate = (p: Case["points"][number]) =>
@@ -217,40 +301,129 @@ function ActionHistory({ c }: { c: Case }) {
     </section>
   ) : null;
 }
+// Keep one source of truth for the card, image, speech and dictated readings.
+// A confirmation belongs to one visit to one pinned row, never to a component name.
+export function useInspection(
+  atlas: Atlas,
+  c: Case | undefined,
+  active: boolean,
+) {
+  const target = atlas.map.target(c?.current.part ?? "");
+  const key = c
+    ? JSON.stringify([
+        c.machine,
+        c.channel,
+        c.family,
+        c.id,
+        c.rev,
+        c.row,
+        target.name,
+        target.view?.key,
+      ])
+    : "";
+  const [located, confirm] = useState("");
+  const [broken, fail] = useState("");
+  const failed = !!key && broken === key;
+  const confirmationKey = key + (failed ? "/failed" : "");
+  // Inner and outer belong to a single observation. Never reuse the original
+  // measurement to prove a correction, or send a half pair to the service.
+  const visit = JSON.stringify([confirmationKey, c?.status]);
+  const [first, save] = useState({ visit: "", value: "" });
+  const inner = c?.current.paired && first.visit === visit ? first.value : "";
+  const side = c?.current.paired ? (inner ? "outer" : "inner") : "";
+  const readingKey = JSON.stringify([
+    c?.id,
+    c?.rev,
+    c?.row,
+    c?.status,
+    side,
+    inner,
+  ]);
+  const rule = c?.current.rule;
+  const question = side
+    ? "What is the " +
+      (c?.status === "Deviation" ? "new " : "") +
+      side +
+      " reading in " +
+      rule?.unit +
+      "?"
+    : rule?.kind === "check"
+      ? "Does it meet this standard?"
+      : rule?.kind === "interval"
+        ? "How many " +
+          (rule.unit === "min"
+            ? "minutes"
+            : rule.unit === "running h"
+              ? "running hours"
+              : "hours") +
+          " since the last confirmed service?"
+        : rule?.unit
+          ? "What reading did you observe in " + rule.unit + "?"
+          : "Request review.";
+  useEffect(() => {
+    save({ visit: "", value: "" });
+  }, [visit, active]);
+  useEffect(() => {
+    confirm("");
+    fail("");
+  }, [key, active]);
+  const needsConfirmation = !!(
+    active &&
+    c?.mine &&
+    ["Inspect", "Deviation"].includes(c.status) &&
+    (!target.point || failed) &&
+    located !== confirmationKey
+  );
+  const description =
+    failed || !target.view ? "No location shown" : describe[target.status];
+  const prompt =
+    target.name +
+    ". " +
+    description +
+    ". Confirm the component location or request review.";
+  return {
+    target,
+    key,
+    inner,
+    side,
+    question,
+    readingKey,
+    setInner: (value: string) => save({ visit, value }),
+    failed,
+    description,
+    prompt,
+    needsConfirmation,
+    confirm: () => confirm(confirmationKey),
+    onError: () => fail(key),
+  };
+}
+type Inspection = ReturnType<typeof useInspection>;
+
 function Zone({
-  atlas,
-  part,
+  inspection,
   standard,
   parts,
 }: {
-  atlas: Atlas;
-  part?: string;
+  inspection: Inspection;
   standard?: string;
   parts: string[];
 }) {
-  const [zoom, set] = useState(false),
-    [failed, fail] = useState(false);
-  const matches = (f: { name: string }) =>
-    part && cleanName(f.name) === cleanName(part);
-  const schematic = atlas.views.find((v) => v.key === "wireframe");
-  const view =
-    (schematic?.features.some(matches)
-      ? schematic
-      : part && atlas.matching(part)) ||
-    schematic ||
-    atlas.current;
-  const candidates = view?.features.filter(matches) || [];
-  const point = candidates.length === 1 ? candidates[0] : null;
-  const area =
-    part && !point && view === schematic ? atlas.areaFor(part) : undefined;
+  const { target, failed, description, onError } = inspection;
+  const { name: part, point, area, view } = target;
+  const [zoom, set] = useState<boolean>();
+  const focusable = !!(area || point);
   useEffect(() => {
-    if (!point || window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+    if (
+      !focusable ||
+      zoom !== undefined ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
       return;
-    const h = window.setTimeout(() => set(true), 650);
-    return () => window.clearTimeout(h);
-  }, [point?.name, part]);
-  const left = (point?.x ?? (area ? area.x + area.width / 2 : 0.5)) * 100 + "%",
-    top = (point?.y ?? (area ? area.y + area.height / 2 : 0.5)) * 100 + "%";
+    const timer = window.setTimeout(() => set(true), 550);
+    return () => window.clearTimeout(timer);
+  }, [focusable, zoom]);
+  const left = (point?.x ?? 0.5) * 100 + "%",
+    top = (point?.y ?? 0.5) * 100 + "%";
   return (
     <figure className="zone" aria-label="Inspection zone">
       {part && (
@@ -271,173 +444,57 @@ function Zone({
                 ? "Review area " + part
                 : "Machine overview"
           }
-          aria-pressed={zoom}
-          disabled={!point}
-          onClick={() => {
-            if (point) set(!zoom);
-          }}
+          aria-pressed={!!zoom}
+          disabled={!focusable}
+          onClick={() => set(!zoom)}
         >
           <span
-            style={{
-              transformOrigin: left + " " + top,
-              transform: zoom ? "scale(1.8)" : "none",
-            }}
+            style={
+              zoom
+                ? area
+                  ? areaTransform(area)
+                  : {
+                      transformOrigin: left + " " + top,
+                      transform: "scale(1.8)",
+                    }
+                : undefined
+            }
           >
             <img
               alt={view.title}
               src={"/api/v1/studio/equipment-views/" + view.key}
-              onError={() => fail(true)}
+              onError={onError}
             />
-            {view === schematic &&
-              parts
-                .filter((n) => n !== part)
-                .map((n) => {
-                  const points = view.features.filter(
-                    (f) => cleanName(f.name) === cleanName(n),
-                  );
-                  const area = atlas.areaFor(n);
-                  if (points.length === 1)
-                    return (
-                      <i
-                        key={n}
-                        className="other-point"
-                        title={n}
-                        style={{
-                          left: points[0].x * 100 + "%",
-                          top: points[0].y * 100 + "%",
-                        }}
-                      />
-                    );
-                  return area ? (
-                    <span
-                      key={n}
-                      className="other-area"
-                      title={n + " · approximate"}
-                      style={{
-                        left: area.x * 100 + "%",
-                        top: area.y * 100 + "%",
-                        width: area.width * 100 + "%",
-                        height: area.height * 100 + "%",
-                      }}
-                    />
-                  ) : null;
-                })}
             {point && <i className="focus-pin" style={{ left, top }} />}
-            {area && <AreaBox area={area} />}
+            {area && <AreaBox area={{ ...area, name: part }} />}
           </span>
         </button>
       ) : (
         <small>View unavailable</small>
       )}
-      <div className="parts">
-        {parts.map((n) => (
-          <small data-active={part === n} key={n}>
-            {n}
-          </small>
-        ))}
-      </div>
-      <figcaption>
+      {!part && (
+        <div className="parts">
+          {parts.map((n) => (
+            <small key={n}>{n}</small>
+          ))}
+        </div>
+      )}
+      <figcaption aria-live="polite">
         {!view || failed
           ? "No location shown"
-          : point
-            ? part
-            : area
-              ? part + " · Illustrative area · Confirm on site"
-              : part
-                ? "Location unconfirmed · overview"
-                : "Machine overview"}
-        {view && !failed && point && " · " + (zoom ? "Full view" : "Zoom in")}
+          : !part
+            ? "Machine overview"
+            : point
+              ? part
+              : area
+                ? description + " · Confirm on site"
+                : description + " · overview"}
+        {view &&
+          !failed &&
+          focusable &&
+          " · " + (zoom ? "Full view" : "Zoom in")}
       </figcaption>
     </figure>
-  );
-}
-function Recheck({
-  r,
-  complete,
-  drafts,
-  prefix,
-}: {
-  r: Case["current"];
-  complete: (reading: { value: string; outer: string; unit: string }) => void;
-  drafts: Map<string, string>;
-  prefix: string;
-}) {
-  const [ok, confirm] = useState(false);
-  const [values, record] = useState<string[]>(() =>
-    [0, 1].map((i) => drafts.get(prefix + i) || ""),
-  );
-  const rule = r.rule as typeof r.rule & {
-    low?: string;
-    high?: string;
-    due?: string;
-  };
-  const pair = r.paired ? ["Inner", "Outer"] : ["Reading"];
-  const numeric = !!rule.unit && ["range", "interval"].includes(rule.kind);
-  if (!r.action.trim() || (!numeric && rule.kind !== "check"))
-    return <p>Missing action or limit. Request a technical review.</p>;
-  const ready = numeric
-    ? pair.every((_, i) => /^\d{1,7}(?:\.\d{1,6})?$/.test(values[i] || ""))
-    : ok;
-  const pass =
-    ready &&
-    (!numeric ||
-      pair.every((_, i) =>
-        rule.kind === "range"
-          ? Number(rule.low) <= Number(values[i]) &&
-            Number(values[i]) <= Number(rule.high)
-          : Number(values[i]) < Number(rule.due),
-      ));
-  return (
-    <div className="repeat">
-      <strong>Recheck · {r.reference}</strong>
-      {numeric ? (
-        pair.map((v, i) => (
-          <label key={v}>
-            New {v.toLowerCase()}{" "}
-            <input
-              inputMode="decimal"
-              value={values[i] || ""}
-              onChange={(e) => {
-                const next = values.slice();
-                next[i] = e.target.value;
-                drafts.set(prefix + i, next[i]);
-                record(next);
-              }}
-            />{" "}
-            {rule.unit}
-          </label>
-        ))
-      ) : (
-        <label>
-          <input
-            type="checkbox"
-            checked={ok}
-            onChange={(e) => confirm(e.target.checked)}
-          />{" "}
-          Rechecked on standard
-        </label>
-      )}
-      {ready && (
-        <small>
-          {pass
-            ? "Recheck OK · verify with new reports"
-            : "Still outside standard · recheck or escalate"}
-        </small>
-      )}
-      <button
-        disabled={!pass}
-        className="uc-primary"
-        onClick={() =>
-          complete({
-            value: numeric ? values[0] : "standard",
-            outer: r.paired ? values[1] : "",
-            unit: rule.unit || "",
-          })
-        }
-      >
-        Action completed in rehearsal
-      </button>
-    </div>
   );
 }
 export function Guided({
@@ -449,6 +506,7 @@ export function Guided({
   g,
   focus,
   atlas,
+  inspection,
   tag,
 }: {
   drafts: Map<string, string>;
@@ -459,6 +517,7 @@ export function Guided({
   g: Guide;
   focus: string;
   atlas: Atlas;
+  inspection: Inspection;
   tag: string;
 }) {
   const { state, c, send, machine } = g;
@@ -474,30 +533,35 @@ export function Guided({
     ...new Set(rows.filter((r) => r.channel === channel).map((r) => r.family)),
   ];
   const r = c?.current;
-  const [located, confirmLocation] = useState("");
-  const locationKey = c ? JSON.stringify([c.id, c.rev, c.row]) : "";
-  const precise =
-    r &&
-    atlas
-      .matching(r.part)
-      ?.features.filter((p) => cleanName(p.name) === cleanName(r.part))
-      .length === 1;
-  const needsConfirmation = !!r && !precise && located !== locationKey;
+  const { needsConfirmation, target } = inspection;
+  const reading = r && c?.mine && !needsConfirmation && (
+    <Reading
+      key={inspection.readingKey + "/" + dictated}
+      inspection={inspection}
+      drafts={drafts}
+      g={g}
+      r={r}
+    />
+  );
   useEffect(() => {
-    if (r && !atlas.locate(r.part)) atlas.select("");
-  }, [c?.id, r?.id, atlas.views]);
+    if (r && !atlas.locate(r.part, true)) atlas.select("");
+  }, [c?.id, c?.rev, r?.id, atlas.views]);
   if (!state) return <p>{g.err || "Loading reference…"}</p>;
   const last = c?.journal?.at(-1);
   const result = last?.op === "check" ? c?.history.at(-1)?.result : undefined;
   return (
     <div className="technical">
       <div className="diagram">
-        <small>{machine} · Transformation points</small>
+        <small>
+          {machine} ·{" "}
+          {r && c
+            ? "Channel " + c.channel + " · Inspection"
+            : "Transformation points"}
+        </small>
         <Zone
-          atlas={atlas}
-          part={r?.part}
+          inspection={inspection}
           standard={r?.reference}
-          key={r?.id}
+          key={inspection.key}
           parts={[
             ...new Set(
               rows
@@ -507,11 +571,34 @@ export function Guided({
                       (c?.channel || proposed?.channel || channel) &&
                     a.family === (c?.family || proposed?.family || hint),
                 )
-                .map((a) => a.part),
+                .map((a) => atlas.map.canonical(a.part)),
             ),
           ]}
         />
       </div>
+      {needsConfirmation && (
+        <div
+          className="location-choice"
+          role="group"
+          aria-label="Confirm location"
+        >
+          <button
+            disabled={g.busy}
+            className="uc-primary"
+            aria-label="Confirm component location"
+            onClick={inspection.confirm}
+          >
+            Confirm location
+          </button>
+          <button
+            disabled={g.busy}
+            aria-label="Location unclear · Request review"
+            onClick={() => send("escalate")}
+          >
+            Request review
+          </button>
+        </div>
+      )}
       <fieldset
         key={c ? c.id + c.row + c.status : "select"}
         role="dialog"
@@ -677,7 +764,7 @@ export function Guided({
                   caseStatus(c) === "Verified in rehearsal" ? "recovered" : ""
                 }
               >
-                {r.part} · {caseStatus(c)}
+                {target.name} · {caseStatus(c)}
               </h3>
               {c.status === "Inspect" && (
                 <>
@@ -692,37 +779,13 @@ export function Guided({
                       use.
                     </p>
                   )}
-                  {c.mine && needsConfirmation && (
-                    <div className="uc-row">
-                      <button onClick={() => confirmLocation(locationKey)}>
-                        Confirm component location
-                      </button>
-                      <button onClick={() => send("escalate")}>
-                        Location unclear · Request review
-                      </button>
-                    </div>
-                  )}
-                  {c.mine && !needsConfirmation && (
-                    <Reading
-                      key={r.id + "/" + dictated}
-                      drafts={drafts}
-                      g={g}
-                      r={r}
-                    />
-                  )}
+                  {reading}
                 </>
               )}
-              {c.status === "Deviation" && (
+              {c.status === "Deviation" && !needsConfirmation && (
                 <>
                   <p>Next action for review · {r.action}</p>
-                  {c.mine && (
-                    <Recheck
-                      r={r}
-                      drafts={drafts}
-                      prefix={locationKey + "/recheck/"}
-                      complete={(reading) => send("complete", reading)}
-                    />
-                  )}
+                  {reading}
                 </>
               )}
               <SavedRecheck c={c} />
@@ -789,6 +852,7 @@ export function Guided({
                 <button onClick={() => g.pick("")}>Other investigations</button>
                 <button onClick={g.refresh}>Refresh evidence</button>
                 {c.mine &&
+                  !needsConfirmation &&
                   [
                     "Inspect",
                     "Deviation",

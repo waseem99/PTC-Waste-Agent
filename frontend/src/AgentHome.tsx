@@ -18,7 +18,7 @@ import type { Context } from "./tools";
 import { generalAnswer, type ChatReply } from "./generalAssistant";
 import { date } from "./presentation";
 import { useVoice } from "./Voice";
-import { useEquipmentViews, cleanName } from "./EquipmentViews";
+import { useEquipmentCatalog, useEquipmentViews, cleanName } from "./EquipmentViews";
 import { Equipment, stations } from "./Equipment";
 import "./agent-home.css";
 import { IntakeReview } from "./Intake";
@@ -114,7 +114,8 @@ export function AgentHome(props:Props&{advanced:boolean;setAdvanced:(v:boolean)=
 }
 function Workbench({ ctx, team, select, leave, rows, openCase, refresh, azure, scopeRole }: Props) {
   const library = useReference();
-  const atlas=useEquipmentViews();
+  const catalog = useEquipmentCatalog();
+  const atlas = useEquipmentViews(ctx.current.name, catalog);
   const [tab, scene] = useState<Tab>("Home"),
     [agent, assign] = useState(0);
   const [messages, save] = useState<string[]>([]);
@@ -376,6 +377,7 @@ function Workbench({ ctx, team, select, leave, rows, openCase, refresh, azure, s
     // Resolve explicit visual navigation locally before any model request.
     if(ready&&atlas.current){
       const target=cleanName(command).replace(/^(?:please )?(?:(?:show|open|display|find|locate|view|inspect)(?: me)?|where is)(?: the)? /,"");
+      if(atlas.map.component(target.replace(/[?!.]+$/,""))&&atlas.command(command))return navigate("Repair")
       const station=stations.findIndex(s=>[cleanName(s.name),cleanName(s.label)].includes(target));
       if(station>=0){atlas.select("");edit({station});return navigate("Repair")}
       if(atlas.command(command))return navigate("Repair")

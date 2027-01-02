@@ -1,5 +1,6 @@
 """Optional read-only equipment illustrations for the synthetic review gateway."""
 
+from hashlib import sha256
 from io import BytesIO
 import os
 from pathlib import Path
@@ -70,6 +71,69 @@ def dimensions(buf):
     return None
 
 
+def bounds(box):
+    if (
+        not isinstance(box, list)
+        or len(box) != 4
+        or any(type(n) is not int for n in box)
+    ):
+        raise ValueError("Invalid area")
+    x, y, width, height = box
+    if not (0 <= x < x + width <= SIDE and 0 <= y < y + height <= SIDE):
+        raise ValueError("Invalid area")
+    return dict(x=x / SIDE, y=y / SIDE, width=width / SIDE, height=height / SIDE)
+
+
+def attach_components(book, views, images):
+    """Bind the optional, private overlay to exactly one drawing. Never infer points."""
+    raw = strict_json(member(book, "component-map.json", 32768).decode("utf-8"))
+    if not isinstance(raw, dict) or set(raw) != {
+        "version",
+        "view",
+        "imageSha256",
+        "machines",
+        "components",
+    }:
+        raise ValueError("Unexpected component map")
+    key, machines, components = raw["view"], raw["machines"], raw["components"]
+    if (
+        type(raw["version"]) is not int
+        or raw["version"] != 1
+        or key not in VIEWS
+        or sha256(images[key]).hexdigest() != raw["imageSha256"]
+        or not isinstance(machines, list)
+        or not 1 <= len(machines) <= 32
+        or len({label(m).strip().lower() for m in machines}) != len(machines)
+        or not isinstance(components, list)
+        or not 1 <= len(components) <= 32
+    ):
+        raise ValueError("Invalid component map")
+    names = set()
+    entries = []
+    for row in components:
+        if not isinstance(row, dict) or set(row) - {"name", "aliases", "status", "box"}:
+            raise ValueError("Unexpected component")
+        name, aliases, status = row["name"], row.get("aliases", []), row["status"]
+        if (
+            not isinstance(aliases, list)
+            or len(aliases) > 8
+            or status not in ("area", "shared", "provisional", "unmarked")
+            or ("box" in row) != (status != "unmarked")
+        ):
+            raise ValueError("Invalid component")
+        for alternate in [name, *aliases]:
+            normalized = label_key(label(alternate))
+            if normalized in names:
+                raise ValueError("Ambiguous component label")
+            names.add(normalized)
+        item = dict(name=name, aliases=aliases, status=status)
+        if "box" in row:
+            item["area"] = bounds(row["box"])
+        entries.append(item)
+    view = next(v for v in views if v["key"] == key)
+    view["componentMap"] = dict(machines=machines, components=entries)
+
+
 def load(path):
     """Read once at startup. Never extract the archive or serve arbitrary paths."""
     views = []
@@ -115,25 +179,14 @@ def load(path):
         names = {label_key(f["name"]) for v in views for f in v["features"]}
         for name, x, y, width, height in boxes:
             key = label_key(label(name))
-            if (
-                not key
-                or key in names
-                or any(type(v) is not int for v in (x, y, width, height))
-                or not (0 <= x < x + width <= SIDE and 0 <= y < y + height <= SIDE)
-            ):
+            if not key or key in names:
                 raise ValueError("Invalid review area")
             names.add(key)
-            areas.append(
-                dict(
-                    name=name,
-                    x=x / SIDE,
-                    y=y / SIDE,
-                    width=width / SIDE,
-                    height=height / SIDE,
-                )
-            )
+            areas.append(dict(name=name, **bounds([x, y, width, height])))
         if areas:
             next(v for v in views if v["key"] == "wireframe")["reviewAreas"] = areas
+        if "component-map.json" in book.namelist():
+            attach_components(book, views, images)
     return sorted(views, key=lambda row: VIEWS.index(row["key"])), images
 
 
